@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x=8,local_size_y=8,local_size_z=8) in;
+void main() {
+    ivec3 p=ivec3(gl_GlobalInvocationID), size=imageSize(LumenImage_voxel);
+    if(!LumenVoxelInside(p,size))return;
+#if SYNTHETIC
+    uint id=p.x==20 ? 1u : 0u;
+    if(all(equal(p,ivec3(12,8,16))))id=2u;
+    if(all(equal(p,ivec3(8,8,16))))id=3u;
+    imageStore(LumenImage_voxel,p,uvec4(id));
+#endif
+}

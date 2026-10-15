@@ -1,0 +1,246 @@
+{
+    "formatVersion":  2,
+    "name":  "Lumen Water and Translucency",
+    "backend":  "vulkan",
+    "requires":  [
+                     "terrain_materials",
+                     "material_ids",
+                     "translucent_materials",
+                     "water_inputs",
+                     "weighted_transparency",
+                     "translucent_surface",
+                     "mrt",
+                     "hdr"
+                 ],
+    "options":  {
+                    "VIEW":  {
+                                 "type":  "int",
+                                 "default":  0,
+                                 "min":  0,
+                                 "max":  4
+                             },
+                    "OPTICS":  {
+                                   "type":  "bool",
+                                   "default":  "true"
+                               },
+                    "WAVE_AMPLITUDE":  {
+                                           "type":  "float",
+                                           "default":  0.04,
+                                           "min":  0,
+                                           "max":  0.2
+                                       }
+                },
+    "profiles":  {
+                     "WATER":  {
+                                   "VIEW":  0,
+                                   "OPTICS":  true
+                               },
+                     "LAYERS":  {
+                                    "VIEW":  1
+                                },
+                     "SURFACES":  {
+                                      "VIEW":  2
+                                  },
+                     "NORMALS":  {
+                                     "VIEW":  3
+                                 },
+                     "DEPTH":  {
+                                   "VIEW":  4
+                               },
+                     "DIAGNOSTIC":  {
+                                        "VIEW":  0,
+                                        "OPTICS":  false
+                                    }
+                 },
+    "materials":  {
+                      "resourceTextures":  true,
+                      "entries":  {
+                                      "minecraft:block/water_still":  {
+                                                                          "id":  100
+                                                                      },
+                                      "minecraft:block/water_flow":  {
+                                                                         "id":  100
+                                                                     },
+                                      "minecraft:block/red_stained_glass":  {
+                                                                                "id":  201
+                                                                            },
+                                      "minecraft:block/blue_stained_glass":  {
+                                                                                 "id":  202
+                                                                             },
+                                      "minecraft:block/nether_portal":  {
+                                                                            "id":  300
+                                                                        }
+                                  }
+                  },
+    "targets":  {
+                    "opaqueNormal":  {
+                                         "format":  "RGBA16_FLOAT"
+                                     },
+                    "opaqueMaterial":  {
+                                           "format":  "RGBA32_FLOAT"
+                                       },
+                    "accumulation":  {
+                                         "format":  "RGBA16_FLOAT"
+                                     },
+                    "revealage":  {
+                                      "format":  "RGBA16_FLOAT",
+                                      "clear":  [
+                                                    1,
+                                                    1,
+                                                    1,
+                                                    1
+                                                ]
+                                  },
+                    "layers":  {
+                                   "format":  "RGBA32_FLOAT"
+                               },
+                    "surfacePosition":  {
+                                            "format":  "RGBA32_FLOAT"
+                                        },
+                    "surfaceNormal":  {
+                                          "format":  "RGBA16_FLOAT"
+                                      },
+                    "surfaceData":  {
+                                        "format":  "RGBA32_FLOAT"
+                                    },
+                    "final":  {
+                                  "format":  "RGBA8_UNORM"
+                              },
+                    "refractedFar":  {
+                                         "format":  "RGBA16_FLOAT"
+                                     },
+                    "refractedMid2":  {
+                                          "format":  "RGBA16_FLOAT"
+                                      },
+                    "refractedMid1":  {
+                                          "format":  "RGBA16_FLOAT"
+                                      },
+                    "refractedNear":  {
+                                          "format":  "RGBA16_FLOAT"
+                                      }
+                },
+    "terrain":  {
+                    "fragment":  "shaders/opaque.frag",
+                    "outputs":  [
+                                    "opaqueNormal",
+                                    "opaqueMaterial"
+                                ],
+                    "layers":  [
+                                   "solid",
+                                   "cutout"
+                               ]
+                },
+    "translucent":  {
+                        "vertex":  "shaders/water.vert",
+                        "surfaceLayers":  4,
+                        "fragment":  "shaders/translucent.frag",
+                        "outputs":  [
+                                        "accumulation",
+                                        "revealage",
+                                        "layers"
+                                    ],
+                        "blends":  {
+                                       "accumulation":  "add",
+                                       "revealage":  "revealage",
+                                       "layers":  "add"
+                                   },
+                        "surface":  {
+                                        "fragment":  "shaders/surface.frag",
+                                        "outputs":  [
+                                                        "surfacePosition",
+                                                        "surfaceNormal",
+                                                        "surfaceData"
+                                                    ]
+                                    }
+                    },
+    "passes":  [
+                   {
+                       "name":  "refract3",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/refraction.frag",
+                       "outputs":  [
+                                       "refractedFar"
+                                   ],
+                       "inputs":  {
+                                      "Background":  "OpaqueColor",
+                                      "OpaqueDepth":  "OpaqueDepth",
+                                      "SurfacePosition":  "layer:surfacePosition:3",
+                                      "SurfaceNormal":  "layer:surfaceNormal:3",
+                                      "SurfaceData":  "layer:surfaceData:3",
+                                      "NextSurfaceDepth":  "OpaqueDepth"
+                                  }
+                   },
+                   {
+                       "name":  "refract2",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/refraction.frag",
+                       "outputs":  [
+                                       "refractedMid2"
+                                   ],
+                       "inputs":  {
+                                      "Background":  "refractedFar",
+                                      "OpaqueDepth":  "OpaqueDepth",
+                                      "SurfacePosition":  "layer:surfacePosition:2",
+                                      "SurfaceNormal":  "layer:surfaceNormal:2",
+                                      "SurfaceData":  "layer:surfaceData:2",
+                                      "NextSurfaceDepth":  "TranslucentDepth3"
+                                  }
+                   },
+                   {
+                       "name":  "refract1",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/refraction.frag",
+                       "outputs":  [
+                                       "refractedMid1"
+                                   ],
+                       "inputs":  {
+                                      "Background":  "refractedMid2",
+                                      "OpaqueDepth":  "OpaqueDepth",
+                                      "SurfacePosition":  "layer:surfacePosition:1",
+                                      "SurfaceNormal":  "layer:surfaceNormal:1",
+                                      "SurfaceData":  "layer:surfaceData:1",
+                                      "NextSurfaceDepth":  "TranslucentDepth2"
+                                  }
+                   },
+                   {
+                       "name":  "refract0",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/refraction.frag",
+                       "outputs":  [
+                                       "refractedNear"
+                                   ],
+                       "inputs":  {
+                                      "Background":  "refractedMid1",
+                                      "OpaqueDepth":  "OpaqueDepth",
+                                      "SurfacePosition":  "surfacePosition",
+                                      "SurfaceNormal":  "surfaceNormal",
+                                      "SurfaceData":  "surfaceData",
+                                      "NextSurfaceDepth":  "TranslucentDepth1"
+                                  }
+                   },
+                   {
+                       "name":  "compose",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/post.frag",
+                       "outputs":  [
+                                       "final"
+                                   ],
+                       "inputs":  {
+                                      "SceneColor":  "SceneColor",
+                                      "Refraction":  "refractedNear",
+                                      "HandDepth":  "HandDepth",
+                                      "HandColor":  "HandColor",
+                                      "WorldColor":  "WorldColor",
+                                      "Accumulation":  "accumulation",
+                                      "Revealage":  "revealage",
+                                      "Layers":  "layers",
+                                      "SurfaceData":  "surfaceData",
+                                      "SurfaceNormal":  "surfaceNormal",
+                                      "SurfaceDepth":  "TranslucentDepth",
+                                      "OpaqueDepth":  "OpaqueDepth",
+                                      "OpaqueColor":  "OpaqueColor"
+                                  }
+                   }
+               ],
+    "present":  "final"
+}

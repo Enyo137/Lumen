@@ -1,0 +1,32 @@
+{
+  "formatVersion": 2,
+  "name": "Lumen Graph Test",
+  "backend": "vulkan",
+  "requires": ["multipass", "mrt", "hdr", "history", "mipmaps", "custom_textures", "includes", "options", "camera_uniforms", "world_uniforms"],
+  "options": {
+    "GAIN": {"type": "float", "default": 0.25, "min": 0, "max": 2},
+    "HISTORY": {"type": "bool", "default": true}
+  },
+  "profiles": {"DEFAULT": {"GAIN": 0.25, "HISTORY": true}, "NO_HISTORY": {"GAIN": 0.25, "HISTORY": false}},
+  "targets": {
+    "hdr": {"format": "RGBA16_FLOAT", "mipmaps": true},
+    "aux": {"format": "RGBA16_UNORM"},
+    "bloom": {"format": "RGBA16_FLOAT", "scale": 0.5, "mipmaps": true},
+    "temporal": {"format": "RGBA16_FLOAT", "history": true},
+    "final": {"format": "RGBA8_UNORM"}
+  },
+  "textures": {"lookup": {"path": "textures/lookup.png", "linear": false, "repeat": true}},
+  "passes": [
+    {"name": "prepare", "vertex": "shaders/fullscreen.vert", "fragment": "shaders/prepare.frag", "outputs": ["hdr", "aux"],
+     "inputs": {"SceneColor": "SceneColor", "SceneDepth": "SceneDepth", "Lookup": "texture:lookup"}},
+    {"name": "downsample", "vertex": "shaders/fullscreen.vert", "fragment": "shaders/downsample.frag", "outputs": ["bloom"],
+     "inputs": {"Hdr": {"source": "hdr", "linear": true}}},
+    {"name": "resolve", "vertex": "shaders/fullscreen.vert", "fragment": "shaders/resolve.frag", "outputs": ["temporal"],
+     "inputs": {"Hdr": "hdr", "Bloom": "bloom", "Aux": "aux", "Previous": "history:temporal"}},
+    {"name": "feedback", "vertex": "shaders/fullscreen.vert", "fragment": "shaders/copy.frag", "outputs": ["temporal"],
+     "inputs": {"Source": "temporal"}},
+    {"name": "present", "vertex": "shaders/fullscreen.vert", "fragment": "shaders/copy.frag", "outputs": ["final"],
+     "inputs": {"Source": "temporal"}}
+  ],
+  "present": "final"
+}

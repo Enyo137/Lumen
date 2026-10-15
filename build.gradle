@@ -1,0 +1,549 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.18.2'
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/lumen.accesswidener')
+    splitEnvironmentSourceSets()
+
+    mods {
+        "lumen" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+
+    runs {
+        shaderLoadingSmoke {
+            client()
+            runDir 'run-shader-loading-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.shaderLoadingSmokeTest=true'
+        }
+        keyBindingsSmoke {
+            client()
+            runDir 'run-key-bindings-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.keyBindingsSmokeTest=true'
+        }
+        packMatrixSmoke {
+            client()
+            runDir 'run-pack-matrix-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.packMatrixSmokeTest=true'
+            if(project.hasProperty('matrixSodium'))vmArg '-Dlumen.packMatrixSodium=true'
+            if(project.hasProperty('matrixFirst'))vmArg "-Dlumen.packMatrixFirst=${project.property('matrixFirst')}"
+            if(project.hasProperty('matrixDirectory'))vmArg "-Dlumen.packMatrixDirectory=${file(project.property('matrixDirectory')).absolutePath}"
+            if(project.hasProperty('matrixAltitude'))vmArg "-Dlumen.packMatrixAltitude=${project.property('matrixAltitude')}"
+            if(project.hasProperty('matrixDiagnostics'))vmArg '-Dlumen.packMatrixDiagnostics=true'
+            if(project.hasProperty('matrixOptions'))vmArg "-Dlumen.packMatrixOptions=${project.property('matrixOptions')}"
+            if(project.hasProperty('matrixSettleTicks'))vmArg "-Dlumen.packMatrixSettleTicks=${project.property('matrixSettleTicks')}"
+            if(project.hasProperty('matrixColdJoin'))vmArg '-Dlumen.packMatrixColdJoin=true'
+            if(project.hasProperty('matrixLoadingScreen'))vmArg '-Dlumen.packMatrixLoadingScreen=true'
+        }
+        distantHorizonsSmoke {
+            client()
+            runDir 'run-dh-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.distantHorizonsSmokeTest=true'
+            if(project.hasProperty('dhWarmupTicks'))vmArg "-Dlumen.distantHorizonsWarmupTicks=${project.property('dhWarmupTicks')}"
+        }
+        packVisualSmoke {
+            client()
+            runDir 'run-pack-visual-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.packMatrixSmokeTest=true'
+            vmArg '-Dlumen.packMatrixSodium=true'
+            if(project.hasProperty('matrixFirst'))vmArg "-Dlumen.packMatrixFirst=${project.property('matrixFirst')}"
+            vmArg "-Dlumen.packMatrixReport=${file('.work/pack-visual-matrix.txt').absolutePath}"
+            vmArg "-Dlumen.packMatrixDirectory=${file(project.findProperty('matrixDirectory') ?: '.work/visual-recheck').absolutePath}"
+            vmArg "-Dlumen.packMatrixAltitude=${project.findProperty('matrixAltitude') ?: 64}"
+            if(project.hasProperty('matrixDiagnostics'))vmArg '-Dlumen.packMatrixDiagnostics=true'
+            vmArg "-Dlumen.packMatrixSettleTicks=${project.findProperty('matrixSettleTicks') ?: 40}"
+        }
+        packReferenceSmoke {
+            client()
+            runDir 'run-pack-reference-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.packMatrixSmokeTest=true'
+            vmArg '-Dlumen.packMatrixIrisReference=true'
+            vmArg "-Dlumen.packMatrixReport=${file('.work/pack-iris-reference-matrix.txt').absolutePath}"
+            vmArg "-Dlumen.packMatrixDirectory=${file(project.findProperty('matrixDirectory') ?: '.work/iris-visual-recheck').absolutePath}"
+            vmArg '-Dlumen.packMatrixAltitude=64'
+            vmArg '-Dlumen.packMatrixSettleTicks=40'
+        }
+        solasSmoke {
+            client()
+            runDir 'run-solas-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.solasSmokeTest=true'
+            if(project.hasProperty('boatSmoke'))vmArg '-Dlumen.boatSmokeTest=true'
+            if(project.hasProperty('containerSmoke'))vmArg '-Dlumen.containerSmokeTest=true'
+            if(project.hasProperty('sodiumLightingSmoke'))vmArg '-Dlumen.sodiumLightingSmokeTest=true'
+        }
+        solasReference {
+            client()
+            runDir 'run-solas-reference'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.irisReferenceTest=true'
+        }
+        engineSmoke {
+            client()
+            runDir 'run-engine-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.engineSmokeTest=true'
+        }
+        waterSmoke {
+            client()
+            runDir 'run-water-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.waterSmokeTest=true'
+        }
+        computeSmoke {
+            client()
+            runDir 'run-compute-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.computeSmokeTest=true'
+        }
+        pbrSmoke {
+            client()
+            runDir 'run-pbr-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.pbrSmokeTest=true'
+        }
+        geometrySmoke {
+            client()
+            runDir 'run-geometry-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.geometrySmokeTest=true'
+        }
+        shadowSmoke {
+            client()
+            runDir 'run-shadow-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.shadowSmokeTest=true'
+        }
+        guiSmoke {
+            client()
+            runDir 'run-gui-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.guiSmokeTest=true'
+        }
+        vulkanSmoke {
+            client()
+            runDir 'run-vulkan-smoke'
+            vmArg '-Dlumen.vulkanSmokeTest=true'
+        }
+        terrainSmoke {
+            client()
+            runDir 'run-terrain-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.terrainSmokeTest=true'
+        }
+    }
+}
+
+fabricApi {
+    configureDataGeneration {
+        client = true
+    }
+}
+
+repositories {
+    // Add repositories to retrieve artifacts from in here.
+    // You should only use this when depending on other mods because
+    // Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
+    // for more information about repositories.
+}
+
+dependencies {
+    implementation 'org.anarres:jcpp:1.4.14'
+    include('org.anarres:jcpp:1.4.14')
+    // To change the versions see the gradle.properties file
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Optional GUI API only; Sodium is never bundled or required at runtime.
+    compileOnly files(providers.gradleProperty('sodium_api_jar').getOrElse(
+            "${System.getProperty('user.home')}/Downloads/sodium-fabric-0.9.2+mc26.2.jar"))
+    // Optional Distant Horizons integration; DH is never bundled or required at runtime.
+    compileOnly files(providers.gradleProperty('distant_horizons_jar').getOrElse(
+            "${System.getProperty('user.home')}/Downloads/DistantHorizons-fabric-3.3.3-dev-26.2.jar"))
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets.test.compileClasspath += sourceSets.client.output
+sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '2g'
+    if(project.hasProperty('packAuditDirectory'))systemProperty 'lumen.packAuditDirectory',file(project.property('packAuditDirectory')).absolutePath
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+tasks.named('runShaderLoadingSmoke') {
+    doFirst {
+        def options=file('run-shader-loading-smoke/options.txt');options.parentFile.mkdirs()
+        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+    }
+    doLast {if(!file('run-shader-loading-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_SHADER_LOADING: PASS'))throw new GradleException('Shader loading smoke failed')}
+}
+tasks.named('runSolasSmoke') {
+    doFirst {
+        def solas=file(providers.gradleProperty('solasSource').getOrElse("${System.getProperty('user.home')}/Downloads/Solas Shader V3.7b"))
+        if(!solas.isDirectory())throw new GradleException('Solas source folder is missing')
+        copy {from solas;into 'run-solas-smoke/shaderpacks/Solas Shader V3.7b'}
+        def options=file('run-solas-smoke/options.txt');options.parentFile.mkdirs()
+        def lines=options.exists()?options.readLines('UTF-8').findAll{!it.startsWith('preferredGraphicsBackend:')&&!it.startsWith('startedCleanly:')}:[]
+        if(!lines.any{it.startsWith('version:')})lines.add('version:4903')
+        lines.add('preferredGraphicsBackend:"vulkan"');lines.add('startedCleanly:true');options.setText(lines.join('\n')+'\n','UTF-8')
+    }
+    doLast {if(!file('run-solas-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_SOLAS_SMOKE: PASS'))throw new GradleException('Original Solas runtime failed; inspect run-solas-smoke/logs/latest.log')}
+}
+tasks.named('runPackReferenceSmoke') {
+    doFirst {
+        copy {from 'run-compute-smoke/mods';include '*.jar';into 'run-pack-reference-smoke/mods'}
+        def options=file('run-pack-reference-smoke/options.txt');options.parentFile.mkdirs()
+        options.setText('version:4903\npreferredGraphicsBackend:"opengl"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+    }
+    doLast {if(!file('run-pack-reference-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_PACK_MATRIX: PASS'))throw new GradleException('Iris pack reference failed; inspect run-pack-reference-smoke/logs/latest.log')}
+}
+tasks.named('runSolasReference') {
+    doFirst {
+        def solas=file(providers.gradleProperty('solasSource').getOrElse("${System.getProperty('user.home')}/Downloads/Solas Shader V3.7b"))
+        if(!solas.isDirectory())throw new GradleException('Solas source folder is missing')
+        copy {from solas;into 'run-solas-reference/shaderpacks/Solas Shader V3.7b'}
+        copy {from 'run-solas-smoke/mods';include '*.jar';into 'run-solas-reference/mods'}
+        def options=file('run-solas-reference/options.txt');options.parentFile.mkdirs()
+        def lines=file('run-solas-smoke/options.txt').readLines('UTF-8').findAll{!it.startsWith('preferredGraphicsBackend:')&&!it.startsWith('startedCleanly:')}
+        lines.add('preferredGraphicsBackend:"opengl"');lines.add('startedCleanly:true');options.setText(lines.join('\n')+'\n','UTF-8')
+    }
+    doLast {if(!file('run-solas-reference/logs/latest.log').getText('UTF-8').contains('LUMEN_IRIS_REFERENCE: PASS'))throw new GradleException('Iris reference failed; inspect run-solas-reference/logs/latest.log')}
+}
+tasks.named('runEngineSmoke') {
+    doFirst {
+        copy { from 'examples/Lumen-Engine'; into 'run-engine-smoke/shaderpacks/Lumen-Engine' }
+        // The shipping example has no temporal resolve. Enable jitter only in the ABI test fixture.
+        def engineManifest=file('run-engine-smoke/shaderpacks/Lumen-Engine/lumen.json')
+        def engineJson=new groovy.json.JsonSlurper().parse(engineManifest);engineJson.temporalJitter=true
+        engineManifest.setText(groovy.json.JsonOutput.toJson(engineJson),'UTF-8')
+        def options=file('run-engine-smoke/options.txt');options.parentFile.mkdirs()
+        def lines=options.exists()?options.readLines('UTF-8').findAll{!it.startsWith('preferredGraphicsBackend:')&&!it.startsWith('startedCleanly:')}:[]
+        lines.add('preferredGraphicsBackend:"vulkan"');lines.add('startedCleanly:true');options.setText(lines.join('\n')+'\n','UTF-8')
+    }
+    doLast {
+        if(!file('run-engine-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_ENGINE_SMOKE: PASS'))throw new GradleException('Engine GPU validation failed; see run-engine-smoke/logs/latest.log')
+    }
+}
+
+tasks.named('runWaterSmoke') {
+    doFirst {
+         copy { from 'examples/Lumen-Water'; into 'run-water-smoke/shaderpacks/Lumen-Water' }
+         // Read back the actual pre-composition hand color/depth in this test fixture.
+         def fixture = file('run-water-smoke/shaderpacks/Lumen-Water')
+         def manifest = new groovy.json.JsonSlurper().parse(new File(fixture, 'lumen.json'))
+         manifest.targets.handReference = [format: 'RGBA8_UNORM']
+         manifest.targets.handDepthProof = [format: 'R32_FLOAT']
+         manifest.passes.find { it.name == 'compose' }.outputs.addAll(['handReference', 'handDepthProof'])
+         new File(fixture, 'lumen.json').setText(groovy.json.JsonOutput.toJson(manifest), 'UTF-8')
+         def fragment = new File(fixture, 'shaders/post.frag')
+         fragment.setText(fragment.getText('UTF-8')
+             .replace('void main() {', 'layout(location=1) out vec4 handReference;\nlayout(location=2) out float handDepthProof;\nvoid main() {\nhandReference=texture(SceneColor,LumenUV);\nhandDepthProof=max(texture(HandDepth,LumenUV).r,any(notEqual(texture(HandColor,LumenUV),texture(WorldColor,LumenUV)))?1.0:0.0);'), 'UTF-8')
+        def options = file('run-water-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"')
+        lines.add('startedCleanly:true')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-water-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_WATER_SMOKE: PASS')) throw new GradleException('Water/translucency GPU test failed; inspect run-water-smoke/logs/latest.log')
+    }
+}
+
+tasks.named('runComputeSmoke') {
+    doFirst {
+        copy { from 'examples/Lumen-Voxels'; into 'run-compute-smoke/shaderpacks/Lumen-Voxels' }
+        def options = file('run-compute-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"')
+        lines.add('startedCleanly:true')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-compute-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_COMPUTE_SMOKE: PASS')) throw new GradleException('Compute/voxel GPU test failed; inspect run-compute-smoke/logs/latest.log')
+    }
+}
+
+tasks.named('runPbrSmoke') {
+    doFirst {
+        copy { from 'examples/Lumen-PBR'; into 'run-pbr-smoke/shaderpacks/Lumen-PBR' }
+        def options = file('run-pbr-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"'); lines.add('startedCleanly:true')
+        options.setText(lines.join('\n')+'\n','UTF-8')
+    }
+    doLast {
+        def log = file('run-pbr-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_PBR_SMOKE: PASS')) throw new GradleException('PBR GPU test failed; inspect run-pbr-smoke/logs/latest.log')
+    }
+}
+
+tasks.named('runGeometrySmoke') {
+    doFirst {
+        copy { from 'examples/Lumen-Geometry'; into 'run-geometry-smoke/shaderpacks/Lumen-Geometry' }
+        def options = file('run-geometry-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"'); lines.add('startedCleanly:true')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-geometry-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_GEOMETRY_SMOKE: PASS')) {
+            throw new GradleException('Geometry world GPU test failed; inspect run-geometry-smoke/logs/latest.log')
+        }
+    }
+}
+
+tasks.named('runPackMatrixSmoke') {
+    doFirst {
+        // Each matrix starts without an unrelated pack left selected by a prior
+        // interrupted run. This changes only the isolated test profile.
+        def selection=file('run-pack-matrix-smoke/config/lumen.properties')
+        selection.parentFile.mkdirs()
+        selection.setText('shaderPack=\n','UTF-8')
+        if(project.hasProperty('matrixSodium')){
+            def sodium=file(providers.gradleProperty('sodium_api_jar').getOrElse("${System.getProperty('user.home')}/Downloads/sodium-fabric-0.9.2+mc26.2.jar"))
+            if(!sodium.isFile())throw new GradleException('Sodium matrix requires the supplied Sodium jar')
+            copy {from sodium;into 'run-pack-matrix-smoke/mods'}
+        }
+        def options = file('run-pack-matrix-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') && !it.startsWith('renderDistance:') } : []
+        if(!lines.any{it.startsWith('version:')})lines.add('version:4903')
+        lines.add('preferredGraphicsBackend:"vulkan"'); lines.add('startedCleanly:true'); lines.add('renderDistance:5')
+        options.setText(lines.join('\n')+'\n','UTF-8')
+    }
+    doLast {
+        def log=file('run-pack-matrix-smoke/logs/latest.log')
+        if(!log.exists()||!log.getText('UTF-8').contains('LUMEN_PACK_MATRIX: PASS'))throw new GradleException('Installed shaderpack GPU matrix is incomplete; inspect .work/pack-runtime-matrix.txt')
+    }
+}
+tasks.named('runDistantHorizonsSmoke') {
+    doFirst {
+        def dh=file(providers.gradleProperty('distant_horizons_jar').getOrElse("${System.getProperty('user.home')}/Downloads/DistantHorizons-fabric-3.3.3-dev-26.2.jar"))
+        if(!dh.isFile())throw new GradleException('Distant Horizons smoke requires the Distant Horizons jar')
+        copy {from dh;into 'run-dh-smoke/mods'}
+        def selection=file('run-dh-smoke/config/lumen.properties');selection.parentFile.mkdirs();selection.setText('shaderPack=\n','UTF-8')
+        def options=file('run-dh-smoke/options.txt');options.parentFile.mkdirs()
+        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:4\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+    }
+    doLast {
+        if(!file('run-dh-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_DH_SMOKE: PASS'))throw new GradleException('Distant Horizons GPU smoke failed; inspect run-dh-smoke/logs/latest.log')
+    }
+}
+tasks.named('runPackVisualSmoke') {
+    doFirst {
+        def options=file('run-pack-visual-smoke/options.txt');options.parentFile.mkdirs()
+        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+        def selection=file('run-pack-visual-smoke/config/lumen.properties');selection.parentFile.mkdirs();selection.setText('shaderPack=\n','UTF-8')
+        def sodium=file(providers.gradleProperty('sodium_api_jar').getOrElse("${System.getProperty('user.home')}/Downloads/sodium-fabric-0.9.2+mc26.2.jar"))
+        if(!sodium.isFile())throw new GradleException('Visual matrix requires the supplied Sodium jar')
+        copy {from sodium;into 'run-pack-visual-smoke/mods'}
+    }
+    doLast {
+        if(!file('run-pack-visual-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_PACK_MATRIX: PASS'))throw new GradleException('Visual matrix is incomplete; inspect .work/pack-visual-matrix.txt')
+    }
+}
+
+tasks.named('runKeyBindingsSmoke') {
+    doFirst {
+        def options = file('run-key-bindings-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"')
+        lines.add('startedCleanly:true')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-key-bindings-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_KEY_BINDINGS: PASS')) throw new GradleException('Shader toggle key test failed; inspect run-key-bindings-smoke/logs/latest.log')
+    }
+}
+
+tasks.named('runVulkanSmoke') {
+    doFirst {
+        def options = file('run-vulkan-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-vulkan-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_GPU_SMOKE: PASS') || !log.getText('UTF-8').contains('LUMEN_LEGACY_GPU: PASS') || !log.getText('UTF-8').contains('LUMEN_GRAPHICS_STAGES_GPU: PASS')) {
+            throw new GradleException('Vulkan GPU smoke test failed; inspect run-vulkan-smoke/logs/latest.log')
+        }
+    }
+}
+
+tasks.named('runGuiSmoke') {
+    doFirst {
+        def solas = file(providers.gradleProperty('solasSource').getOrElse("${System.getProperty('user.home')}/Downloads/Solas Shader V3.7b"))
+        if (solas.isDirectory()) copy { from solas; into 'run-gui-smoke/shaderpacks/Solas Shader V3.7b' }
+    }
+    doLast {
+        def log = file('run-gui-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_GUI_SMOKE: PASS')) {
+            throw new GradleException('Settings UI test failed; inspect run-gui-smoke/logs/latest.log')
+        }
+    }
+}
+
+tasks.named('runShadowSmoke') {
+    doFirst {
+        copy { from 'examples/Lumen-Shadows'; into 'run-shadow-smoke/shaderpacks/Lumen-Shadows' }
+        copy { from 'examples/Lumen-Shadow-Advanced'; into 'run-shadow-smoke/shaderpacks/Lumen-Shadow-Advanced' }
+    }
+    doLast {
+        def log = file('run-shadow-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_SHADOW_SMOKE: PASS')) {
+            throw new GradleException('Shadow world GPU test failed; inspect run-shadow-smoke/logs/latest.log')
+        }
+        if (!log.getText('UTF-8').contains('LUMEN_ADVANCED_SHADOW_SMOKE: PASS')) {
+            throw new GradleException('Advanced Vulkan shadow smoke test did not pass; see run-shadow-smoke/logs/latest.log')
+        }
+    }
+}
+
+tasks.named('runTerrainSmoke') {
+    doFirst {
+        copy {
+            from 'examples/Lumen-Terrain'
+            into 'run-terrain-smoke/shaderpacks/Lumen-Terrain'
+        }
+        def options = file('run-terrain-smoke/options.txt')
+        options.parentFile.mkdirs()
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"')
+        options.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+    doLast {
+        def log = file('run-terrain-smoke/logs/latest.log')
+        if (!log.exists() || !log.getText('UTF-8').contains('LUMEN_TERRAIN_SMOKE: PASS')) {
+            throw new GradleException('Terrain world GPU test failed; inspect run-terrain-smoke/logs/latest.log')
+        }
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version
+    }
+}
+
+def targetJavaVersion = 25
+tasks.withType(JavaCompile).configureEach {
+    // ensure that the encoding is set to UTF-8, no matter what the system default is
+    // this fixes some edge cases with special characters not displaying correctly
+    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
+    // If Javadoc is generated, this must be specified in that task too.
+    it.options.encoding = "UTF-8"
+    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+        it.options.release.set(targetJavaVersion)
+    }
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+    // if it is present.
+    // If you remove this line, sources will not be generated.
+    withSourcesJar()
+}
+
+jar {
+    from("LICENSE.txt") {
+        rename { "${it}_${project.archives_base_name}" }
+    }
+}
+
+// configure the maven publication
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+
+    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+    repositories {
+        // Add repositories to publish to here.
+        // Notice: This block does NOT have the same function as the block in the top level.
+        // The repositories here will be used for publishing your artifact, not for
+        // retrieving dependencies.
+    }
+}
+
+// Automated clients render normally while their window remains hidden and silent.
+loom.runs.configureEach {
+    if (name != 'client' && name != 'server') vmArg '-Dlumen.backgroundTest=true'
+}
+tasks.matching { it.name.startsWith('run') && it.name != 'runClient' && it.name != 'runServer' }.configureEach {
+    doFirst {
+        def run = loom.runs.find { 'run' + it.name.capitalize() == name }
+        if (run != null) {
+            def options = file(run.runDir + '/options.txt')
+            options.parentFile.mkdirs()
+            def lines = options.exists() ? options.readLines('UTF-8').findAll {
+                !it.startsWith('soundCategory_master:') && !it.startsWith('fullscreen:') && !it.startsWith('pauseOnLostFocus:')
+            } : []
+            lines.addAll(['soundCategory_master:0.0', 'fullscreen:false', 'pauseOnLostFocus:false'])
+            options.setText(lines.join('\n') + '\n', 'UTF-8')
+        }
+    }
+}

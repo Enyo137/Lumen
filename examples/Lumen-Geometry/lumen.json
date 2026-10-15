@@ -1,0 +1,21 @@
+{
+  "formatVersion": 2,
+  "name": "Lumen Entity, Block Entity and Hand Materials",
+  "backend": "vulkan",
+  "requires": ["entity_stages", "block_entity_stages", "hand_stages", "mrt", "hdr"],
+  "options": {"VIEW": {"type": "int", "default": 0, "min": 0, "max": 3}},
+  "profiles": {"LIGHTING": {"VIEW": 0}, "STAGES": {"VIEW": 1}, "NORMALS": {"VIEW": 2}, "ALBEDO": {"VIEW": 3}},
+  "targets": {
+    "geometryData": {"format": "RGBA32_FLOAT"},
+    "geometryNormal": {"format": "RGBA16_FLOAT"},
+    "geometryAlbedo": {"format": "RGBA8_UNORM"},
+    "geometryDepth": {"format": "R32_FLOAT"},
+    "final": {"format": "RGBA8_UNORM"}
+  },
+  "entity": {"fragment": "shaders/material.frag", "outputs": ["geometryData", "geometryNormal", "geometryAlbedo", "geometryDepth"]},
+  "blockEntity": {"fragment": "shaders/material.frag", "outputs": ["geometryData", "geometryNormal", "geometryAlbedo", "geometryDepth"]},
+  "hand": {"fragment": "shaders/material.frag", "outputs": ["geometryData", "geometryNormal", "geometryAlbedo", "geometryDepth"]},
+  "passes": [{"name": "compose", "vertex": "shaders/post.vert", "fragment": "shaders/post.frag", "outputs": ["final"],
+    "inputs": {"SceneColor": "SceneColor", "Data": "geometryData", "Normals": "geometryNormal", "Albedo": "geometryAlbedo"}}],
+  "present": "final"
+}

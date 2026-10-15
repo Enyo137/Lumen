@@ -1,0 +1,26 @@
+{
+  "formatVersion": 2, "name": "Lumen Voxel Lighting", "backend": "vulkan",
+  "requires": ["compute_shaders", "storage_images", "textures_3d", "voxel_lighting", "terrain_materials", "material_ids", "hdr"],
+  "options": {"SYNTHETIC": {"type": "bool", "default": "true"}},
+  "profiles": {"VOLUME": {"SYNTHETIC": true}, "WORLD": {"SYNTHETIC": false}},
+  "materials": {"resourceTextures": false, "entries": {"minecraft:block/glowstone": {"id": 115}}},
+  "images": {
+    "voxel": {"format": "R8_UINT", "width": 32, "height": 16, "depth": 32, "clearEachFrame": true, "geometryWrites": true},
+    "lightA": {"format": "RGBA16_FLOAT", "linear": true, "width": 32, "height": 16, "depth": 32},
+    "lightB": {"format": "RGBA16_FLOAT", "linear": true, "width": 32, "height": 16, "depth": 32}
+  },
+  "targets": {
+    "position": {"format": "RGBA32_FLOAT"},
+    "slice": {"format": "RGBA16_FLOAT", "width": 32, "height": 32},
+    "final": {"format": "RGBA8_UNORM"}
+  },
+  "terrain": {"fragment": "shaders/terrain.frag", "outputs": ["position"], "layers": ["solid", "cutout"]},
+  "passes": [
+    {"name": "voxelSeed", "compute": "shaders/voxel_seed.comp", "phase": "beforeWorld", "groups": [4,2,4], "writes": ["voxel"]},
+    {"name": "lightSeed", "compute": "shaders/light_seed.comp", "groups": [4,2,4], "reads": ["voxel"], "writes": ["lightA","lightB"]},
+    {"name": "floodFill", "compute": "shaders/flood_fill.comp", "groups": [4,2,4], "iterations": 16, "reads": ["voxel","lightA","lightB"], "writes": ["lightA","lightB"]},
+    {"name": "slice", "vertex": "shaders/post.vert", "fragment": "shaders/slice.frag", "outputs": ["slice"]},
+    {"name": "compose", "vertex": "shaders/post.vert", "fragment": "shaders/post.frag", "outputs": ["final"], "inputs": {"SceneColor": "SceneColor", "Positions": "position", "Slice": "slice"}}
+  ],
+  "present": "final"
+}

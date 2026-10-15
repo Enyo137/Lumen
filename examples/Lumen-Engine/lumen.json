@@ -1,0 +1,247 @@
+{
+    "formatVersion":  2,
+    "backend":  "vulkan",
+    "name":  "Lumen Engine Inputs",
+    "temporalJitter":  false,
+    "materials":  {
+                      "resourceTextures":  true,
+                      "entries":  {
+
+                                  },
+                      "blocks":  {
+                                     "minecraft:oak_log":  500,
+                                     "minecraft:oak_log[axis=x]":  501,
+                                     "minecraft:oak_log[axis=y]":  502,
+                                     "minecraft:torch":  701
+                                 },
+                      "worldData":  {
+                                        "width":  32,
+                                        "height":  32,
+                                        "depth":  32,
+                                        "bakedModels":  true
+                                    },
+                      "textureFormat":  "labpbr"
+                  },
+    "images":  {
+                   "voxel":  {
+                                 "format":  "R8_UINT",
+                                 "width":  32,
+                                 "height":  32,
+                                 "depth":  32,
+                                 "persistent":  true
+                             },
+                   "lightA":  {
+                                  "format":  "RGBA16_FLOAT",
+                                  "width":  32,
+                                  "height":  32,
+                                  "depth":  32,
+                                  "persistent":  true
+                              },
+                   "lightB":  {
+                                  "format":  "RGBA16_FLOAT",
+                                  "width":  32,
+                                  "height":  32,
+                                  "depth":  32,
+                                  "persistent":  true
+                              },
+                   "environmentProbe":  {
+                                            "format":  "RGBA32_FLOAT",
+                                            "width":  10,
+                                            "height":  1
+                                        }
+               },
+    "targets":  {
+                    "stateData":  {
+                                      "format":  "RGBA32_FLOAT"
+                                  },
+                    "entityData":  {
+                                       "format":  "RGBA32_FLOAT"
+                                   },
+                    "particleData":  {
+                                         "format":  "RGBA32_FLOAT"
+                                     },
+                    "cloudData":  {
+                                      "format":  "RGBA32_FLOAT"
+                                  },
+                    "weatherData":  {
+                                        "format":  "RGBA32_FLOAT"
+                                    },
+                    "final":  {
+                                  "format":  "RGBA8_UNORM"
+                              },
+                    "distantData":  {
+                                        "format":  "RGBA32_FLOAT"
+                                    },
+                    "specialData":  {
+                                        "format":  "RGBA32_FLOAT"
+                                    }
+                },
+    "terrain":  {
+                    "fragment":  "shaders/terrain.frag",
+                    "outputs":  [
+                                    "stateData"
+                                ],
+                    "layers":  [
+                                   "solid",
+                                   "cutout",
+                                   "translucent"
+                               ]
+                },
+    "entity":  {
+                   "fragment":  "shaders/entity.frag",
+                   "outputs":  [
+                                   "entityData"
+                               ]
+               },
+    "particles":  {
+                      "fragment":  "shaders/particle.frag",
+                      "outputs":  [
+                                      "particleData"
+                                  ]
+                  },
+    "clouds":  {
+                   "fragment":  "shaders/cloud.frag",
+                   "outputs":  [
+                                   "cloudData"
+                               ]
+               },
+    "weather":  {
+                    "fragment":  "shaders/weather.frag",
+                    "outputs":  [
+                                    "weatherData"
+                                ]
+                },
+    "passes":  [
+                   {
+                       "name":  "canonicalSeeds",
+                       "compute":  "shaders/init.comp",
+                       "phase":  "beforeWorld",
+                       "groups":  [
+                                      4,
+                                      4,
+                                      4
+                                  ],
+                       "reads":  [
+                                     "lumen_attributes"
+                                 ],
+                       "writes":  [
+                                      "voxel",
+                                      "lightA",
+                                      "lightB"
+                                  ],
+                       "onWorldDataChange":  true
+                   },
+                   {
+                       "name":  "floodA",
+                       "compute":  "shaders/floodA.comp",
+                       "phase":  "beforeWorld",
+                       "groups":  [
+                                      4,
+                                      4,
+                                      4
+                                  ],
+                       "reads":  [
+                                     "voxel",
+                                     "lightA"
+                                 ],
+                       "writes":  [
+                                      "lightB"
+                                  ]
+                   },
+                   {
+                       "name":  "floodB",
+                       "compute":  "shaders/floodB.comp",
+                       "phase":  "beforeWorld",
+                       "groups":  [
+                                      4,
+                                      4,
+                                      4
+                                  ],
+                       "reads":  [
+                                     "voxel",
+                                     "lightB"
+                                 ],
+                       "writes":  [
+                                      "lightA"
+                                  ]
+                   },
+                   {
+                       "name":  "environment",
+                       "compute":  "shaders/environment.comp",
+                       "groups":  [
+                                      1,
+                                      1,
+                                      1
+                                  ],
+                       "writes":  [
+                                      "environmentProbe"
+                                  ]
+                   },
+                   {
+                       "name":  "compose",
+                       "vertex":  "shaders/post.vert",
+                       "fragment":  "shaders/post.frag",
+                       "outputs":  [
+                                       "final"
+                                   ],
+                       "inputs":  {
+                                      "SceneColor":  "SceneColor"
+                                  }
+                   }
+               ],
+    "present":  "final",
+    "distantTerrain":  {
+                           "fragment":  "shaders/distant.frag",
+                           "outputs":  [
+                                           "distantData"
+                                       ]
+                       },
+    "glint":  {
+                  "fragment":  "shaders/entity.frag",
+                  "outputs":  [
+                                  "specialData"
+                              ]
+              },
+    "damagedBlock":  {
+                         "fragment":  "shaders/entity.frag",
+                         "outputs":  [
+                                         "specialData"
+                                     ]
+                     },
+    "eyes":  {
+                 "fragment":  "shaders/entity.frag",
+                 "outputs":  [
+                                 "specialData"
+                             ]
+             },
+    "beaconBeam":  {
+                       "fragment":  "shaders/entity.frag",
+                       "outputs":  [
+                                       "specialData"
+                                   ]
+                   },
+    "lightning":  {
+                      "fragment":  "shaders/entity.frag",
+                      "outputs":  [
+                                      "entityData"
+                                  ]
+                  },
+    "entityTranslucent":  {
+                              "fragment":  "shaders/entity.frag",
+                              "outputs":  [
+                                              "entityData"
+                                          ]
+                          },
+    "blockEntityTranslucent":  {
+                                   "fragment":  "shaders/entity.frag",
+                                   "outputs":  [
+                                                   "entityData"
+                                               ]
+                               },
+    "handTranslucent":  {
+                            "fragment":  "shaders/entity.frag",
+                            "outputs":  [
+                                            "entityData"
+                                        ]
+                        }
+}

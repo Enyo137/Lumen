@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Lumen Example",
+  "backend": "vulkan",
+  "finalPass": {
+    "vertex": "shaders/final.vert",
+    "fragment": "shaders/final.frag"
+  }
+}

@@ -1,0 +1,3 @@
+#version 450
+layout(local_size_x=8,local_size_y=8,local_size_z=8) in;
+void main(){ivec3 p=ivec3(gl_GlobalInvocationID);uint attributes=LumenBlockAttributes(p);bool solid=(attributes&4u)!=0u;float emission=float((attributes>>8u)&15u)/15.0;imageStore(LumenImage_voxel,p,uvec4(emission>0?2u:solid?1u:0u));vec4 light=vec4(vec3(emission),1);imageStore(LumenImage_lightA,p,light);imageStore(LumenImage_lightB,p,light);}

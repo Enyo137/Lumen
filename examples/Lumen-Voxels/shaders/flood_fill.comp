@@ -1,0 +1,18 @@
+#version 450
+layout(local_size_x=8,local_size_y=8,local_size_z=8) in;
+const ivec3 neighbors[6]=ivec3[6](ivec3(1,0,0),ivec3(-1,0,0),ivec3(0,1,0),ivec3(0,-1,0),ivec3(0,0,1),ivec3(0,0,-1));
+vec3 readLight(ivec3 p) {
+    return (dispatchInfo.x&1u)==0u ? imageLoad(LumenImage_lightA,p).rgb : imageLoad(LumenImage_lightB,p).rgb;
+}
+void main() {
+    ivec3 p=ivec3(gl_GlobalInvocationID), size=imageSize(LumenImage_voxel);
+    if(!LumenVoxelInside(p,size))return;
+    uint id=imageLoad(LumenImage_voxel,p).r;
+    vec3 light=id==2u ? vec3(8.0,2.0,1.0) : id==3u ? vec3(1.0,2.0,8.0) : vec3(0.0);
+    if(id!=1u)for(int i=0;i<6;i++) {
+        ivec3 q=p+neighbors[i];
+        if(LumenVoxelInside(q,size))light=max(light,max(readLight(q)-vec3(0.5),vec3(0.0)));
+    }
+    if((dispatchInfo.x&1u)==0u)imageStore(LumenImage_lightB,p,vec4(light,1.0));
+    else imageStore(LumenImage_lightA,p,vec4(light,1.0));
+}

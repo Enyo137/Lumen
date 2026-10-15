@@ -1,0 +1,35 @@
+{
+  "formatVersion": 2, "backend": "vulkan", "name": "Lumen Advanced Shadows",
+  "requires": ["shadow_maps", "colored_shadows", "entity_shadows", "custom_shadow_programs", "shadow_composites", "shadow_mipmaps", "shadow_samplers", "compute_shaders", "storage_images", "material_ids"],
+  "options": {"DISPLACE": {"type": "float", "default": 0, "min": 0, "max": 4}},
+  "profiles": {"NORMAL": {"DISPLACE": 0}, "DISPLACED": {"DISPLACE": 2}},
+  "materials": {"resourceTextures": true, "entries": {"minecraft:block/red_stained_glass": {"id": 201}, "minecraft:block/blue_stained_glass": {"id": 202}}},
+  "shadow": {
+    "resolution": 512, "distance": 24, "slopeBias": 0, "constantBias": 0, "translucent": true, "moon": true, "player": false,
+    "depthMipmaps": true,
+    "colors": [{"format": "RGBA16_FLOAT", "mipmaps": true}, {"format": "RGBA32_FLOAT", "clear": [0,0,0,0]}],
+    "programs": {
+      "terrain": {"vertex": "shaders/caster.vert", "fragment": "shaders/terrain.frag"},
+      "entities": {"vertex": "shaders/caster.vert", "fragment": "shaders/geometry.frag"},
+      "blockEntities": {"vertex": "shaders/caster.vert", "fragment": "shaders/geometry.frag"}
+    }
+  },
+  "images": {
+    "casters": {"format": "R32_UINT", "width": 1, "height": 1, "clearEachFrame": true, "geometryWrites": true},
+    "vertexCasters": {"format": "R32_UINT", "width": 1, "height": 1, "clearEachFrame": true, "geometryWrites": true},
+    "statistics": {"format": "RGBA32_FLOAT", "width": 1, "height": 1}
+  },
+  "targets": {
+    "processedShadow": {"format": "RGBA16_FLOAT", "width": 512, "height": 512, "mipmaps": true},
+    "samplerProof": {"format": "RGBA32_FLOAT", "width": 512, "height": 512},
+    "final": {"format": "RGBA8_UNORM"}
+  },
+  "passes": [
+    {"name": "shadowStatistics", "stage": "shadow", "compute": "shaders/statistics.comp", "groups": [1,1,1], "reads": ["casters", "vertexCasters"], "writes": ["statistics"]},
+    {"name": "shadowComposite", "stage": "shadow", "vertex": "shaders/post.vert", "fragment": "shaders/composite.frag", "outputs": ["processedShadow", "samplerProof"],
+      "inputs": {"ShadowDepth": "ShadowDepth", "ShadowOpaqueDepth": "ShadowOpaqueDepth", "ShadowColor0": "ShadowColor0", "ShadowDepthCompare": "ShadowDepthCompare", "ShadowLinearCompare": {"source": "ShadowDepthCompare", "linear": true}}},
+    {"name": "lighting", "vertex": "shaders/post.vert", "fragment": "shaders/post.frag", "outputs": ["final"],
+      "inputs": {"SceneColor": "SceneColor", "WorldDepth": "WorldDepth", "HandDepth": "HandDepth", "ShadowDepth": "ShadowDepth", "ShadowOpaqueDepth": "ShadowOpaqueDepth", "ShadowColor": "processedShadow"}}
+  ],
+  "present": "final"
+}

@@ -1,0 +1,525 @@
+package org.enyo.lumen.client;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.io.IOException;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
+import org.enyo.lumen.client.pack.NativeShaderPack;
+import org.enyo.lumen.client.pack.ShaderPackRepository;
+import org.enyo.lumen.client.render.VulkanPackRenderer;
+import org.enyo.lumen.client.render.FrameContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.state.GameRenderState;
+import org.joml.Matrix4f;
+
+public final class LumenShaderManager implements AutoCloseable {
+    public static LumenShaderManager INSTANCE;
+    private final ShaderPackRepository packs;
+    private final LumenSettings settings;
+    private VulkanPackRenderer renderer;
+    private NativeShaderPack loadedPack;
+    private String error;
+    private boolean attemptedLoad;
+    private boolean preparing;
+    // Read by the pack loading thread while the user may toggle it on the loading screen.
+    private volatile boolean singleDimension;
+    private FrameContext worldContext;
+    private record DimensionRenderer(NativeShaderPack pack, VulkanPackRenderer renderer) { }
+    // Three vanilla dimensions plus the currently visited custom dimension.
+    private final java.util.Map<String, DimensionRenderer> dimensionRenderers = new java.util.LinkedHashMap<>(4, .75f, true);
+    private final java.util.Set<com.mojang.blaze3d.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    public LumenShaderManager() throws IOException {
+        var loader = FabricLoader.getInstance();
+        Path directory = loader.getGameDir().resolve("shaderpacks");
+        packs = new ShaderPackRepository(directory);
+        settings = new LumenSettings(loader.getConfigDir().resolve("lumen.properties"));
+        singleDimension = settings.singleDimension();
+    }
+    public boolean singleDimension() { return singleDimension; }
+    public void setSingleDimension(boolean enabled) throws IOException {
+        settings.setSingleDimension(enabled); singleDimension = enabled;
+    }
+
+    public ShaderPackRepository packs() { return packs; }
+    public String selectedPack() { return settings.selectedPack(); }
+    public void stageSelection(String fileName) throws IOException {
+        if (Minecraft.getInstance().level != null) { requestSelection(fileName, Minecraft.getInstance().gui.screen()); return; }
+        if (!selectedPack().equals(fileName)) { close(); attemptedLoad = false; error = null; }
+        settings.select(fileName);
+    }
+    public boolean needsJoinPreparation() {
+        return VulkanPackRenderer.isVulkan() && !selectedPack().isBlank() && renderer == null;
+    }
+    private static final java.util.concurrent.ExecutorService PACK_LOADING = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        var thread = new Thread(r, "Lumen pack loading"); thread.setDaemon(true);
+        thread.setPriority(Thread.NORM_PRIORITY - 1); return thread;
+    });
+    private record PackVariant(String dimension, NativeShaderPack pack) { }
+    public ShaderLoading beginJoinPreparation() { return new ShaderLoading(); }
+    /** User-facing loading always starts after the compilation screen has been presented. */
+    public boolean requestSelection(String fileName, net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
+        if (selectedPack().equals(fileName) && renderer != null && error == null) return false;
+        settings.select(fileName);
+        if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; return false; }
+        return requestPreparation(returnScreen);
+    }
+    private boolean distantHorizonsEnabled = org.enyo.lumen.client.compat.DistantHorizonsCompat.renderingEnabled();
+    /** Like Iris, reload when DH rendering is toggled: the DISTANT_HORIZONS macros select different programs. */
+    public void checkDistantHorizons() {
+        boolean enabled = org.enyo.lumen.client.compat.DistantHorizonsCompat.renderingEnabled();
+        if (enabled == distantHorizonsEnabled) return;
+        distantHorizonsEnabled = enabled;
+        if (preparing || renderer == null || loadedPack == null || loadedPack.legacy() == null) return;
+        try { requestReload(Minecraft.getInstance().gui.screen()); }
+        catch (IOException exception) { LumenClient.LOGGER.warn("Lumen could not reload after Distant Horizons was toggled", exception); }
+    }
+    public boolean requestReload(net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
+        if (selectedPack().isBlank()) { off(); return false; }
+        packs.invalidate(selectedPack());
+        if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; return false; }
+        return requestPreparation(returnScreen);
+    }
+    private boolean requestPreparation(net.minecraft.client.gui.screens.Screen returnScreen) {
+        if (!VulkanPackRenderer.isVulkan()) return false;
+        preparing = true; attemptedLoad = true;
+        var client = Minecraft.getInstance();
+        client.gui.setScreen(new org.enyo.lumen.client.gui.ShaderLoadingScreen(() -> client.gui.setScreen(returnScreen), false));
+        return true;
+    }
+    public void abandonPreparation() { preparing = false; close(); attemptedLoad = false; }
+    public boolean stagePackOptions(NativeShaderPack pack, java.util.Map<String,String> values,
+            net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
+        var checked = new java.util.LinkedHashMap<String,String>();
+        for (var entry : values.entrySet()) {
+            var definition = pack.options().get(entry.getKey());
+            if (definition == null) throw new IOException("Unknown option: " + entry.getKey());
+            try { checked.put(entry.getKey(), definition.validate(entry.getValue())); }
+            catch (IllegalArgumentException e) { throw new IOException(entry.getKey() + ": " + e.getMessage(), e); }
+            if (pack.legacy() != null) {
+                var choices = pack.legacy().choices().get(entry.getKey());
+                if (choices != null && !choices.contains(checked.get(entry.getKey()))) throw new IOException("Invalid choice for " + entry.getKey());
+            }
+        }
+        boolean selected = selectedPack().equals(pack.fileName());
+        if (checked.equals(pack.optionValues())) {
+            return selected && renderer == null && Minecraft.getInstance().level != null && requestPreparation(returnScreen);
+        }
+        settings.setOptions(pack.fileName(), checked);
+        if (!selected) return false;
+        if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; return false; }
+        return requestPreparation(returnScreen);
+    }
+    public final class ShaderLoading implements AutoCloseable {
+        private final long started=System.nanoTime();
+        private volatile boolean cancelled;
+        private final java.util.List<DimensionRenderer> prepared = new java.util.ArrayList<>();
+        private final java.util.concurrent.CompletableFuture<java.util.List<PackVariant>> sources;
+        private java.util.List<PackVariant> variants;
+        private VulkanPackRenderer candidate;
+        private final org.enyo.lumen.client.render.GpuResourceDomain resources=new org.enyo.lumen.client.render.GpuResourceDomain();
+        private int index;
+        private boolean installed;
+        private final String initialDimension;
+        private final ShaderLoadingActivity activity = ShaderLoadingActivity.begin();
+        private ShaderLoading() {
+            preparing = true;
+            initialDimension = currentDimension();
+            String fileName = selectedPack();
+            var options = java.util.Map.copyOf(settings.options(fileName));
+            // The opaque loading screen is already visible. Retire old GPU resources
+            // before allocating replacements, rather than doubling dimension VRAM.
+            LumenShaderManager.this.close();
+            sources = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    var result = new java.util.ArrayList<PackVariant>();
+                    var pack = packs.load(fileName, options, initialDimension);
+                    result.add(new PackVariant(initialDimension, pack));
+                    if (pack.legacy() != null) for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+                        if (dimension.equals(initialDimension)) continue;
+                        if (cancelled) return java.util.List.of();
+                        if (singleDimension) break;
+                        result.add(new PackVariant(dimension, packs.load(fileName, options, dimension)));
+                    }
+                    return result;
+                } catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
+            }, PACK_LOADING);
+        }
+        public String message() {
+            if (variants == null) return "Reading " + selectedPack();
+            return Math.min(index + 1, total()) + " / " + total() + (total() == 1 ? " dimension · " : " dimensions · ") + (candidate == null ? "Preparing resources" : candidate.preloadPhase());
+        }
+        public float progress() { return installed ? 1 : variants == null ? 0 : .08f + .92f * Math.min(1, (index + (candidate == null ? 0 : candidate.preloadProgress())) / total()); }
+        /** Single-dimension mode stops after the current dimension, keeping any already finished. */
+        private int total() { return singleDimension ? Math.min(variants.size(), Math.max(1, index)) : variants.size(); }
+        public boolean advance() {
+            if (cancelled) return false;
+            if (variants == null) { if (!sources.isDone()) return false; variants = sources.join(); }
+            if (index < total()) {
+                if (candidate == null) candidate = new VulkanPackRenderer(variants.get(index).pack(),resources);
+                if (!candidate.preloadStep()) return false;
+                prepared.add(new DimensionRenderer(variants.get(index).pack(), candidate)); candidate = null;
+                if (++index < total()) return false;
+            } else if (candidate != null) { candidate.close(); candidate = null; }
+            LumenShaderManager.this.close();
+            for (int i = 0; i < prepared.size(); i++) dimensionRenderers.put(variants.get(i).dimension(), prepared.get(i));
+            renderer = prepared.getFirst().renderer(); loadedPack = prepared.getFirst().pack();
+            loadedDimension = variants.getFirst().dimension(); attemptedLoad = true; error = null; installed = true;
+            preparing = false; activity.close();
+            if(((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend() instanceof org.enyo.lumen.client.render.NativePipelineCache cache)cache.lumen$saveDriverCache();
+            LumenClient.LOGGER.info("Lumen shared dimension resources: {} MiB duplicate target allocations avoided, {} static textures reused, {} PBR sets reused",resources.reusedBytes()/1048576,resources.reusedAssets(),resources.reusedMaterials());
+            LumenClient.LOGGER.info("Lumen prepared {} dimensions in {} ms; shaders ready", prepared.size(),(System.nanoTime()-started)/1_000_000);
+            return true;
+        }
+        @Override public void close() {
+            cancelled = true; sources.cancel(false);
+            preparing = false; activity.close();
+            if (installed) return;
+            if (candidate != null) { candidate.close(); candidate = null; }
+            prepared.forEach(entry -> entry.renderer().close()); prepared.clear();
+        }
+    }
+    /** Read settings metadata without compiling shaders or changing the active renderer. */
+    public NativeShaderPack selectedPackInfo() throws IOException {
+        return settings.selectedPack().isBlank() ? null : packs.load(settings.selectedPack(), settings.options(settings.selectedPack()));
+    }
+    public NativeShaderPack packInfo(String fileName) throws IOException {
+        return packs.load(fileName, settings.options(fileName));
+    }
+    public void applyOptions(java.util.Map<String, String> values) throws IOException {
+        var pack = selectedPackInfo();
+        if (pack == null) throw new IOException("Select a shader pack first.");
+        applyPackOptions(pack.fileName(), values);
+    }
+    public void applyPackOptions(String fileName, java.util.Map<String, String> values) throws IOException {
+        var pack = packInfo(fileName);
+        var checked = new java.util.LinkedHashMap<String, String>();
+        for (var entry : values.entrySet()) {
+            var definition = pack.options().get(entry.getKey());
+            if (definition == null) throw new IOException("Unknown option: " + entry.getKey());
+            try { checked.put(entry.getKey(), definition.validate(entry.getValue())); }
+            catch (IllegalArgumentException exception) { throw new IOException(entry.getKey() + ": " + exception.getMessage(), exception); }
+        }
+        // Loading validates discrete legacy choices before any settings are written.
+        if(checked.equals(pack.optionValues())){
+            if(settings.selectedPack().equals(fileName)&&renderer==null&&VulkanPackRenderer.isVulkan()&&Minecraft.getInstance().level!=null)reload();
+            return;
+        }
+        boolean selected=settings.selectedPack().equals(fileName);
+        var validated=packs.load(fileName,checked,selected?currentDimension():"minecraft:overworld");
+        settings.setOptions(pack.fileName(), checked);
+        // Reuse the fully validated pack instead of invalidating it and parsing
+        // every original shader a second time immediately after saving options.
+        if(selected) {
+            if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; }
+            else replace(validated);
+        }
+    }
+    public VulkanPackRenderer activeRenderer() { return preparing ? null : renderer; }
+    public boolean translucentEnabled() { return ready()&&renderer.translucentEnabled(); }
+    public boolean translucentSurfaceEnabled() { return ready()&&renderer.translucentSurfaceEnabled(); }
+
+    public String status() {
+        String backend = RenderSystem.tryGetDevice() == null ? "not initialized" : RenderSystem.getDevice().getDeviceInfo().backendName();
+        if (!VulkanPackRenderer.isVulkan()) return "Lumen inactive on " + backend + ". Select Vulkan in Minecraft's video settings; use Iris for OpenGL.";
+        if (error != null) return "Lumen disabled: " + error;
+        if(renderer!=null&&!renderer.preparationComplete())return "Lumen: preparing shaders…";
+        return loadedPack == null ? "Lumen: Vulkan active; no shader pack selected." : "Lumen: " + loadedPack.name() + " on " + backend;
+    }
+
+    public void select(String fileName) throws IOException {
+        RenderSystem.assertOnRenderThread();
+        NativeShaderPack pack = packs.load(fileName, settings.options(fileName), currentDimension());
+        if(pack==loadedPack&&renderer!=null&&error==null)return;
+        replace(pack);
+        settings.select(fileName);
+    }
+
+    public void reload() throws IOException {
+        RenderSystem.assertOnRenderThread();
+        if (settings.selectedPack().isBlank()) { off(); return; }
+        packs.invalidate(settings.selectedPack());
+        replace(packs.load(settings.selectedPack(), settings.options(settings.selectedPack()), currentDimension()));
+    }
+
+    private void replace(NativeShaderPack pack) {
+        try (var activity = ShaderLoadingActivity.begin()) { replaceBlocking(pack); }
+    }
+    private void replaceBlocking(NativeShaderPack pack) {
+        long started = System.nanoTime();
+        var resources=new org.enyo.lumen.client.render.GpuResourceDomain();
+        VulkanPackRenderer replacement = null;
+        if (VulkanPackRenderer.isVulkan()) {
+            VulkanPackRenderer candidate = new VulkanPackRenderer(pack,resources);
+            try {
+                candidate.preload();
+                replacement = candidate;
+            } catch (RuntimeException exception) {
+                candidate.close();
+                throw exception;
+            }
+        }
+        close();
+        renderer = replacement;
+        error = null;
+        attemptedLoad = true;
+        loadedPack = pack;
+        loadedDimension = currentDimension();
+        if (renderer != null && pack.legacy() != null && !singleDimension) {
+            dimensionRenderers.put(loadedDimension, new DimensionRenderer(pack, renderer));
+            for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+                if (dimensionRenderers.containsKey(dimension)) continue;
+                VulkanPackRenderer candidate = null;
+                try {
+                    var variant = packs.load(pack.fileName(), pack.optionValues(), dimension);
+                    candidate = new VulkanPackRenderer(variant,resources);
+                    candidate.preload();
+                    dimensionRenderers.put(dimension, new DimensionRenderer(variant, candidate));
+                } catch (IOException | RuntimeException exception) {
+                    if (candidate != null) candidate.close();
+                    LumenClient.LOGGER.warn("Lumen could not preload dimension {}; will retry when entered", dimension, exception);
+                }
+            }
+        }
+        if(VulkanPackRenderer.isVulkan())((org.enyo.lumen.client.render.NativePipelineCache)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend()).lumen$saveDriverCache();
+        LumenClient.LOGGER.info("Lumen selected native pack {} (Vulkan active: {})", pack.name(), VulkanPackRenderer.isVulkan());
+        if (!dimensionRenderers.isEmpty()) LumenClient.LOGGER.info("Lumen preloaded {} dimension renderers in {} ms; avoided {} MiB duplicate targets, reused {} static textures and {} PBR sets", dimensionRenderers.size(), (System.nanoTime() - started) / 1_000_000,resources.reusedBytes()/1048576,resources.reusedAssets(),resources.reusedMaterials());
+    }
+
+    public void off() throws IOException {
+        RenderSystem.assertOnRenderThread();
+        preparing = false;
+        settings.select("");
+        close();
+        error = null;
+        attemptedLoad = true;
+    }
+
+    public void toggle() throws IOException {
+        if (!selectedPack().isBlank()) off();
+        else {
+            String previous = settings.lastSelectedPack();
+            if (previous.isBlank()) throw new IOException("Select a shader pack in Video Settings first.");
+            select(previous);
+        }
+    }
+    public void requestToggle() throws IOException {
+        if (!selectedPack().isBlank()) off();
+        else {
+            String previous = settings.lastSelectedPack();
+            if (previous.isBlank()) throw new IOException("Select a shader pack in Video Settings first.");
+            requestSelection(previous, null);
+        }
+    }
+    public void requestOption(String name, String value) throws IOException {
+        if (loadedPack == null || !loadedPack.options().containsKey(name)) throw new IOException("Unknown option: " + name);
+        var values = new java.util.LinkedHashMap<>(loadedPack.optionValues()); values.put(name, value);
+        stagePackOptions(loadedPack, values, null);
+    }
+    public void requestProfile(String name) throws IOException {
+        if (loadedPack == null || !loadedPack.profiles().containsKey(name)) throw new IOException("Unknown profile: " + name);
+        var values = new java.util.LinkedHashMap<String,String>();
+        loadedPack.options().forEach((key, definition) -> values.put(key, definition.defaultValue()));
+        values.putAll(loadedPack.profiles().get(name));
+        stagePackOptions(loadedPack, values, null);
+    }
+
+    private boolean ready() {
+        if (preparing) return false;
+        if (attemptedLoad && renderer == null) return false;
+        if (!VulkanPackRenderer.isVulkan()) return false;
+        if (!attemptedLoad) {
+            // Texture registration also calls ready during startup. Defer loading
+            // until a world/server selection opens the preparation screen.
+            if (Minecraft.getInstance().level == null) return false;
+            attemptedLoad = true;
+            if (!settings.selectedPack().isBlank()) {
+                try { reload(); }
+                catch (IOException | RuntimeException exception) { fail(exception); }
+            }
+        }
+        return renderer != null;
+    }
+
+    public Matrix4f beginWorld(RenderTarget scene, Minecraft client, GameRenderState state, float partialTick) {
+        if (!ready()) return null;
+        if(loadedPack.legacy()!=null&&!loadedDimension.equals(currentDimension())){
+            try{switchDimension(currentDimension());}
+            catch(IOException|RuntimeException exception){fail(exception);return null;}
+        }
+        var projection = state.levelRenderState.cameraRenderState.projectionMatrix;
+        var original = new Matrix4f(projection);
+        var jitter = renderer.jitter();
+        org.enyo.lumen.client.render.TemporalJitter.apply(projection, jitter, scene.width, scene.height);
+        worldContext = FrameContext.capture(client, state, partialTick);
+        worldContext.jitter().set(jitter);
+        return original;
+    }
+    private String loadedDimension="minecraft:overworld";
+    private void switchDimension(String dimension) throws IOException {
+        long started = System.nanoTime();
+        var next = dimensionRenderers.get(dimension);
+        boolean reused = next != null;
+        if (next == null) {
+            var pack = packs.load(loadedPack.fileName(), loadedPack.optionValues(), dimension);
+            var candidate = new VulkanPackRenderer(pack,renderer.resources());
+            try {
+                candidate.preload();
+                candidate.preloadTerrainPipelines(java.util.List.copyOf(terrainTemplates));
+            }
+            catch (RuntimeException exception) { candidate.close(); throw exception; }
+            next = new DimensionRenderer(pack, candidate);
+            dimensionRenderers.put(dimension, next);
+        }
+        if (renderer != null) renderer.suspendWorld();
+        renderer = next.renderer();
+        loadedPack = next.pack();
+        loadedDimension = dimension;
+        worldContext = null;
+        renderer.resetHistory();
+        while (dimensionRenderers.size() > (singleDimension ? 1 : 4)) {
+            var oldest = dimensionRenderers.keySet().iterator().next();
+            dimensionRenderers.remove(oldest).renderer().close();
+        }
+        LumenClient.LOGGER.info("Lumen dimension {}: {} renderer in {} ms", dimension, reused ? "reused" : "prepared", (System.nanoTime() - started) / 1_000_000);
+    }
+    private static String currentDimension(){
+        var level=Minecraft.getInstance().level;
+        return level==null?"minecraft:overworld":level.dimension().identifier().toString();
+    }
+
+    public void renderShadows() {
+        if (!ready()) return;
+        try { renderer.renderShadows(); }
+        catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public void prepareWorld(RenderTarget scene, org.joml.Matrix4fc effectiveProjection) {
+        if (!ready() || worldContext == null) return;
+        // GameRenderer applies bobbing and portal transforms after extraction.
+        worldContext.projection().set(effectiveProjection);
+        org.enyo.lumen.client.render.BoatWaterMask.beginFrame(effectiveProjection,worldContext.view());
+        try { renderer.prepareFrame(scene, worldContext); }
+        catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public com.mojang.blaze3d.systems.RenderPass terrainPass(com.mojang.blaze3d.systems.CommandEncoder encoder,
+            java.util.function.Supplier<String> label, com.mojang.blaze3d.textures.GpuTextureView color,
+            java.util.Optional<org.joml.Vector4fc> clearColor, com.mojang.blaze3d.textures.GpuTextureView depth,
+            java.util.OptionalDouble clearDepth) {
+        if (!ready()) return null;
+        try { return renderer.terrainPass(encoder, label, color, clearColor, depth, clearDepth); }
+        catch (RuntimeException exception) { fail(exception); return null; }
+    }
+
+    public void prepareTerrainPipelines(java.util.List<com.mojang.blaze3d.pipeline.RenderPipeline> pipelines) {
+        if (ready()) try {
+            var added = new java.util.ArrayList<com.mojang.blaze3d.pipeline.RenderPipeline>();
+            for (var pipeline : pipelines) if (terrainTemplates.add(pipeline)) added.add(pipeline);
+            if (!added.isEmpty()) for (var entry : dimensionRenderers.values()) entry.renderer().preloadTerrainPipelines(added);
+            renderer.prepareTerrainPipelines(pipelines);
+        }
+        catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,
+            org.enyo.lumen.client.render.GeometryStage stage) {
+        return geometryPipeline(original,stage,-1);
+    }
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,org.enyo.lumen.client.render.GeometryStage stage,int materialId){
+        if (ready()) try { return renderer.geometryPipeline(original, stage,materialId); }
+        catch (RuntimeException exception) { fail(exception); }
+        return original;
+    }
+
+    public com.mojang.blaze3d.systems.RenderPass geometryPass(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,
+            com.mojang.blaze3d.systems.CommandEncoder encoder, java.util.function.Supplier<String> label,
+            com.mojang.blaze3d.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
+            com.mojang.blaze3d.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
+        if (!ready()) return null;
+        // Prepared geometry was already compiled before entering a GPU render pass.
+        try { return renderer.geometryPass(pipeline, encoder, label, color, clearColor, depth, clearDepth); }
+        catch (RuntimeException exception) { fail(exception); return null; }
+    }
+
+    public void prepareMaterialTexture(net.minecraft.resources.Identifier id, net.minecraft.client.renderer.texture.AbstractTexture texture) {
+        if (ready()) try { renderer.prepareMaterialTexture(id,texture); }
+        catch (RuntimeException exception) { fail(exception); }
+    }
+
+    /** Whether the active pack draws Distant Horizons LODs this frame; otherwise DH renders them itself. */
+    public boolean distantHorizonsActive() {
+        if (!ready()) return false;
+        try { return renderer.distantHorizonsActive(); } catch (RuntimeException exception) { fail(exception); return false; }
+    }
+    public void renderDistantHorizons(java.util.List<org.enyo.lumen.client.render.DistantHorizonsDraw> draws, boolean translucent) {
+        if (ready()) try { renderer.drawDistantHorizons(draws, translucent); } catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public void captureOpaque(RenderTarget scene) {
+        if (ready()) try { renderer.captureOpaque(scene); } catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public void captureWorld(RenderTarget scene) {
+        if (ready()) try { renderer.captureWorld(scene); } catch (RuntimeException exception) { fail(exception); }
+    }
+    public void captureHand(RenderTarget scene) {
+        if (ready()) try { renderer.captureHand(scene); } catch (RuntimeException exception) { fail(exception); }
+    }
+
+    public void render(RenderTarget scene) { render(scene, FrameContext.empty()); }
+
+    public void renderWorld(RenderTarget scene) {
+        if(worldContext==null||worldContext.worldIdentity()!=Minecraft.getInstance().level)return;
+        render(scene, worldContext);
+        worldContext = null;
+    }
+
+    private void render(RenderTarget scene, FrameContext context) {
+        if (ready()) {
+            try { renderer.render(scene, context); }
+            catch (RuntimeException exception) { fail(exception); }
+        }
+    }
+
+    public String options() {
+        if (loadedPack == null) return "No pack selected.";
+        return "Options: " + loadedPack.optionValues() + "; profiles: " + loadedPack.profiles().keySet();
+    }
+
+    public void option(String name, String value) throws IOException {
+        if (loadedPack == null || !loadedPack.options().containsKey(name)) throw new IOException("Unknown option: " + name);
+        String checked = loadedPack.options().get(name).validate(value);
+        var values = settings.options(settings.selectedPack());
+        values.put(name, checked);
+        settings.setOptions(settings.selectedPack(), values);
+        reload();
+    }
+
+    public void profile(String name) throws IOException {
+        if (loadedPack == null || !loadedPack.profiles().containsKey(name)) throw new IOException("Unknown profile: " + name);
+        settings.setOptions(settings.selectedPack(), loadedPack.profiles().get(name));
+        reload();
+    }
+
+    private void fail(Exception exception) {
+        close();
+        error = exception.getMessage();
+        LumenClient.LOGGER.error("Lumen disabled its shader pass after an error; use /lumen reload to retry", exception);
+    }
+
+    @Override
+    public void close() {
+        var owned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<VulkanPackRenderer, Boolean>());
+        if (renderer != null) owned.add(renderer);
+        for (var entry : dimensionRenderers.values()) owned.add(entry.renderer());
+        dimensionRenderers.clear();
+        terrainTemplates.clear();
+        owned.forEach(VulkanPackRenderer::close);
+        renderer = null;
+        loadedPack = null;
+        worldContext = null;
+    }
+}
+

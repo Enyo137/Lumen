@@ -1,0 +1,30 @@
+{
+  "formatVersion": 2, "name": "Lumen PBR Materials", "backend": "vulkan",
+  "requires": ["terrain_materials", "entity_stages", "block_entity_stages", "hand_stages", "material_ids", "pbr_textures", "tangent_frames", "mrt", "hdr"],
+  "options": {"VIEW": {"type": "int", "default": 0, "min": 0, "max": 4}},
+  "profiles": {"LIGHTING": {"VIEW": 0}, "MATERIALS": {"VIEW": 1}, "NORMALS": {"VIEW": 2}, "SPECULAR": {"VIEW": 3}, "TANGENTS": {"VIEW": 4}},
+  "textures": {
+    "normal": {"path": "textures/normal.png"}, "specular": {"path": "textures/specular.png"},
+    "pigNormal": {"path": "textures/pig_normal.png"}, "pigSpecular": {"path": "textures/pig_specular.png"}
+  },
+  "materials": {"resourceTextures": true, "entries": {
+    "minecraft:block/quartz_block_top": {"id": 101, "normal": "normal", "specular": "specular"},
+    "minecraft:block/quartz_block_side": {"id": 101, "normal": "normal", "specular": "specular"},
+    "minecraft:block/quartz_block_bottom": {"id": 101, "normal": "normal", "specular": "specular"},
+    "minecraft:textures/entity/pig/pig_temperate.png": {"id": 201, "normal": "pigNormal", "specular": "pigSpecular"},
+    "minecraft:entity/chest/normal": {"id": 301, "normal": "normal", "specular": "specular"},
+    "minecraft:item/diamond_sword": {"id": 401, "normal": "normal", "specular": "specular"}
+  }},
+  "targets": {
+    "materialData": {"format": "RGBA32_FLOAT"}, "materialNormal": {"format": "RGBA16_FLOAT"},
+    "materialSpecular": {"format": "RGBA8_UNORM"}, "materialTangent": {"format": "RGBA16_FLOAT"},
+    "materialBasis": {"format": "RGBA32_FLOAT"}, "final": {"format": "RGBA8_UNORM"}
+  },
+  "terrain": {"fragment": "shaders/material.frag", "outputs": ["materialData", "materialNormal", "materialSpecular", "materialTangent", "materialBasis"], "layers": ["solid", "cutout"]},
+  "entity": {"fragment": "shaders/material.frag", "outputs": ["materialData", "materialNormal", "materialSpecular", "materialTangent", "materialBasis"]},
+  "blockEntity": {"fragment": "shaders/material.frag", "outputs": ["materialData", "materialNormal", "materialSpecular", "materialTangent", "materialBasis"]},
+  "hand": {"fragment": "shaders/material.frag", "outputs": ["materialData", "materialNormal", "materialSpecular", "materialTangent", "materialBasis"]},
+  "passes": [{"name": "compose", "vertex": "shaders/post.vert", "fragment": "shaders/post.frag", "outputs": ["final"],
+    "inputs": {"SceneColor": "SceneColor", "Data": "materialData", "Normals": "materialNormal", "Specular": "materialSpecular", "Tangents": "materialTangent"}}],
+  "present": "final"
+}

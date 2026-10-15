@@ -1,0 +1,18 @@
+{
+  "formatVersion": 2,
+  "backend": "vulkan",
+  "name": "Lumen Directional Shadows",
+  "requires": ["shadow_maps", "camera_uniforms", "depth_snapshots", "mrt"],
+  "shadow": {"resolution": 1024, "distance": 64, "receiverBias": 0.001, "slopeBias": 1.5, "constantBias": 2},
+  "options": {"VIEW": {"type": "int", "default": 0, "min": 0, "max": 2}},
+  "profiles": {"LIGHTING": {"VIEW": 0}, "VISIBILITY": {"VIEW": 1}, "DEPTH": {"VIEW": 2}},
+  "targets": {"final": {"format": "RGBA8_UNORM"}, "shadowDebug": {"format": "RGBA32_FLOAT"}},
+  "passes": [{
+    "name": "shadowLighting",
+    "vertex": "shaders/post.vert",
+    "fragment": "shaders/post.frag",
+    "outputs": ["final", "shadowDebug"],
+    "inputs": {"SceneColor": "SceneColor", "WorldDepth": "WorldDepth", "HandDepth": "HandDepth", "ShadowDepth": "ShadowDepth"}
+  }],
+  "present": "final"
+}

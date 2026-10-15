@@ -1,0 +1,3 @@
+#version 450
+layout(local_size_x=1,local_size_y=1,local_size_z=1) in;
+void main(){imageStore(LumenImage_environmentProbe,ivec2(0,0),biomeInfo);imageStore(LumenImage_environmentProbe,ivec2(1,0),heldItems);imageStore(LumenImage_environmentProbe,ivec2(2,0),potionInfo);imageStore(LumenImage_environmentProbe,ivec2(3,0),eyeBrightness);imageStore(LumenImage_environmentProbe,ivec2(4,0),centerDepth);imageStore(LumenImage_environmentProbe,ivec2(5,0),lightningInfo);imageStore(LumenImage_environmentProbe,ivec2(6,0),lightningPosition);imageStore(LumenImage_environmentProbe,ivec2(7,0),dimensionInfo);imageStore(LumenImage_environmentProbe,ivec2(8,0),jitterAndPrevious);imageStore(LumenImage_environmentProbe,ivec2(9,0),cameraDeltaAndHistory);}

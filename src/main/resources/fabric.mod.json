@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "lumen",
+  "version": "${version}",
+  "name": "Lumen",
+  "description": "Native Vulkan shader packs with multipass postprocessing, HDR targets, temporal history and custom textures. Early development.",
+  "authors": [],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/lumen/icon.png",
+  "environment": "client",
+  "accessWidener": "lumen.accesswidener",
+  "entrypoints": {
+    "sodium:config_api_user": ["org.enyo.lumen.client.gui.LumenSodiumConfig"],
+    "fabric-client-gametest": [
+      "org.enyo.lumen.client.dev.SmokeTestDispatcher"
+    ],
+    "fabric-datagen": [
+      "org.enyo.lumen.client.LumenDataGenerator"
+    ],
+    "client": [
+      "org.enyo.lumen.client.LumenClient"
+    ],
+    "main": [
+      "org.enyo.lumen.Lumen"
+    ]
+  },
+  "mixins": [
+    "lumen.mixins.json",
+    {
+      "config": "lumen.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}

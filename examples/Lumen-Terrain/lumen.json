@@ -1,0 +1,37 @@
+{
+  "formatVersion": 2,
+  "name": "Lumen Terrain Materials",
+  "backend": "vulkan",
+  "requires": ["terrain_materials", "mrt", "hdr", "options"],
+  "options": {
+    "VIEW": {"type": "int", "default": 0, "min": 0, "max": 4},
+    "EXPOSURE": {"type": "float", "default": 1, "min": 0.01, "max": 8}
+  },
+  "profiles": {
+    "LIGHTING": {"VIEW": 0, "EXPOSURE": 1},
+    "NORMALS": {"VIEW": 1},
+    "ALBEDO": {"VIEW": 2},
+    "LIGHTMAP": {"VIEW": 3},
+    "HDR": {"VIEW": 4}
+  },
+  "targets": {
+    "terrainHdr": {"format": "RGBA16_FLOAT"},
+    "terrainNormal": {"format": "RGBA16_FLOAT"},
+    "terrainAlbedo": {"format": "RGBA8_UNORM"},
+    "terrainLight": {"format": "RGBA16_FLOAT"},
+    "terrainDepth": {"format": "R32_FLOAT"},
+    "final": {"format": "RGBA8_UNORM"}
+  },
+  "terrain": {
+    "fragment": "shaders/terrain.frag",
+    "outputs": ["terrainHdr", "terrainNormal", "terrainAlbedo", "terrainLight", "terrainDepth"],
+    "layers": ["solid", "cutout"]
+  },
+  "passes": [
+    {"name": "compose", "vertex": "shaders/post.vert", "fragment": "shaders/post.frag",
+     "outputs": ["final"], "inputs": {"SceneColor": "SceneColor", "Hdr": "terrainHdr",
+       "Normals": "terrainNormal", "Albedo": "terrainAlbedo", "Light": "terrainLight",
+       "WorldDepth": "WorldDepth", "HandDepth": "HandDepth", "TerrainDepth": "terrainDepth"}}
+  ],
+  "present": "final"
+}
