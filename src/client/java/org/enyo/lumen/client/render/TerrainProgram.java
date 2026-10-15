@@ -30,7 +30,7 @@ public final class TerrainProgram {
         this.pack = pack; this.original = original;
         materials = pack.materials() != null;
         sodium = original.getLocation().getNamespace().equals("sodium");
-        String path = original.getLocation().getPath();
+        String path = original.getLocation().getPath().replace("_multidraw", "");
         layer = path.endsWith("translucent_terrain") ? "translucent" : path.endsWith("cutout_terrain") ? "cutout" : "solid";
         dedicated=layer.equals("translucent")&&pack.translucent()!=null;
         surface=dedicated&&TranslucentHooks.surface();

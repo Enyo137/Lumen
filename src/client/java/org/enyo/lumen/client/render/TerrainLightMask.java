@@ -7,6 +7,6 @@ package org.enyo.lumen.client.render;
 public final class TerrainLightMask {
     private TerrainLightMask(){}
     public static String apply(String source){
-        return source.replaceFirst("\bin\s+ivec2\s+UV2\s*;","$0\n#define UV2 (UV2 & ivec2(255))\n");
+        return source.replaceFirst("\\bin\\s+ivec2\\s+UV2\\s*;","$0\n#define UV2 (UV2 & ivec2(255))\n");
     }
 }

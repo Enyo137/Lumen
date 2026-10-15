@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(VulkanBackend.class)
 public abstract class VulkanStorageFeaturesMixin {
-    @WrapOperation(method="createDevice(Ljava/util/Collection;Lcom/mojang/blaze3d/vulkan/VulkanPhysicalDevice;Ljava/util/Set;)Lorg/lwjgl/vulkan/VkDevice;",at=@At(value="INVOKE",target="Lorg/lwjgl/vulkan/VK12;vkCreateDevice(Lorg/lwjgl/vulkan/VkPhysicalDevice;Lorg/lwjgl/vulkan/VkDeviceCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;Lorg/lwjgl/PointerBuffer;)I"))
+    @WrapOperation(method="createDevice(Lcom/mojang/renderpearl/backend/vulkan/init/FeatureSet;Lcom/mojang/renderpearl/backend/vulkan/VulkanPhysicalDevice;)Lorg/lwjgl/vulkan/VkDevice;",at=@At(value="INVOKE",target="Lorg/lwjgl/vulkan/VK12;vkCreateDevice(Lorg/lwjgl/vulkan/VkPhysicalDevice;Lorg/lwjgl/vulkan/VkDeviceCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;Lorg/lwjgl/PointerBuffer;)I"))
     private static int lumen$storage(VkPhysicalDevice physical,VkDeviceCreateInfo info,VkAllocationCallbacks allocator,PointerBuffer pointer,Operation<Integer> original) {
         try(var stack=MemoryStack.stackPush()) {
             var vulkan11=VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default();

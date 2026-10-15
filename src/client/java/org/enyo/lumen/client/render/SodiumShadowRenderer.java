@@ -44,6 +44,8 @@ final class SodiumShadowRenderer {
         // retire those batches on both sides of this extra render invocation.
         lists.forEach(list -> list.getRegion().clearAllCachedBatches());
         try {
+            // Sodium 0.9.2 for 26.3 builds draw batches (and applies face culling) in prepare().
+            manager.getChunkRenderer().prepare(iterable, transform, true);
             // Sodium 0.9.2 for 26.3 draws into a supplied pass; no OIT stage selects its classic path.
             try (var renderPass = shadow.pass(RenderSystem.getDevice().createCommandEncoder())) {
                 RenderSystem.bindDefaultUniforms(renderPass);

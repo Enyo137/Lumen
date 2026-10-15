@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 @Mixin(targets = "meteordevelopment.meteorclient.systems.modules.render.Blur", remap = false)
 public abstract class BadAppleBlurMixin {
     @ModifyArgs(method = "createFbo", at = @At(value = "INVOKE",
-            target = "Lcom/mojang/blaze3d/systems/GpuDevice;createTexture(Ljava/lang/String;ILcom/mojang/blaze3d/GpuFormat;IIII)Lcom/mojang/blaze3d/textures/GpuTexture;"), remap = false)
+            target = "Lcom/mojang/renderpearl/api/device/GpuDevice;createTexture(Ljava/lang/String;ILcom/mojang/renderpearl/api/GpuFormat;IIII)Lcom/mojang/renderpearl/api/textures/GpuTexture;"), remap = false)
     private void lumen$validBlurDimensions(Args args) {
         args.set(3, Math.max(1, (int) args.get(3)));
         args.set(4, Math.max(1, (int) args.get(4)));

@@ -128,7 +128,7 @@ public final class ShadowRenderer implements AutoCloseable {
     public RenderPipeline pipeline(RenderPipeline original) {
         return pipeline(original,"terrain");
     }
-    void prepareTerrain(RenderPipeline original){boolean previous=translucent;translucent=original.getLocation().getPath().endsWith("translucent_terrain");try{pipeline(original);}finally{translucent=previous;}}
+    void prepareTerrain(RenderPipeline original){boolean previous=translucent;translucent=original.getLocation().getPath().replace("_multidraw","").endsWith("translucent_terrain");try{pipeline(original);}finally{translucent=previous;}}
     private RenderPipeline pipeline(RenderPipeline original,String stage) {
         return pipeline(original,stage,-1);
     }

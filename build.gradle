@@ -212,7 +212,7 @@ test {
 tasks.named('runShaderLoadingSmoke') {
     doFirst {
         def options=file('run-shader-loading-smoke/options.txt');options.parentFile.mkdirs()
-        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+        options.setText('version:5023\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
     }
     doLast {if(!file('run-shader-loading-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_SHADER_LOADING: PASS'))throw new GradleException('Shader loading smoke failed')}
 }
@@ -223,7 +223,7 @@ tasks.named('runSolasSmoke') {
         copy {from solas;into 'run-solas-smoke/shaderpacks/Solas Shader V3.7b'}
         def options=file('run-solas-smoke/options.txt');options.parentFile.mkdirs()
         def lines=options.exists()?options.readLines('UTF-8').findAll{!it.startsWith('preferredGraphicsBackend:')&&!it.startsWith('startedCleanly:')}:[]
-        if(!lines.any{it.startsWith('version:')})lines.add('version:4903')
+        if(!lines.any{it.startsWith('version:')})lines.add('version:5023')
         lines.add('preferredGraphicsBackend:"vulkan"');lines.add('startedCleanly:true');options.setText(lines.join('\n')+'\n','UTF-8')
     }
     doLast {if(!file('run-solas-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_SOLAS_SMOKE: PASS'))throw new GradleException('Original Solas runtime failed; inspect run-solas-smoke/logs/latest.log')}
@@ -232,7 +232,7 @@ tasks.named('runPackReferenceSmoke') {
     doFirst {
         copy {from 'run-compute-smoke/mods';include '*.jar';into 'run-pack-reference-smoke/mods'}
         def options=file('run-pack-reference-smoke/options.txt');options.parentFile.mkdirs()
-        options.setText('version:4903\npreferredGraphicsBackend:"opengl"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+        options.setText('version:5023\npreferredGraphicsBackend:"opengl"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
     }
     doLast {if(!file('run-pack-reference-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_PACK_MATRIX: PASS'))throw new GradleException('Iris pack reference failed; inspect run-pack-reference-smoke/logs/latest.log')}
 }
@@ -353,7 +353,7 @@ tasks.named('runPackMatrixSmoke') {
         def options = file('run-pack-matrix-smoke/options.txt')
         options.parentFile.mkdirs()
         def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') && !it.startsWith('renderDistance:') } : []
-        if(!lines.any{it.startsWith('version:')})lines.add('version:4903')
+        if(!lines.any{it.startsWith('version:')})lines.add('version:5023')
         lines.add('preferredGraphicsBackend:"vulkan"'); lines.add('startedCleanly:true'); lines.add('renderDistance:5')
         options.setText(lines.join('\n')+'\n','UTF-8')
     }
@@ -369,7 +369,7 @@ tasks.named('runDistantHorizonsSmoke') {
         copy {from dh;into 'run-dh-smoke/mods'}
         def selection=file('run-dh-smoke/config/lumen.properties');selection.parentFile.mkdirs();selection.setText('shaderPack=\n','UTF-8')
         def options=file('run-dh-smoke/options.txt');options.parentFile.mkdirs()
-        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:4\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+        options.setText('version:5023\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:4\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
     }
     doLast {
         if(!file('run-dh-smoke/logs/latest.log').getText('UTF-8').contains('LUMEN_DH_SMOKE: PASS'))throw new GradleException('Distant Horizons GPU smoke failed; inspect run-dh-smoke/logs/latest.log')
@@ -378,7 +378,7 @@ tasks.named('runDistantHorizonsSmoke') {
 tasks.named('runPackVisualSmoke') {
     doFirst {
         def options=file('run-pack-visual-smoke/options.txt');options.parentFile.mkdirs()
-        options.setText('version:4903\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
+        options.setText('version:5023\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\nrenderDistance:5\nsoundCategory_master:0.0\nfullscreen:false\npauseOnLostFocus:false\n','UTF-8')
         def selection=file('run-pack-visual-smoke/config/lumen.properties');selection.parentFile.mkdirs();selection.setText('shaderPack=\n','UTF-8')
         def sodium=file(providers.gradleProperty('sodium_api_jar').getOrElse("${System.getProperty('user.home')}/Downloads/sodium-fabric-0.9.2+mc26.3.jar"))
         if(!sodium.isFile())throw new GradleException('Visual matrix requires the supplied Sodium jar')
@@ -408,8 +408,8 @@ tasks.named('runVulkanSmoke') {
     doFirst {
         def options = file('run-vulkan-smoke/options.txt')
         options.parentFile.mkdirs()
-        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') } : []
-        lines.add('preferredGraphicsBackend:"vulkan"')
+        def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('preferredGraphicsBackend:') && !it.startsWith('startedCleanly:') } : []
+        lines.add('preferredGraphicsBackend:"vulkan"'); lines.add('startedCleanly:true')
         options.setText(lines.join('\n') + '\n', 'UTF-8')
     }
     doLast {

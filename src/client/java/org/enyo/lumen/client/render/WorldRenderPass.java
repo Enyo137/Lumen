@@ -92,7 +92,7 @@ public final class WorldRenderPass implements RenderPass {
         return special==null?new Vanilla():new Special(special);
     }
     static boolean isTerrain(RenderPipeline pipeline){
-        return "core/terrain".equals(PipelineShaders.vertexPath(pipeline))||pipeline.getLocation().getNamespace().equals("sodium")&&pipeline.getLocation().getPath().endsWith("terrain");
+        return "core/terrain".equals(PipelineShaders.vertexPath(pipeline))||pipeline.getLocation().getNamespace().equals("sodium")&&pipeline.getLocation().getPath().contains("terrain");
     }
 
     private void open(Kind next){
