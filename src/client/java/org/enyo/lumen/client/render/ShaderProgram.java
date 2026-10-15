@@ -1,13 +1,13 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.shaders.ShaderSource;
-import com.mojang.blaze3d.shaders.ShaderType;
-import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.List;
 import java.util.Optional;
@@ -54,32 +54,24 @@ final class ShaderProgram {
             }
             """;
     final RenderPipeline pipeline;
-    private final ShaderSource sources;
-    private final List<Identifier> shaderIds;
+    private final LumenPipelineBuilder.Sources sources;
     private final String debugFragment;
-    private Object compiledDevice;
-    private long compiledGeneration=Long.MIN_VALUE;
 
     ShaderProgram(String id, String vertexSource, String fragmentSource, List<String> samplers, List<GpuFormat> formats, boolean uniforms) {
         this(id,vertexSource,fragmentSource,samplers,formats,uniforms,null,true);
     }
     ShaderProgram(String id,String vertexSource,String fragmentSource,List<String> samplers,List<GpuFormat> formats,boolean uniforms,
-            com.mojang.blaze3d.pipeline.DepthStencilState depth,boolean colorWrites) {
+            com.mojang.renderpearl.api.pipeline.DepthStencilState depth,boolean colorWrites) {
         this(id,vertexSource,fragmentSource,samplers,formats,uniforms,depth,colorWrites,null);
     }
     ShaderProgram(String id,String vertexSource,String fragmentSource,List<String> samplers,List<GpuFormat> formats,boolean uniforms,
-            com.mojang.blaze3d.pipeline.DepthStencilState depth,boolean colorWrites,com.mojang.blaze3d.vertex.VertexFormat vertices) {
+            com.mojang.renderpearl.api.pipeline.DepthStencilState depth,boolean colorWrites,com.mojang.renderpearl.api.vertex.VertexFormat vertices) {
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", id + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", id + "/fragment");
-        shaderIds = List.of(vertex, fragment);
         debugFragment=fragmentSource;
-        sources = (shader, type) -> {
-            if (shader.equals(vertex) && type == ShaderType.VERTEX) return vertexSource;
-            if (shader.equals(fragment) && type == ShaderType.FRAGMENT) return fragmentSource;
-            return null;
-        };
+        sources = new LumenPipelineBuilder.Sources(vertexSource, fragmentSource, List.of());
         var bindings = BindGroupLayout.builder();
-        samplers.forEach(bindings::withSampler);
+        samplers.forEach(name -> bindings.withUniform(name, UniformType.COMBINED_IMAGE_SAMPLER));
         if (uniforms) {
             for (String uniform : List.of("LumenFrame", "LumenPass", "LumenCamera", "LumenWorld", "LumenShadow", "LumenEnvironment")) bindings.withUniform(uniform, UniformType.UNIFORM_BUFFER);
             if(vertexSource.contains("uniform LumenCustom")||fragmentSource.contains("uniform LumenCustom"))bindings.withUniform("LumenCustom",UniformType.UNIFORM_BUFFER);
@@ -104,31 +96,20 @@ final class ShaderProgram {
         }
     }
 
-    private boolean prewarmed;
-    /** Compile both stages on the worker pool, using the exact source Minecraft's device will request. */
-    void prewarm() {
-        if (prewarmed) return;
-        prewarmed = true;
-        var cache=ShaderBinaryCache.runtime();var defines=pipeline.getShaderDefines();
-        cache.prewarm(shaderIds.get(0).toDebugFileName(), com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(sources.get(shaderIds.get(0), ShaderType.VERTEX), defines), ShaderType.VERTEX);
-        cache.prewarm(shaderIds.get(1).toDebugFileName(), com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(sources.get(shaderIds.get(1), ShaderType.FRAGMENT), defines), ShaderType.FRAGMENT);
-    }
+    /** Compiles the whole pipeline on the shader pool; {@link #compile} joins it. */
+    void prewarm() { NativePipelines.prewarm(pipeline, () -> sources); }
 
     void compile() {
-        var device=RenderSystem.getDevice();
-        var backend=((GpuDeviceAccessor)device).lumen$getBackend();
-        long generation=backend instanceof NativePipelineCache cache?cache.lumen$generation():Long.MIN_VALUE;
-        if(compiledDevice==device&&compiledGeneration==generation&&generation!=Long.MIN_VALUE)return;
-        if (!RenderSystem.getDevice().precompilePipeline(pipeline, sources).isValid()) {
+        if (NativePipelines.current(pipeline)) return;
+        try { NativePipelines.compile(pipeline, () -> sources); }
+        catch (RuntimeException failure) {
             if(Boolean.getBoolean("lumen.solasSmokeTest"))try{java.nio.file.Files.writeString(java.nio.file.Path.of("failed-legacy-pass.frag"),debugFragment);}catch(java.io.IOException ignored){}
-            throw new IllegalStateException("Shader compilation failed: " + pipeline.getLocation() + "; inspect latest.log.");
+            throw new IllegalStateException("Shader compilation failed: " + pipeline.getLocation() + "; inspect latest.log.", failure);
         }
-        compiledDevice=device;compiledGeneration=generation;
     }
 
     void retire() {
-        compiledDevice=null;compiledGeneration=Long.MIN_VALUE;
-        var device = RenderSystem.tryGetDevice();
-        if (device != null && ((GpuDeviceAccessor)device).lumen$getBackend() instanceof NativePipelineCache cache) cache.lumen$retire(pipeline, shaderIds);
+        LegacyGraphicsStages.unregister(pipeline);
+        NativePipelines.retire(pipeline);
     }
 }

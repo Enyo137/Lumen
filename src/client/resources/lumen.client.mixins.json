@@ -7,9 +7,9 @@
   "client": [
     "BackgroundTestWindowMixin", "RenderSystemMixin", "WorldGeometryChangesMixin", "WorldGeometryChunkMixin",
     "GameRendererMixin", "GuiGeometryMixin", "ShaderConnectMixin", "ShaderWorldJoinMixin", "ShaderLoadingNetworkMixin",
-    "GpuDeviceAccessor", "TextureManagerAccessor", "AbstractTextureAccessor", "DynamicUniformCapacityMixin",
-    "VulkanDeviceMixin", "VulkanGraphicsStagesMixin", "VulkanExtraStagesPipelineMixin", "VulkanPipelineOwnershipMixin", "VulkanGraphicsBindingsMixin", "IndependentBlendMixin", "ShadowSamplerMixin", "VulkanCommandsAccessor", "VulkanStorageFeaturesMixin", "VulkanStoragePipelineMixin", "VulkanStoragePassMixin",
-    "NativeOutputLocationsMixin", "LegacyVertexBufferUsageMixin", "LegacyTerrainStateMixin", "LegacyTerrainLightStampMixin", "LegacyTerrainLightInputMixin",
+    "GpuDeviceAccessor", "PipelineCacheAccessor", "RenderSystemPipelineMixin", "TextureManagerAccessor", "AbstractTextureAccessor",
+    "VulkanDeviceMixin", "IndependentBlendMixin", "ShadowSamplerMixin", "VulkanCommandsAccessor", "VulkanStorageFeaturesMixin", "VulkanStoragePassMixin",
+    "LegacyVertexBufferUsageMixin", "LegacyTerrainStateMixin", "LegacyTerrainLightStampMixin", "LegacyTerrainLightInputMixin",
     "TerrainRenderPassMixin", "SpecialPassMixin", "LegacyAttachmentExtentMixin",
     "ChunkTerrainMixin",
     "TerrainTestOptionsMixin",
@@ -26,7 +26,7 @@
     "GeometryRenderPassMixin",
     "PbrAtlasAccessor", "PbrAnimationMixin", "PbrAnimationSourceMixin", "PbrFrameInfoAccessor",
     "PbrTextureSourceMixin",
-    "PbrRenderPassMixin", "VulkanRawTextureMixin", "VulkanRawTextureViewMixin", "VulkanSampledVolumeMixin", "VulkanVolumeRebindingMixin"
+    "PbrRenderPassMixin", "VulkanRawTextureMixin", "VulkanRawTextureViewMixin"
   ],
   "injectors": {
     "defaultRequire": 1

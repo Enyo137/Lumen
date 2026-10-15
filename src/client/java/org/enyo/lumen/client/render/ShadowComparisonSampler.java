@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.*;
+import com.mojang.renderpearl.api.textures.*;
 import java.util.OptionalDouble;
 /** Scope comparison creation; ordinary Minecraft samplers keep their original state. */
 public final class ShadowComparisonSampler {

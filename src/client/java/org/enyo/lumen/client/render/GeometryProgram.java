@@ -1,14 +1,10 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.*;
-import com.mojang.blaze3d.shaders.*;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.*;
 import java.util.*;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
-import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
 /** Keeps native pose transforms, projection, packed mesh attributes and draw state. */
 public final class GeometryProgram {
@@ -18,7 +14,6 @@ public final class GeometryProgram {
     final GeometryStage stage;
     final NativeShaderPack.Geometry geometry;
     private final RenderPipeline original;
-    private final List<Identifier> shaderIds;
     private Set<String> inputs;
     private final boolean block;
     private final boolean materials;
@@ -29,10 +24,10 @@ public final class GeometryProgram {
     public static boolean supported(RenderPipeline original) {
         // Preserve invisible depth geometry instead of running a color program
         // that may discard the fragments needed by native masking.
-        if (original.getColorTargetState().writeMask() == 0) return false;
-        return original.getVertexShader().equals(Identifier.withDefaultNamespace("core/entity"))
-                || original.getVertexShader().equals(Identifier.withDefaultNamespace("core/item"))
-                || Set.of("core/block","core/particle","core/sky","core/stars","core/rendertype_clouds","core/rendertype_beacon_beam","core/rendertype_lightning","core/position_color","core/position_tex_color","core/position_tex","core/text","core/rendertype_end_portal","core/glint","core/rendertype_crumbling","core/rendertype_lines","core/rendertype_outline","core/leash").contains(original.getVertexShader().getPath());
+        var target = PipelineShaders.colorTarget(original);
+        if (target == null || target.writeMask() == 0) return false;
+        String vertex = PipelineShaders.vertexPath(original);
+        return Set.of("core/entity","core/item","core/block","core/particle","core/sky","core/stars","core/clouds","core/rendertype_beacon_beam","core/rendertype_lightning","core/position_color","core/position_tex_color","core/position_tex","core/text","core/rendertype_end_portal","core/glint","core/rendertype_crumbling","core/rendertype_lines","core/rendertype_outline","core/leash").contains(vertex);
     }
     GeometryProgram(String generation, int index, RenderPipeline original, GeometryStage stage, NativeShaderPack pack) {
         this(generation,index,original,stage,pack,-1);
@@ -42,12 +37,11 @@ public final class GeometryProgram {
         legacy=pack.legacy()==null?null:new LegacyDraw(pack,org.enyo.lumen.client.pack.LegacyDrawPrograms.geometry(pack.legacy(),stage),geometry.outputs(),false,false,materialId,org.enyo.lumen.client.pack.LegacyDrawPrograms.renderStage(stage));
         if(legacy!=null)legacy.nativeDefines(original);
         materials = pack.materials() != null;
-        block = original.getVertexShader().getPath().equals("core/block");
+        block = PipelineShaders.vertexPath(original).equals("core/block");
         shaderKey=legacy==null?generation+"/"+stage.key.toLowerCase(Locale.ROOT)+"_"+index:LegacyShaderIdentity.key(generation,"geometry/"+stage.key,original,materialId);
         String id = generation + "/" + stage.key.toLowerCase(Locale.ROOT) + "_" + index;
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/fragment");
-        shaderIds = List.of(vertex, fragment);
         var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("lumen", id))
                 .withVertexShader(vertex).withFragmentShader(fragment)
                 .withCull(original.isCull()).withPolygonMode(original.getPolygonMode())
@@ -55,34 +49,33 @@ public final class GeometryProgram {
                 .withPrimitiveTopology(original.getPrimitiveTopology());
         original.getBindGroupLayouts().forEach(builder::withBindGroupLayout);
         var bindings = BindGroupLayout.builder();
-        if (materials) for (String name : java.util.List.of("LumenMaterialTexture", "LumenNormalTexture", "LumenSpecularTexture")) bindings.withSampler(name);
-        if (pack.shadow() != null) ShadowRenderer.samplers(pack.shadow()).forEach(bindings::withSampler);
+        if (materials) for (String name : java.util.List.of("LumenMaterialTexture", "LumenNormalTexture", "LumenSpecularTexture")) bindings.withUniform(name, UniformType.COMBINED_IMAGE_SAMPLER);
+        if (pack.shadow() != null) ShadowRenderer.samplers(pack.shadow()).forEach(name -> bindings.withUniform(name, UniformType.COMBINED_IMAGE_SAMPLER));
         for (String name : List.of("LumenFrame", "LumenPass", "LumenCamera", "LumenWorld", "LumenShadow", "LumenEnvironment")) {
             bindings.withUniform(name, UniformType.UNIFORM_BUFFER);
         }
         if(legacy!=null)legacy.bindings(bindings,original);
         builder.withBindGroupLayout(bindings.build());
-        original.getShaderDefines().flags().forEach(builder::withShaderDefine);
-        original.getShaderDefines().values().forEach((name, value) -> builder.withShaderDefine(name, Float.parseFloat(value)));
+        PipelineShaders.copyDefines(original.getShaderDefines(), builder);
         var vertices = original.getVertexFormatBindings();
-        for (int binding = 0; binding < vertices.length; binding++) if (vertices[binding] != null) builder.withVertexBinding(binding, vertices[binding]);
-        if(legacy==null||geometry.outputs().size()<8)builder.withColorTargetState(0, original.getColorTargetState());
+        for (int binding = 0; binding < vertices.size(); binding++) if (vertices.get(binding) != null) builder.withVertexBinding(binding, vertices.get(binding));
+        if(legacy==null||geometry.outputs().size()<8)builder.withColorTargetState(0, PipelineShaders.colorTarget(original));
         for (int output = 0; output < geometry.outputs().size(); output++) {
             var format=GpuFormat.valueOf(pack.targets().get(geometry.outputs().get(output)).format());
-            builder.withColorTargetState(output + (legacy!=null&&geometry.outputs().size()==8?0:1),legacy!=null?legacy.target(legacy.attachments.get(output),format,original.getColorTargetState().blendFunction()):new ColorTargetState(Optional.empty(),format,ColorTargetState.WRITE_ALL));
+            builder.withColorTargetState(output + (legacy!=null&&geometry.outputs().size()==8?0:1),legacy!=null?legacy.target(legacy.attachments.get(output),format,PipelineShaders.colorTarget(original).blendFunction()):new ColorTargetState(Optional.empty(),format,ColorTargetState.WRITE_ALL));
         }
-        if(legacy!=null&&geometry.outputs().size()<8)builder.withColorTargetState(0,legacy.target(0,original.getColorTargetState().format(),original.getColorTargetState().blendFunction()));
+        if(legacy!=null&&geometry.outputs().size()<8)builder.withColorTargetState(0,legacy.target(0,PipelineShaders.colorTarget(original).format(),PipelineShaders.colorTarget(original).blendFunction()));
         pipeline = TranslucentShader.build(builder);
         if(legacy!=null)legacy.registerStages(pipeline);
         if(legacy!=null&&legacy.meshNeeded(LegacyDraw.format(original),false))LegacyMeshAttributes.register(pipeline);
         GeometryHooks.remember(pipeline, original);
     }
     private String fragment() {
-        if(legacy!=null)return LegacyShaderIdentity.source(shaderKey,"fragment",()->{String source=legacy.fragmentSource();return original.getVertexShader().getPath().equals("core/text")?LegacyFontShader.decorate(source):source;});
+        if(legacy!=null)return LegacyShaderIdentity.source(shaderKey,"fragment",()->{String source=legacy.fragmentSource();return PipelineShaders.vertexPath(original).equals("core/text")?LegacyFontShader.decorate(source):source;});
         String source=defines(geometry.fragmentSource(), stage, block);
         int version=source.indexOf('\n');
-        String path=original.getVertexShader().getPath();
-        boolean textured=original.getBindGroupLayouts().stream().anyMatch(b->b.getSamplers().contains("Sampler0"));
+        String path=PipelineShaders.vertexPath(original);
+        boolean textured=PipelineShaders.binds(original,"Sampler0");
         source=source.substring(0,version)+"\n#define LUMEN_GEOMETRY_TEXTURED "+(textured?1:0)+"\n#define LUMEN_GEOMETRY_PORTAL "+(path.equals("core/rendertype_end_portal")?1:0)+source.substring(version);
         return StorageShader.decorate(PbrShader.decorate(source, pack.materials()),pack,null);
     }
@@ -96,61 +89,53 @@ public final class GeometryProgram {
     }
     /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
     private Set<String> inputs() {
-        if(inputs==null)inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(), original.getShaderDefines()),
+        if(inputs==null)inputs=LegacyShaderIdentity.inputs(shaderKey,()->ShaderReflection.inputs(fragment(),original.getShaderDefines(),
                 geometry.outputs().size() + (legacy!=null&&geometry.outputs().size()==8?0:1), legacy==null?INPUTS:legacy.inputs()));
         return inputs;
     }
-    private java.util.concurrent.CompletableFuture<Void> prewarm;
     /**
-     * Translates the sources and starts the reflection and stage compiles on the worker pool.
-     * Legacy translation dominates preparation for large packs, so it leaves the render thread too.
-     * The native vertex needs reflection results, so it compiles later.
+     * Compiles the whole pipeline on the shader pool, including original-pack source translation,
+     * which dominates preparation for large packs. Reflection of the fragment interface runs there too.
      */
     void prewarm() {
-        if(prewarm!=null||compilation.valid())return;
-        String nativeSource=legacy==null?null:nativeVertex();
-        prewarm=ShaderBinaryCache.submit(()->{
-            var cache=ShaderBinaryCache.runtime();String fragment=fragment();
-            cache.prewarm("Lumen terrain interface",com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,original.getShaderDefines()),ShaderType.FRAGMENT);
-            cache.prewarm(shaderIds.get(1).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,pipeline.getShaderDefines()),ShaderType.FRAGMENT);
-            if(nativeSource!=null)cache.prewarm(shaderIds.get(0).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(legacyVertex(nativeSource),pipeline.getShaderDefines()),ShaderType.VERTEX);
-        });
+        if(NativePipelines.current(pipeline))return;
+        String nativeSource=nativeVertex();
+        NativePipelines.prewarm(pipeline,()->sources(nativeSource));
     }
-    private String nativeVertex(){
-        String nativeSource = Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(), ShaderType.VERTEX);
-        if (nativeSource == null) throw new IllegalStateException("Native geometry source unavailable: " + original);
-        return nativeSource;
-    }
+    private String nativeVertex(){return PipelineShaders.nativeSource(PipelineShaders.vertex(original),ShaderType.VERTEX);}
     private String legacyVertex(String nativeSource){
         if(stage==GeometryStage.SKY_BASIC||stage==GeometryStage.SKY_TEXTURED)nativeSource+="\n#define LUMEN_SKY 1\n";
         String sourceText=nativeSource;
         return LegacyShaderIdentity.source(shaderKey,"vertex",sourceText,()->legacy.vertexSource(sourceText,LegacyDraw.format(original),false,block));
     }
-    void compile() {
-        if(compilation.valid())return;
-        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
+    /** Both stages; safe on the compile pool (pure translation plus a cached reflection compile). */
+    private LumenPipelineBuilder.Sources sources(String nativeSource){
         inputs(); // Validates the fragment interface for legacy programs too.
-        ShaderSource source = (id, type) -> {
-            if (type == ShaderType.FRAGMENT) return fragment();
-            if(legacy!=null)return legacyVertex(nativeVertex());
-            String nativeSource = nativeVertex();
-            String adapted=adaptVertex(nativeSource,block,inputs());if(geometry.vertexSource()==null)return StorageShader.decorate(adapted,pack,null);
-            String hook=geometry.vertexSource().replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");int main=adapted.lastIndexOf("void main()");
-            adapted=adapted.substring(0,main)+hook+"\n"+adapted.substring(main);int end=adapted.lastIndexOf('}');
-            return StorageShader.decorate(adapted.substring(0,end)+"LumenGeometryPosition=LumenGeometryVertex(LumenGeometryPosition);LumenGeometryViewPosition=(ModelViewMat*vec4(LumenGeometryPosition,1)).xyz;gl_Position=ProjMat*vec4(LumenGeometryViewPosition,1);\n"+adapted.substring(end),pack,null);
-        };
-        if (!RenderSystem.getDevice().precompilePipeline(pipeline, source).isValid()) {
-            throw new IllegalStateException(stage.key + " shader compilation failed: " + original + "; inspect latest.log.");
+        String vertex;
+        if(legacy!=null)vertex=legacyVertex(nativeSource);
+        else{
+            String adapted=adaptVertex(nativeSource,block,inputs());
+            if(geometry.vertexSource()==null)vertex=StorageShader.decorate(adapted,pack,null);
+            else{
+                String hook=geometry.vertexSource().replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");int main=adapted.lastIndexOf("void main()");
+                adapted=adapted.substring(0,main)+hook+"\n"+adapted.substring(main);int end=adapted.lastIndexOf('}');
+                vertex=StorageShader.decorate(adapted.substring(0,end)+"LumenGeometryPosition=LumenGeometryVertex(LumenGeometryPosition);LumenGeometryViewPosition=(ModelViewMat*vec4(LumenGeometryPosition,1)).xyz;gl_Position=ProjMat*vec4(LumenGeometryViewPosition,1);\n"+adapted.substring(end),pack,null);
+            }
         }
-        compilation.compiled();
+        return new LumenPipelineBuilder.Sources(vertex,fragment(),List.of());
     }
-    private final NativeCompilation compilation=new NativeCompilation();
+    void compile() {
+        if(NativePipelines.current(pipeline))return;
+        String nativeSource=nativeVertex();
+        try{NativePipelines.compile(pipeline,()->sources(nativeSource));}
+        catch(RuntimeException failure){throw new IllegalStateException(stage.key + " shader compilation failed: " + original + "; inspect latest.log.",failure);}
+    }
     public static String adaptVertex(String source, boolean block, Set<String> inputs) {
         var main = java.util.regex.Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)").matcher(source);
         if (!main.find()) throw new IllegalArgumentException("Unrecognized native geometry main.");
+        // Native varyings become plain globals; 26.3 declares them with explicit locations.
         String renamed = main.replaceFirst("void lumen_native_main()")
-                .replaceAll("\\b(?:flat\\s+|smooth\\s+|noperspective\\s+)?out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1");
+                .replaceAll("(?:\\blayout\\s*\\([^)]*\\)\\s*)?\\b(?:flat\\s+|smooth\\s+|noperspective\\s+)?out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1");
         String declarations = "\n";
         for (String declaration : List.of("vec3 LumenGeometryPosition", "vec3 LumenGeometryViewPosition",
                 "vec3 LumenGeometryNormal", "vec2 LumenGeometryUV", "vec4 LumenGeometryColor",
@@ -170,7 +155,7 @@ public final class GeometryProgram {
                 + "}\n";
     }
     void retire() {
-        var device = RenderSystem.tryGetDevice();
-        if (device != null && ((GpuDeviceAccessor)device).lumen$getBackend() instanceof NativePipelineCache cache) cache.lumen$retire(pipeline, shaderIds);
+        LegacyGraphicsStages.unregister(pipeline);
+        NativePipelines.retire(pipeline);
     }
 }

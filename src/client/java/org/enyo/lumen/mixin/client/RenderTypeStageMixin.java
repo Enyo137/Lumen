@@ -32,7 +32,7 @@ public abstract class RenderTypeStageMixin implements RenderTypeStageAccess {
         if(shadow!=null)return;
         GeometryStage stage=lumen$stage;
         if(stage==null&&manager!=null&&manager.activeRenderer()!=null){
-            stage=switch(result.pipeline().getVertexShader().getPath()){
+            stage=switch(org.enyo.lumen.client.render.PipelineShaders.vertexPath(result.pipeline())){
                 case "core/glint"->GeometryStage.GLINT;
                 case "core/rendertype_crumbling"->GeometryStage.DAMAGED_BLOCK;
                 case "core/rendertype_beacon_beam"->GeometryStage.BEACON;
@@ -41,13 +41,13 @@ public abstract class RenderTypeStageMixin implements RenderTypeStageAccess {
             };
             if(stage!=null&&!manager.activeRenderer().geometryEnabled(stage))stage=null;
         }
-        if (stage == null || manager == null || result.outputTarget().getRenderTarget()
-                != net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget()) return;
+        // Draws outside Lumen's world passes fall back to the native pipeline at bind time.
+        if (stage == null || manager == null) return;
         var pipeline = manager.geometryPipeline(result.pipeline(), stage,lumen$materialId);
         if (pipeline != result.pipeline()) cir.setReturnValue(lumen$prepared(pipeline,result));
     }
-    @Unique private PreparedRenderType lumen$prepared(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,PreparedRenderType result){
-        var prepared=new PreparedRenderType(pipeline,result.outputTarget(),result.dynamicTransforms(),result.scissorState(),result.textures());
+    @Unique private PreparedRenderType lumen$prepared(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,PreparedRenderType result){
+        var prepared=new PreparedRenderType(result.name(),pipeline,result.oitPipelineSet(),result.dynamicTransforms(),result.scissorState(),result.textures());
         ((org.enyo.lumen.client.render.PreparedMaterialAccess)(Object)prepared).lumen$material(lumen$materialId);return prepared;
     }
 }

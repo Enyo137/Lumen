@@ -53,7 +53,7 @@ public final class StandardMacros {
         var cached=detectedExtensions;
         if(cached!=null)return cached;
         var device=RenderSystem.tryGetDevice();
-        if(device==null||!(((org.enyo.lumen.mixin.client.GpuDeviceAccessor)device).lumen$getBackend() instanceof com.mojang.blaze3d.vulkan.VulkanDevice vulkan))return CORE_EXTENSIONS;
+        if(device==null||!(((org.enyo.lumen.mixin.client.GpuDeviceAccessor)device).lumen$getBackend() instanceof com.mojang.renderpearl.backend.vulkan.VulkanDevice vulkan))return CORE_EXTENSIONS;
         var result=new ArrayList<>(CORE_EXTENSIONS);
         try(var stack=MemoryStack.stackPush()){
             var physical=vulkan.vkDevice().getPhysicalDevice();
@@ -88,12 +88,12 @@ public final class StandardMacros {
         detectedExtensions=List.copyOf(result);
         return detectedExtensions;
     }
-    /** Iris's encoding: 26.2 becomes 260200 and 1.21.11 becomes 12111. */
+    /** Iris's encoding: 26.3 becomes 260300 and 1.21.11 becomes 12111. */
     static String minecraftVersion() {
         String version;
-        try{version=net.minecraft.DetectedVersion.tryDetectVersion().name();}catch(RuntimeException|LinkageError unavailable){version="26.2";}
+        try{version=net.minecraft.DetectedVersion.tryDetectVersion().name();}catch(RuntimeException|LinkageError unavailable){version="26.3";}
         String[] parts=version.split("[.\\s-]");
-        if(parts.length<2||!parts[0].matches("\\d+")||!parts[1].matches("\\d+"))return "260200";
+        if(parts.length<2||!parts[0].matches("\\d+")||!parts[1].matches("\\d+"))return "260300";
         String bugfix=parts.length>2&&parts[2].matches("\\d+")?parts[2]:"0";
         return parts[0]+(parts[1].length()==1?"0":"")+parts[1]+(bugfix.length()==1?"0":"")+bugfix;
     }

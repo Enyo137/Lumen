@@ -1,6 +1,6 @@
 package org.enyo.lumen.mixin.client;
 
-import com.mojang.blaze3d.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import org.enyo.lumen.client.render.RawTextureUpload;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.*;

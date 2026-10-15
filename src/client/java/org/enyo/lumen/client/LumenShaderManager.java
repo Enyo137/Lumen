@@ -28,7 +28,7 @@ public final class LumenShaderManager implements AutoCloseable {
     private record DimensionRenderer(NativeShaderPack pack, VulkanPackRenderer renderer) { }
     // Three vanilla dimensions plus the currently visited custom dimension.
     private final java.util.Map<String, DimensionRenderer> dimensionRenderers = new java.util.LinkedHashMap<>(4, .75f, true);
-    private final java.util.Set<com.mojang.blaze3d.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<com.mojang.renderpearl.api.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     public LumenShaderManager() throws IOException {
         var loader = FabricLoader.getInstance();
@@ -404,18 +404,18 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (RuntimeException exception) { fail(exception); }
     }
 
-    public com.mojang.blaze3d.systems.RenderPass terrainPass(com.mojang.blaze3d.systems.CommandEncoder encoder,
-            java.util.function.Supplier<String> label, com.mojang.blaze3d.textures.GpuTextureView color,
-            java.util.Optional<org.joml.Vector4fc> clearColor, com.mojang.blaze3d.textures.GpuTextureView depth,
+    public com.mojang.renderpearl.api.commands.RenderPass terrainPass(com.mojang.renderpearl.api.commands.CommandEncoder encoder,
+            java.util.function.Supplier<String> label, com.mojang.renderpearl.api.textures.GpuTextureView color,
+            java.util.Optional<org.joml.Vector4fc> clearColor, com.mojang.renderpearl.api.textures.GpuTextureView depth,
             java.util.OptionalDouble clearDepth) {
         if (!ready()) return null;
         try { return renderer.terrainPass(encoder, label, color, clearColor, depth, clearDepth); }
         catch (RuntimeException exception) { fail(exception); return null; }
     }
 
-    public void prepareTerrainPipelines(java.util.List<com.mojang.blaze3d.pipeline.RenderPipeline> pipelines) {
+    public void prepareTerrainPipelines(java.util.List<com.mojang.renderpearl.api.pipeline.RenderPipeline> pipelines) {
         if (ready()) try {
-            var added = new java.util.ArrayList<com.mojang.blaze3d.pipeline.RenderPipeline>();
+            var added = new java.util.ArrayList<com.mojang.renderpearl.api.pipeline.RenderPipeline>();
             for (var pipeline : pipelines) if (terrainTemplates.add(pipeline)) added.add(pipeline);
             if (!added.isEmpty()) for (var entry : dimensionRenderers.values()) entry.renderer().preloadTerrainPipelines(added);
             renderer.prepareTerrainPipelines(pipelines);
@@ -423,20 +423,20 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (RuntimeException exception) { fail(exception); }
     }
 
-    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,
+    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original,
             org.enyo.lumen.client.render.GeometryStage stage) {
         return geometryPipeline(original,stage,-1);
     }
-    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,org.enyo.lumen.client.render.GeometryStage stage,int materialId){
+    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original,org.enyo.lumen.client.render.GeometryStage stage,int materialId){
         if (ready()) try { return renderer.geometryPipeline(original, stage,materialId); }
         catch (RuntimeException exception) { fail(exception); }
         return original;
     }
 
-    public com.mojang.blaze3d.systems.RenderPass geometryPass(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,
-            com.mojang.blaze3d.systems.CommandEncoder encoder, java.util.function.Supplier<String> label,
-            com.mojang.blaze3d.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
-            com.mojang.blaze3d.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
+    public com.mojang.renderpearl.api.commands.RenderPass geometryPass(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,
+            com.mojang.renderpearl.api.commands.CommandEncoder encoder, java.util.function.Supplier<String> label,
+            com.mojang.renderpearl.api.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
+            com.mojang.renderpearl.api.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         if (!ready()) return null;
         // Prepared geometry was already compiled before entering a GPU render pass.
         try { return renderer.geometryPass(pipeline, encoder, label, color, clearColor, depth, clearDepth); }

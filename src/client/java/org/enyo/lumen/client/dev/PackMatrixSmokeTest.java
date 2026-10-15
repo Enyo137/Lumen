@@ -4,7 +4,7 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.atomic.*;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -100,8 +100,8 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
                 try(var mapped=buffer.map(true,false)){
                     var data=mapped.data().order(java.nio.ByteOrder.nativeOrder());
                     if(data.remaining()!=bytes)throw new AssertionError("Incomplete final GPU image");
-                    if(image.getFormat()==com.mojang.blaze3d.GpuFormat.RGBA16_FLOAT){for(int i=0;i<bytes;i+=2)if(!Float.isFinite(Float.float16ToFloat(data.getShort(i))))throw new AssertionError("Non-finite final GPU image");}
-                    else if(image.getFormat()!=com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)throw new AssertionError("Unexpected final image format: "+image.getFormat());
+                    if(image.getFormat()==com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT){for(int i=0;i<bytes;i+=2)if(!Float.isFinite(Float.float16ToFloat(data.getShort(i))))throw new AssertionError("Non-finite final GPU image");}
+                    else if(image.getFormat()!=com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)throw new AssertionError("Unexpected final image format: "+image.getFormat());
                 }
                 catch(Throwable e){error.set(e);}finally{buffer.close();done.set(true);}
             },0);
@@ -113,7 +113,7 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
         var done=new AtomicBoolean();
         context.runOnClient(client->{
             var renderer=LumenShaderManager.INSTANCE.activeRenderer();
-            final com.mojang.blaze3d.textures.GpuTexture image;
+            final com.mojang.renderpearl.api.textures.GpuTexture image;
             try{image=name.startsWith("GL")?renderer.originalDepthTexture(name.substring(2)):name.endsWith("Depth")?renderer.snapshotTexture(name):renderer.targetTexture(name);}
             catch(RuntimeException unavailable){done.set(true);return;}
             var original=name.equals("colortex1")?renderer.originalStorageBuffer(0):null;

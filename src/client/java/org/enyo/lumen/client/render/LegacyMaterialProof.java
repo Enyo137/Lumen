@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.ByteOrder;
@@ -16,7 +16,7 @@ import org.joml.*;
 public final class LegacyMaterialProof implements AutoCloseable {
     private final ComputeGraph graph;
     private final FrameUniforms uniforms=new FrameUniforms();
-    private final TextureTarget scene=new TextureTarget("Legacy material proof",4,1,false,GpuFormat.RGBA32_FLOAT);
+    private final TextureTarget scene=new TextureTarget("Legacy material proof",4,1,GpuFormat.RGBA32_FLOAT,null);
     private final ShaderProgram program;
     private final BlockPos origin;
     private boolean grown;
@@ -77,7 +77,7 @@ public final class LegacyMaterialProof implements AutoCloseable {
         upload.flip();graph.uploadRegions("proof_regions",upload,regions);
         if(!reset&&!grown){graph.growImage(LegacyMaterialVolume.CELLS,graph.imageWidth(LegacyMaterialVolume.CELLS),graph.imageHeight(LegacyMaterialVolume.CELLS)*2);grown=true;}
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Legacy classification",scene.getColorTextureView(),Optional.empty())){
-            pass.setPipeline(program.pipeline);uniforms.bind(pass);pass.draw(3,1,0,0);
+            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));uniforms.bind(pass);pass.draw(3,1,0,0);
         }
         var buffer=RenderSystem.getDevice().createBuffer(()->"Legacy classification readback",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,64);
         RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(scene.getColorTexture(),buffer,0,()->{

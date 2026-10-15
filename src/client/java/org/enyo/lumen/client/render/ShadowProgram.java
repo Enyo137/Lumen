@@ -1,14 +1,10 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.*;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.shaders.*;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.*;
 import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
-import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 import java.util.*;
 
 /** Native geometry decoding with pack-authored light-space deformation and MRT fragments. */
@@ -24,7 +20,6 @@ public final class ShadowProgram {
             """;
     public final RenderPipeline pipeline;
     private final RenderPipeline original;
-    private final List<Identifier> ids;
     private final boolean sodium, cutout, translucent;
     private final String stage;
     private final NativeShaderPack pack;
@@ -38,12 +33,12 @@ public final class ShadowProgram {
     ShadowProgram(String generation,int index,RenderPipeline original,NativeShaderPack pack,String stage,boolean translucent,int materialId){
         this.original=original;this.pack=pack;this.stage=stage;this.translucent=translucent;
         sodium=original.getLocation().getNamespace().equals("sodium");cutout=original.getLocation().getPath().contains("cutout");
-        legacy=pack.legacy()==null?null:new LegacyDraw(pack,original.getVertexShader().getPath().equals("core/rendertype_lightning")?org.enyo.lumen.client.pack.LegacyDrawPrograms.select(pack.legacy(),"shadow_lightning"):org.enyo.lumen.client.pack.LegacyDrawPrograms.shadowProgram(pack.legacy(),stage,translucent,cutout),List.of(),sodium,true,materialId,stage.equals("terrain")?(translucent?17:cutout?10:8):stage.equals("entities")?11:12);
+        legacy=pack.legacy()==null?null:new LegacyDraw(pack,PipelineShaders.vertexPath(original).equals("core/rendertype_lightning")?org.enyo.lumen.client.pack.LegacyDrawPrograms.select(pack.legacy(),"shadow_lightning"):org.enyo.lumen.client.pack.LegacyDrawPrograms.shadowProgram(pack.legacy(),stage,translucent,cutout),List.of(),sodium,true,materialId,stage.equals("terrain")?(translucent?17:cutout?10:8):stage.equals("entities")?11:12);
         if(legacy!=null)legacy.nativeDefines(original);
         custom=pack.shadow().programs().get(stage);
         shaderKey=legacy==null?generation+"/shadow_"+index:LegacyShaderIdentity.key(generation,"shadow/"+stage+"/"+sodium+"/"+cutout+"/"+translucent,original,materialId);
         String id=generation+"/shadow_"+index;
-        ids=List.of(Identifier.fromNamespaceAndPath("lumen",shaderKey+"/vertex"),Identifier.fromNamespaceAndPath("lumen",shaderKey+"/fragment"));
+        var ids=List.of(Identifier.fromNamespaceAndPath("lumen",shaderKey+"/vertex"),Identifier.fromNamespaceAndPath("lumen",shaderKey+"/fragment"));
         var spec=pack.shadow();
         var builder=RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath(sodium?"sodium":"lumen",id))
             .withVertexShader(ids.get(0)).withFragmentShader(ids.get(1)).withCull(false)
@@ -52,14 +47,13 @@ public final class ShadowProgram {
         original.getBindGroupLayouts().forEach(builder::withBindGroupLayout);
         var bindings=BindGroupLayout.builder();
         for(String name:List.of("LumenFrame","LumenPass","LumenCamera","LumenWorld","LumenShadow","LumenEnvironment"))bindings.withUniform(name,UniformType.UNIFORM_BUFFER);
-        if(pack.materials()!=null)for(String name:List.of("LumenMaterialTexture","LumenNormalTexture","LumenSpecularTexture"))bindings.withSampler(name);
+        if(pack.materials()!=null)for(String name:List.of("LumenMaterialTexture","LumenNormalTexture","LumenSpecularTexture"))bindings.withUniform(name,UniformType.COMBINED_IMAGE_SAMPLER);
         if(legacy!=null)legacy.bindings(bindings,original);
         builder.withBindGroupLayout(bindings.build());
-        original.getShaderDefines().flags().forEach(builder::withShaderDefine);
-        original.getShaderDefines().values().forEach((name,value)->builder.withShaderDefine(name,Float.parseFloat(value)));
+        PipelineShaders.copyDefines(original.getShaderDefines(),builder);
 
         var formats=spec.colors();for(int i=0;i<formats.size();i++){var format=GpuFormat.valueOf(formats.get(i).format());builder.withColorTargetState(i,legacy!=null?legacy.target(i,format,Optional.empty()):new ColorTargetState(Optional.empty(),format,ColorTargetState.WRITE_ALL));}
-        var bindingsPerBuffer=original.getVertexFormatBindings();for(int i=0;i<bindingsPerBuffer.length;i++)if(bindingsPerBuffer[i]!=null)builder.withVertexBinding(i,bindingsPerBuffer[i]);
+        var bindingsPerBuffer=original.getVertexFormatBindings();for(int i=0;i<bindingsPerBuffer.size();i++)if(bindingsPerBuffer.get(i)!=null)builder.withVertexBinding(i,bindingsPerBuffer.get(i));
         pipeline=legacy!=null?TranslucentShader.build(builder):builder.build();
         if(legacy!=null)legacy.registerStages(pipeline);
         if(legacy!=null&&legacy.meshNeeded(LegacyDraw.format(original),stage.equals("terrain")))LegacyMeshAttributes.register(pipeline);
@@ -87,7 +81,7 @@ public final class ShadowProgram {
         return "#version 450\nin vec2 LumenTerrainUV;\nuniform sampler2D "+(sodium?"u_BlockTex":"Sampler0")+";\nvoid main(){"+(cutout?"if(texture("+(sodium?"u_BlockTex":"Sampler0")+",LumenTerrainUV).a<0.1)discard;":"")+"}\n";
     }
     private String fragment() {
-        if(legacy!=null)return LegacyShaderIdentity.source(shaderKey,"fragment",()->{String source=legacy.fragmentSource();return original.getVertexShader().getPath().equals("core/text")?LegacyFontShader.decorate(source):source;});
+        if(legacy!=null)return LegacyShaderIdentity.source(shaderKey,"fragment",()->{String source=legacy.fragmentSource();return PipelineShaders.vertexPath(original).equals("core/text")?LegacyFontShader.decorate(source):source;});
         String result;
         if(custom!=null)result=custom.fragmentSource();
         else {
@@ -101,55 +95,43 @@ public final class ShadowProgram {
         }
         int end=result.indexOf('\n');result=result.substring(0,end+1)+"#define LUMEN_SHADOW 1\n#define LUMEN_SHADOW_TRANSLUCENT "+(translucent?1:0)+"\n"+result.substring(end+1);
         result=stage.equals("terrain")?TerrainProgram.defineFragment(result,sodium,translucent?"translucent":cutout?"cutout":"solid"):
-            GeometryProgram.defines(result,stage.equals("entities")?GeometryStage.ENTITY:GeometryStage.BLOCK_ENTITY,original.getVertexShader().getPath().equals("core/block"));
+            GeometryProgram.defines(result,stage.equals("entities")?GeometryStage.ENTITY:GeometryStage.BLOCK_ENTITY,PipelineShaders.vertexPath(original).equals("core/block"));
         return StorageShader.decorate(PbrShader.decorate(result,pack.materials()),pack,null);
     }
     /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
     private Set<String> inputs(){
         if(inputs==null){
             var allowed=new HashSet<>(stage.equals("terrain")?TerrainProgram.INPUTS:GeometryProgram.INPUTS);allowed.add("LumenShadowPosition");
-            inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(),original.getShaderDefines()),pack.shadow().colors().size(),legacy==null?allowed:legacy.inputs()));
+            inputs=LegacyShaderIdentity.inputs(shaderKey,()->ShaderReflection.inputs(fragment(),original.getShaderDefines(),pack.shadow().colors().size(),legacy==null?allowed:legacy.inputs()));
         }
         return inputs;
     }
-    private java.util.concurrent.CompletableFuture<Void> prewarm;
-    /** Translates sources and starts the reflection and stage compiles on the worker pool; native vertices need reflection, so they compile later. */
+    /** Translation, reflection and the whole pipeline compile on the shader pool. */
     void prewarm(){
-        if(prewarm!=null||compilation.valid())return;
-        String nativeSource=legacy==null?null:nativeVertex();
-        prewarm=ShaderBinaryCache.submit(()->{
-            var cache=ShaderBinaryCache.runtime();String fragment=fragment();
-            cache.prewarm("Lumen terrain interface",com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,original.getShaderDefines()),ShaderType.FRAGMENT);
-            cache.prewarm(ids.get(1).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,pipeline.getShaderDefines()),ShaderType.FRAGMENT);
-            if(nativeSource!=null)cache.prewarm(ids.get(0).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(legacyVertex(nativeSource),pipeline.getShaderDefines()),ShaderType.VERTEX);
-        });
+        if(NativePipelines.current(pipeline))return;
+        String nativeSource=nativeVertex();
+        NativePipelines.prewarm(pipeline,()->sources(nativeSource));
     }
-    private String nativeVertex(){
-        String nativeSource=Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(),ShaderType.VERTEX);
-        if(nativeSource==null)throw new IllegalStateException("Missing native shadow vertex: "+original);
-        return nativeSource;
-    }
+    private String nativeVertex(){return PipelineShaders.nativeSource(PipelineShaders.vertex(original),ShaderType.VERTEX);}
     private String legacyVertex(String nativeSource){
-        return LegacyShaderIdentity.source(shaderKey,"vertex",nativeSource,()->legacy.vertexSource(nativeSource,LegacyDraw.format(original),stage.equals("terrain"),original.getVertexShader().getPath().equals("core/block")));
+        return LegacyShaderIdentity.source(shaderKey,"vertex",nativeSource,()->legacy.vertexSource(nativeSource,LegacyDraw.format(original),stage.equals("terrain"),PipelineShaders.vertexPath(original).equals("core/block")));
+    }
+    private LumenPipelineBuilder.Sources sources(String nativeSource){
+        var inputs=inputs(); // Validates the fragment interface for legacy programs too.
+        boolean terrain=stage.equals("terrain");String vertex;
+        if(legacy!=null)vertex=legacyVertex(nativeSource);
+        else{
+            String adapted=terrain?TerrainProgram.adaptVertex(nativeSource,sodium,inputs):GeometryProgram.adaptVertex(nativeSource,PipelineShaders.vertexPath(original).equals("core/block"),inputs);
+            vertex=StorageShader.decorate(transformVertex(adapted,terrain?"LumenTerrainPosition":"LumenGeometryViewPosition",inputs.contains("LumenShadowPosition"),custom==null?null:custom.vertexSource())
+                .replace("#define LUMEN_SHADOW 1\n","#define LUMEN_SHADOW 1\n#define LUMEN_SHADOW_TRANSLUCENT "+(translucent?1:0)+"\n"),pack,null);
+        }
+        return new LumenPipelineBuilder.Sources(vertex,fragment(),List.of());
     }
     void compile() {
-        if(compilation.valid())return;
-        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
-        inputs(); // Validates the fragment interface for legacy programs too.
-        ShaderSource source=(id,type)->{
-            if(type==ShaderType.FRAGMENT)return fragment();
-            String nativeSource=nativeVertex();
-            boolean terrain=stage.equals("terrain");
-            if(legacy!=null)return legacyVertex(nativeSource);
-            var inputs=inputs();
-            String adapted=terrain?TerrainProgram.adaptVertex(nativeSource,sodium,inputs):GeometryProgram.adaptVertex(nativeSource,original.getVertexShader().getPath().equals("core/block"),inputs);
-            return StorageShader.decorate(transformVertex(adapted,terrain?"LumenTerrainPosition":"LumenGeometryViewPosition",inputs.contains("LumenShadowPosition"),custom==null?null:custom.vertexSource())
-                .replace("#define LUMEN_SHADOW 1\n","#define LUMEN_SHADOW 1\n#define LUMEN_SHADOW_TRANSLUCENT "+(translucent?1:0)+"\n"),pack,null);
-        };
-        if(!RenderSystem.getDevice().precompilePipeline(pipeline,source).isValid())throw new IllegalStateException("Shadow caster compilation failed: "+stage+" "+original);
-        compilation.compiled();
+        if(NativePipelines.current(pipeline))return;
+        String nativeSource=nativeVertex();
+        try{NativePipelines.compile(pipeline,()->sources(nativeSource));}
+        catch(RuntimeException failure){throw new IllegalStateException("Shadow caster compilation failed: "+stage+" "+original,failure);}
     }
-    private final NativeCompilation compilation=new NativeCompilation();
-    void retire() {if(((GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend() instanceof NativePipelineCache cache)cache.lumen$retire(pipeline,ids);}
+    void retire(){LegacyGraphicsStages.unregister(pipeline);NativePipelines.retire(pipeline);}
 }

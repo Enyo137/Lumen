@@ -2,9 +2,9 @@ package org.enyo.lumen.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
@@ -36,8 +36,8 @@ public abstract class SodiumTerrainMixin {
             net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass terrain,
             net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform camera,
             net.caffeinemc.mods.sodium.client.util.FogParameters fog,boolean cull,
-            com.mojang.blaze3d.textures.GpuSampler sampler,com.mojang.blaze3d.buffers.GpuBufferSlice uniform,
-            com.mojang.blaze3d.buffers.GpuBuffer offsets,Operation<Void> original) {
+            com.mojang.renderpearl.api.textures.GpuSampler sampler,com.mojang.renderpearl.api.buffers.GpuBufferSlice uniform,
+            com.mojang.renderpearl.api.buffers.GpuBuffer offsets,Operation<Void> original) {
         org.enyo.lumen.client.render.TranslucentHooks.draw(()->original.call(matrices,lists,terrain,camera,fog,cull,sampler,uniform,offsets),terrain.isTranslucent());
     }
     @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "render", at = @At(value = "FIELD", target = "Lnet/caffeinemc/mods/sodium/client/gui/SodiumOptions$PerformanceSettings;useBlockFaceCulling:Z"))

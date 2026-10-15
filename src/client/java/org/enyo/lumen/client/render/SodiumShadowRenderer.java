@@ -2,7 +2,7 @@ package org.enyo.lumen.client.render;
 
 import java.util.*;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.*;
@@ -44,10 +44,14 @@ final class SodiumShadowRenderer {
         // retire those batches on both sides of this extra render invocation.
         lists.forEach(list -> list.getRegion().clearAllCachedBatches());
         try {
-            for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
-                // Translucent meshes may use local sorted indices. The renderer's
-                // boolean selects those indices; face culling is disabled separately.
-                manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo());
+            // Sodium 0.9.2 for 26.3 draws into a supplied pass; no OIT stage selects its classic path.
+            try (var renderPass = shadow.pass(RenderSystem.getDevice().createCommandEncoder())) {
+                RenderSystem.bindDefaultUniforms(renderPass);
+                for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
+                    // Translucent meshes may use local sorted indices. The renderer's
+                    // boolean selects those indices; face culling is disabled separately.
+                    manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), renderPass, sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo(), null);
+                }
             }
         } finally { lists.forEach(list -> list.getRegion().clearAllCachedBatches()); }
     }

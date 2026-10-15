@@ -1,18 +1,25 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.systems.*;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 /** OpenGL framebuffers render within the intersection of differently sized attachments. */
 public final class LegacyRenderArea {
     private LegacyRenderArea() { }
     private static final ThreadLocal<RenderPass.RenderArea> ACTIVE=new ThreadLocal<>();
-    public static RenderPass create(CommandEncoder encoder,RenderPassDescriptor descriptor){
-        int width=descriptor.renderArea.width(),height=descriptor.renderArea.height();
-        for(var attachment:descriptor.colorAttachments){width=Math.min(width,attachment.textureView().getWidth(0));height=Math.min(height,attachment.textureView().getHeight(0));}
-        if(descriptor.depthAttachment!=null){width=Math.min(width,descriptor.depthAttachment.textureView().getWidth(0));height=Math.min(height,descriptor.depthAttachment.textureView().getHeight(0));}
-        var area=new RenderPass.RenderArea(0,0,width,height);descriptor.withRenderArea(area);
-        var previous=ACTIVE.get();ACTIVE.set(area);
+    /** The descriptor with its render area clamped to the smallest attachment. */
+    public static RenderPassDescriptor intersect(RenderPassDescriptor descriptor){
+        int width=descriptor.renderArea().width(),height=descriptor.renderArea().height();
+        for(var attachment:descriptor.colorAttachments())if(attachment!=null){width=Math.min(width,attachment.textureView().getWidth(0));height=Math.min(height,attachment.textureView().getHeight(0));}
+        var depth=descriptor.depthAttachment();
+        if(depth!=null){width=Math.min(width,depth.textureView().getWidth(0));height=Math.min(height,depth.textureView().getHeight(0));}
+        return new RenderPassDescriptor(descriptor.label(),descriptor.colorAttachments(),depth,new RenderPass.RenderArea(0,0,width,height));
+    }
+    public static RenderPass create(CommandEncoder encoder,RenderPassDescriptor.Builder builder){
+        var descriptor=intersect(builder.build());
+        var previous=ACTIVE.get();ACTIVE.set(descriptor.renderArea());
         try{return encoder.createRenderPass(descriptor);}finally{if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);}
     }
     /** Only the facade's equal-size check is relaxed; actual Vulkan views stay intact. */

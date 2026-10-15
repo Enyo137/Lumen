@@ -18,7 +18,7 @@ class LegacyGeometryAdapterTest {
             var pack=new ShaderPackRepository(root).load("pack-"+modern);
             var draw=new LegacyDraw(pack,"gbuffers_terrain",pack.terrain().outputs(),false,false,-1,8);
             String source=draw.fragmentSource();assertEquals(!modern,source.contains("if(!(lumen_legacyOutput0.a>0.1))discard;"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("lighting alpha",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(compiled);}
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("lighting alpha",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(compiled);}
         }
     }
     @Test void textureFreeTextProgramDoesNotGainAnUnboundFontSampler(){
@@ -31,7 +31,7 @@ class LegacyGeometryAdapterTest {
         assertTrue(source.contains("vec4 lumen_originalLocal_texture_0=texture(texture,"));
         assertTrue(source.contains("color=lumen_originalLocal_texture_0;"));
         source=source.replaceAll("\\btexture\\b(?!\\s*\\()","Source");
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("shadowed sampler",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(compiled);}
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("shadowed sampler",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(compiled);}
     }
     @Test void samplerAliasesPreserveStructFields(){
         String source="struct Material {vec2 lightmap;};uniform sampler2D lightmap;void main(){Material material;material.lightmap=vec2(1);}";
@@ -42,7 +42,7 @@ class LegacyGeometryAdapterTest {
         var f=LegacyShaderCompiler.translate("repair.fsh","#version 130\nflat varying float Flashing;float helper(in float parameter);float helper(in float parameter){return parameter;}void main(){gl_FragColor=vec4(helper(Flashing));}",LegacyShaderCompiler.Stage.FRAGMENT);
         String source=LegacyGeometryAdapter.terrainVertex(NATIVE,v,f,com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK,false,false,new LegacyExpressions(Map.of()),Map.of(),null);
         assertTrue(source.contains("flat out float Flashing;"));assertTrue(source.contains("Flashing=float(0)"));assertFalse(source.contains("out float parameter"));
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("varying repair",source,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){assertNotNull(compiled);}
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("varying repair",source,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){assertNotNull(compiled);}
     }
     @Test void installedBlissWaterAndEmissiveDrawRulesCompile()throws Exception{
         var folder=java.nio.file.Path.of("C:/Users/codaf/AppData/Roaming/ModrinthApp/profiles/1.21.8/shaderpacks");
@@ -53,7 +53,7 @@ class LegacyGeometryAdapterTest {
             var outputs=water?pack.terrain().outputs():pack.geometry().get(GeometryStage.ENTITY_GLOWING.key).outputs();
             var draw=new LegacyDraw(pack,name,outputs,false,false,-1,water?17:11);
             String source=LegacyDraw.isolateNativeDefines(draw.fragmentSource(),java.util.Set.of("EMISSIVE"),false).replace("#version 450","#version 450\n#define EMISSIVE");
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("Bliss draw rules",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(compiled);}
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("Bliss draw rules",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(compiled);}
         }
     }
     @Test void nativeShaderFlagCannotEraseAuthoredVarying()throws Exception{
@@ -62,8 +62,8 @@ class LegacyGeometryAdapterTest {
         String nativeSource=NATIVE.replace("void main(){","void main(){\n#ifdef EMISSIVE\nvertexColor=vec4(1);\n#endif\n");
         String v=LegacyGeometryAdapter.terrainVertex(nativeSource,vertex,fragment,com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK,false,false,new LegacyExpressions(Map.of()),Map.of(),null);
         String f=LegacyGeometryAdapter.fragment(fragment,new LegacyExpressions(Map.of()),Map.of(),java.util.List.of(0),false);
-        for(var entry:Map.of(com.mojang.blaze3d.shaders.ShaderType.VERTEX,v,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT,f).entrySet()){
-            boolean isVertex=entry.getKey()==com.mojang.blaze3d.shaders.ShaderType.VERTEX;
+        for(var entry:Map.of(com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX,v,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT,f).entrySet()){
+            boolean isVertex=entry.getKey()==com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX;
             String isolated=LegacyDraw.isolateNativeDefines(entry.getValue(),java.util.Set.of("EMISSIVE"),isVertex).replace("#version 450","#version 450\n#define EMISSIVE");
             try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("isolated flags",isolated,entry.getKey())){assertNotNull(compiled);}
         }
@@ -79,7 +79,7 @@ class LegacyGeometryAdapterTest {
         String source=LegacyGeometryAdapter.fragment(fragment,new LegacyExpressions(Map.of()),Map.of(),java.util.List.of(3),false);
         assertTrue(source.contains("vec4 lumen_legacyOutput1;"));
         assertTrue(source.contains("lumen_legacySceneColor=vec4(0)"));
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("inactive outputs",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("inactive outputs",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){
             assertEquals(2,compiled.outputs().size());
         }
     }
@@ -118,7 +118,7 @@ class LegacyGeometryAdapterTest {
         for(boolean shadow:new boolean[]{false,true}){
             String result=LegacyGeometryAdapter.terrainVertex(NATIVE,v,f,com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK,false,shadow,new LegacyExpressions(Map.of()),Map.of("shadowModelView","mat4(1)","shadowProjection","mat4(1)"),"int lumen_originalMaterial(vec3 p){return 7;}");
             assertTrue(result.contains("sin(lumen_legacyVertex.y)"));assertTrue(result.contains("lumen_quadAttributes()"));assertFalse(result.contains("out vec2 unused;"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("legacy mesh",result,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("legacy mesh",result,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
                 assertEquals(2,compiled.outputs().size());
             }
         }
@@ -137,7 +137,7 @@ class LegacyGeometryAdapterTest {
             assertTrue(adapted.contains("lumen_sourceState!=0u?lumen_originalStateMaterial(lumen_sourceState)"));
             assertTrue(adapted.contains("lumen_originalStateMaterial(lumen_sourceState):-1)"));
             assertFalse(adapted.contains(":lumen_originalMaterial(lumen_originalCenter)"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary(name,adapted,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary(name,adapted,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
                 assertFalse(compiled.outputs().isEmpty());
             }
             if(name.equals("shadow")){assertTrue(adapted.contains("imageStore"));assertTrue(adapted.contains("LumenImage_voxel_img"));}
@@ -154,20 +154,20 @@ class LegacyGeometryAdapterTest {
         String mesh=LegacyMeshAttributes.source(com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR,false);
         assertTrue(mesh.contains("return vec2(0);"));
         String source="#version 450\n"+mesh+"\nvoid main(){LumenQuadAttributes q=lumen_quadAttributes();gl_Position=vec4(q.center+q.normal+q.tangent.xyz,1);}";
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("position caster",source,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("position caster",source,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
             assertNotNull(compiled);
         }
     }
     @Test void sodiumCompressedQuadDecoderCompiles()throws Exception{
-        var format=com.mojang.blaze3d.vertex.VertexFormat.builder(0)
-            .addAttribute("a_Position",com.mojang.blaze3d.GpuFormat.RG32_UINT)
-            .addAttribute("a_Color",com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)
-            .addAttribute("a_TexCoord",com.mojang.blaze3d.GpuFormat.RG16_UINT)
-            .addAttribute("a_LightAndData",com.mojang.blaze3d.GpuFormat.RGBA8_UINT).build();
+        var format=com.mojang.renderpearl.api.vertex.VertexFormat.builder(0)
+            .addAttribute("a_Position",com.mojang.renderpearl.api.GpuFormat.RG32_UINT)
+            .addAttribute("a_Color",com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)
+            .addAttribute("a_TexCoord",com.mojang.renderpearl.api.GpuFormat.RG16_UINT)
+            .addAttribute("a_LightAndData",com.mojang.renderpearl.api.GpuFormat.RGBA8_UINT).build();
         String mesh=LegacyMeshAttributes.source(format,true);
         String source="#version 450\nlayout(push_constant) uniform NativePush {float u_TexCoordShrink;layout(offset=64) uint lumenVertexBase;layout(offset=68) uint lumenQuadOrigin;};\n"+mesh+
             "\nvoid main(){LumenQuadAttributes q=lumen_quadAttributes();gl_Position=vec4(q.center+q.normal+q.tangent.xyz,1);}";
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("Sodium caster",LegacyMeshAttributes.drawParameters(source),com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("Sodium caster",LegacyMeshAttributes.drawParameters(source),com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
             assertNotNull(compiled);
         }
     }
@@ -177,7 +177,7 @@ class LegacyGeometryAdapterTest {
             String source=LegacyGeometryAdapter.fragment(fragment,new LegacyExpressions(Map.of()),Map.of(),List.of(0),shadow);
             assertEquals(!shadow,source.contains("gl_FragDepth=1.0-clamp(gl_FragDepth,0.0,1.0);"));
             assertTrue(source.contains(shadow?"layout(depth_greater)":"layout(depth_less)"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var module=compiler.createIntermediary("authored depth",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(module);}
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var module=compiler.createIntermediary("authored depth",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(module);}
         }
         var readonly=LegacyShaderCompiler.translate("readonly.fsh","#version 330\nlayout(depth_unchanged) out float gl_FragDepth;void main(){gl_FragColor=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         String source=LegacyGeometryAdapter.fragment(readonly,new LegacyExpressions(Map.of()),Map.of(),List.of(0),false);
@@ -209,7 +209,7 @@ class LegacyGeometryAdapterTest {
             assertEquals(!shadow,f.contains("1.0-gl_FragCoord.z"));
             assertTrue(v.contains("lumen_legacyNormal=Normal"));assertTrue(v.contains("vec4(10003,0,0,0)"));
             assertTrue(f.contains("location="+(shadow?2:3)+") out vec4 lumen_legacyOutput1"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiledV=compiler.createIntermediary("entity.vsh",v,com.mojang.blaze3d.shaders.ShaderType.VERTEX);var compiledF=compiler.createIntermediary("entity.fsh",f,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiledV=compiler.createIntermediary("entity.vsh",v,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);var compiledF=compiler.createIntermediary("entity.fsh",f,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){
                 assertEquals(compiledV.outputs().size(),compiledF.inputs().size());
                 assertEquals(shadow?4:5,compiledF.outputs().size());
                 com.mojang.blaze3d.vulkan.glsl.LumenOutputLocations.restore(compiledF,f);

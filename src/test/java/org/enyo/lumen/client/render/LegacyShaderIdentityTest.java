@@ -1,15 +1,15 @@
 package org.enyo.lumen.client.render;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.*;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.pipeline.*;import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class LegacyShaderIdentityTest {
     private RenderPipeline pipeline(boolean cull,boolean define,boolean otherLayout){
         var builder=RenderPipeline.builder().withLocation("lumen/identity_test").withVertexShader("core/entity").withFragmentShader("core/entity")
-            .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES).withCull(cull).withVertexBinding(0,otherLayout?DefaultVertexFormat.BLOCK:DefaultVertexFormat.ENTITY)
+            .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES).withCull(cull).withVertexBinding(0,otherLayout?DefaultVertexFormat.BLOCK:DefaultVertexFormat.ENTITY)
             .withColorTargetState(0,new ColorTargetState(Optional.empty(),GpuFormat.RGBA8_UNORM,ColorTargetState.WRITE_ALL));
         if(define)builder.withShaderDefine("NO_OVERLAY");return builder.build();
     }

@@ -15,7 +15,7 @@ public final class GeometryHooks {
     public static boolean guiRendering(){return guiRendering;}
     private static final Map<SubmitNode, Scope> submissions = new IdentityHashMap<>();
     private static final Map<RenderType, Map<Scope, RenderType>> types = new WeakHashMap<>();
-    private static final Map<com.mojang.blaze3d.pipeline.RenderPipeline, com.mojang.blaze3d.pipeline.RenderPipeline> nativePipelines = new WeakHashMap<>();
+    private static final Map<com.mojang.renderpearl.api.pipeline.RenderPipeline, com.mojang.renderpearl.api.pipeline.RenderPipeline> nativePipelines = new WeakHashMap<>();
     private GeometryHooks() { }
     public static GeometryStage current() { return current==null?null:current.stage(); }
     public static Scope push(GeometryStage stage) {return push(stage,-1);}
@@ -45,8 +45,8 @@ public final class GeometryHooks {
     public static GeometryStage stage(SubmitNode submit) {var scope=submissions.get(submit);return scope==null?null:scope.stage();}
     public static boolean hasSubmissions() { return !submissions.isEmpty(); }
     public static void finishFrame() { submissions.clear(); current = null; }
-    static void remember(com.mojang.blaze3d.pipeline.RenderPipeline pipeline, com.mojang.blaze3d.pipeline.RenderPipeline original) { nativePipelines.put(pipeline, original); }
-    static com.mojang.blaze3d.pipeline.RenderPipeline nativePipeline(com.mojang.blaze3d.pipeline.RenderPipeline pipeline) { return nativePipelines.getOrDefault(pipeline, pipeline); }
+    static void remember(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline, com.mojang.renderpearl.api.pipeline.RenderPipeline original) { nativePipelines.put(pipeline, original); }
+    static com.mojang.renderpearl.api.pipeline.RenderPipeline nativePipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) { return nativePipelines.getOrDefault(pipeline, pipeline); }
     public static RenderType tagged(RenderType original) {
         if (!active(current()) || original.isOutline() || !VulkanPackRenderer.isVulkan()) return original;
         var stages = types.computeIfAbsent(original, ignored -> new HashMap<>());

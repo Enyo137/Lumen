@@ -1,7 +1,7 @@
 package org.enyo.lumen.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.*;
-import com.mojang.blaze3d.vulkan.VulkanBackend;
+import com.mojang.renderpearl.backend.vulkan.VulkanBackend;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;

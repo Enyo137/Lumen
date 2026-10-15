@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.buffers.*;
+import com.mojang.blaze3d.buffers.*;import com.mojang.renderpearl.api.buffers.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;

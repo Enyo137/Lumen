@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.dev;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,16 +44,15 @@ public final class VulkanSmokeTest {
                     org.enyo.lumen.client.render.SharedResourcesSmokeTest.run();
                     var renderer = new VulkanPackRenderer(pack);
                     renderer.preload();
-                    var backend=(org.enyo.lumen.client.render.NativePipelineCache)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
-                    long before=backend.lumen$pipelineReuseHits();
+                    long before=org.enyo.lumen.client.render.NativePipelines.reuseHits();
                     var duplicate=new VulkanPackRenderer(pack);
                     duplicate.preload();
-                    if(backend.lumen$pipelineReuseHits()<=before)throw new AssertionError("Equivalent pipelines did not reuse native compilation");
+                    if(org.enyo.lumen.client.render.NativePipelines.reuseHits()<=before)throw new AssertionError("Equivalent pipelines did not reuse native compilation");
                     renderer.close();
                     renderer=duplicate;
                     var liveRenderer=renderer;
                     verify(client, renderer, 32, () -> {
-                        RenderSystem.getDevice().clearPipelineCache();
+                        org.enyo.lumen.client.render.NativePipelines.reloaded(); // Lumen pipelines recompile, as after a resource reload.
                         verify(client, liveRenderer, 64, () -> {
                             liveRenderer.close();
                             try {
@@ -69,7 +68,7 @@ public final class VulkanSmokeTest {
     }
 
     private static TextureTarget scene(int width) {
-        var scene = new TextureTarget("Lumen GPU smoke scene", width, 24, true, GpuFormat.RGBA8_UNORM);
+        var scene = new TextureTarget("Lumen GPU smoke scene", width, 24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
                 scene.getColorTexture(), new Vector4f(0.25f, 0.5f, 0.75f, 1), scene.getDepthTexture(), 0.5);
         return scene;

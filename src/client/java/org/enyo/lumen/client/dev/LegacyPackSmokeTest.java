@@ -1,5 +1,5 @@
 package org.enyo.lumen.client.dev;
-import com.mojang.blaze3d.GpuFormat;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.file.*;
@@ -45,7 +45,7 @@ final class LegacyPackSmokeTest {
                 renderer.close();
                 try{LumenShaderManager.INSTANCE.select("Legacy-GPU-Test");LumenShaderManager.INSTANCE.reload();LumenShaderManager.INSTANCE.off();}
                 catch(Exception e){VulkanSmokeTest.fail(client,e);return;}
-                var proofScene=new TextureTarget("Legacy mesh attributes",24,24,false,GpuFormat.RGBA8_UNORM);
+                var proofScene=new TextureTarget("Legacy mesh attributes",24,24,GpuFormat.RGBA8_UNORM,null);
                 try{
                     var proof=org.enyo.lumen.client.render.LegacyMeshProof.draw(pack,proofScene);
                     VulkanSmokeTest.read(client,proofScene,data->{for(int i=0;i<24*24;i++){
@@ -65,7 +65,7 @@ final class LegacyPackSmokeTest {
     }
     private static void verifySodiumBatch(Minecraft client,org.enyo.lumen.client.pack.NativeShaderPack pack,boolean oldOrigin,boolean indirect,Runnable next){
         try{
-            var scene=new TextureTarget("Sodium batch origin",24,24,false,GpuFormat.RGBA8_UNORM);
+            var scene=new TextureTarget("Sodium batch origin",24,24,GpuFormat.RGBA8_UNORM,null);
             var proof=org.enyo.lumen.client.render.LegacyMeshProof.drawSodiumBatch(pack,scene,oldOrigin,indirect);
             VulkanSmokeTest.read(client,scene,data->{int incorrect=0;for(int i=0;i<24*24;i++){
                 boolean correct=(data.get(i*4)&255)==93&&(data.get(i*4+1)&255)==163&&(data.get(i*4+2)&255)==255&&Math.abs((data.get(i*4+3)&255)-128)<=1;
@@ -80,7 +80,7 @@ final class LegacyPackSmokeTest {
     }
     private static void verifyEntity(Minecraft client,org.enyo.lumen.client.pack.NativeShaderPack pack,boolean oldOrigin,Runnable next){
         try{
-            var scene=new TextureTarget("Entity quad origin",24,24,false,GpuFormat.RGBA8_UNORM);
+            var scene=new TextureTarget("Entity quad origin",24,24,GpuFormat.RGBA8_UNORM,null);
             var proof=oldOrigin?org.enyo.lumen.client.render.LegacyMeshProof.drawEntityOldOrigin(pack,scene):org.enyo.lumen.client.render.LegacyMeshProof.drawEntity(pack,scene);
             VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<24*24;i++){
                 VulkanSmokeTest.check(data.get(i*4)&255,255);VulkanSmokeTest.check(data.get(i*4+1)&255,255);
@@ -92,7 +92,7 @@ final class LegacyPackSmokeTest {
         var file=Path.of(System.getProperty("user.home"),"Downloads","Solas Shader V3.7b","shaders","lib","pbr","waving.glsl");
         if(!Files.isRegularFile(file)){next.run();return;}
         try{
-            var scene=new TextureTarget("Original Solas wind continuity",24,24,false,GpuFormat.RGBA8_UNORM);
+            var scene=new TextureTarget("Original Solas wind continuity",24,24,GpuFormat.RGBA8_UNORM,null);
             var proof=org.enyo.lumen.client.render.LegacyMeshProof.drawSolasWind(scene);
             VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<24*24;i++){
                 VulkanSmokeTest.check(data.get(i*4)&255,0);VulkanSmokeTest.check(data.get(i*4+1)&255,255);
@@ -102,7 +102,7 @@ final class LegacyPackSmokeTest {
     }
     private static void verifyStamp(Minecraft client,org.enyo.lumen.client.pack.NativeShaderPack pack,boolean sodium,Runnable next){
         try{
-            var scene=new TextureTarget("Legacy source-state stamp "+sodium,24,24,false,GpuFormat.RGBA8_UNORM);
+            var scene=new TextureTarget("Legacy source-state stamp "+sodium,24,24,GpuFormat.RGBA8_UNORM,null);
             var proof=org.enyo.lumen.client.render.LegacyMeshProof.drawStamp(pack,scene,sodium);
             VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<24*24;i++){
                 VulkanSmokeTest.check(data.get(i*4)&255,93);VulkanSmokeTest.check(data.get(i*4+1)&255,163);
@@ -111,20 +111,20 @@ final class LegacyPackSmokeTest {
         }catch(Exception e){VulkanSmokeTest.fail(client,e);}
     }
     private static void verifyMixedAttachmentExtents(){
-        var large=new TextureTarget("Legacy larger attachment",16,16,false,GpuFormat.RGBA8_UNORM);
-        var small=new TextureTarget("Legacy smaller attachment",8,8,false,GpuFormat.RGBA8_UNORM);
+        var large=new TextureTarget("Legacy larger attachment",16,16,GpuFormat.RGBA8_UNORM,null);
+        var small=new TextureTarget("Legacy smaller attachment",8,8,GpuFormat.RGBA8_UNORM,null);
         try{
-            var descriptor=com.mojang.blaze3d.systems.RenderPassDescriptor.create(()->"Legacy mixed attachment extents")
+            var descriptor=com.mojang.renderpearl.api.commands.RenderPassDescriptor.builder(()->"Legacy mixed attachment extents")
                 .withColorAttachment(large.getColorTextureView(),java.util.Optional.of(new Vector4f(.25f)))
                 .withColorAttachment(small.getColorTextureView(),java.util.Optional.of(new Vector4f(.5f)))
-                .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0,0,16,16));
+                .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0,0,16,16));
             try(var pass=org.enyo.lumen.client.render.LegacyRenderArea.create(RenderSystem.getDevice().createCommandEncoder(),descriptor)){
-                if(descriptor.renderArea.width()!=8||descriptor.renderArea.height()!=8)throw new AssertionError("Legacy framebuffer area did not intersect attachments");
+                var area=org.enyo.lumen.client.render.LegacyRenderArea.intersect(descriptor.build()).renderArea();if(area.width()!=8||area.height()!=8)throw new AssertionError("Legacy framebuffer area did not intersect attachments");
             }
         }finally{large.destroyBuffers();small.destroyBuffers();}
     }
     private static void verify(Minecraft client,VulkanPackRenderer renderer,int width,Runnable next){
-        var scene=new TextureTarget("Legacy shaderpack proof",width,24,true,GpuFormat.RGBA8_UNORM);
+        var scene=new TextureTarget("Legacy shaderpack proof",width,24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(scene.getColorTexture(),new Vector4f(.25f,.5f,.75f,1),scene.getDepthTexture(),.75);
         var context=org.enyo.lumen.client.render.FrameContext.empty();context.nativeEffects().set(.25f,.5f,.75f,128);
         renderer.prepareFrame(scene,context);renderer.captureOpaque(scene);renderer.captureOpaque(scene);renderer.render(scene,context);

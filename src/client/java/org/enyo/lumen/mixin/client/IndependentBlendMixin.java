@@ -1,7 +1,7 @@
 package org.enyo.lumen.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.*;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import java.util.Optional;
 import org.enyo.lumen.client.render.TranslucentShader;
 import org.spongepowered.asm.mixin.Mixin;

@@ -1,10 +1,10 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.*;
-import com.mojang.blaze3d.vulkan.*;
+import com.mojang.renderpearl.api.textures.*;
+import com.mojang.renderpearl.backend.vulkan.*;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 import org.enyo.lumen.mixin.client.VulkanCommandsAccessor;

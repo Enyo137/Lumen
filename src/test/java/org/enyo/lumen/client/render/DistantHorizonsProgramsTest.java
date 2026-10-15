@@ -2,7 +2,7 @@ package org.enyo.lumen.client.render;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.blaze3d.vulkan.glsl.GlslCompiler;
 import com.mojang.blaze3d.vulkan.glsl.SpvVariable;
 import java.nio.file.Files;

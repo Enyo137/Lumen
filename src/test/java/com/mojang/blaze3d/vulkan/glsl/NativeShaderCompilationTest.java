@@ -1,6 +1,6 @@
 package com.mojang.blaze3d.vulkan.glsl;
 
-import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.blaze3d.vulkan.glsl.GlslCompiler;
 import java.nio.file.Path;
 import java.util.Set;
@@ -55,9 +55,6 @@ class NativeShaderCompilationTest {
                     assertEquals(inputs,v.outputs().stream().map(SpvVariable::name).collect(Collectors.toSet()));
                     assertEquals(5,f.outputs().size());
                     LumenOutputLocations.restore(f,fragment);
-                    f.rebind(v.outputs().stream().map(SpvVariable::name).toList(),java.util.List.of("Sampler0", "Sampler2").stream()
-                            .map(name -> new com.mojang.blaze3d.vulkan.VulkanBindGroupLayout.Entry(
-                                    com.mojang.blaze3d.vulkan.VulkanBindGroupLayout.VulkanBindGroupEntryType.SAMPLED_IMAGE, name, null)).toList());
                     assertTrue(f.samplers().stream().anyMatch(s -> s.name().equals("Sampler0")));
                 }
             }
@@ -119,7 +116,7 @@ class NativeShaderCompilationTest {
              var v = compiler.createIntermediary("subset.vert", org.enyo.lumen.client.render.TerrainProgram.adaptVertex(vertex, false, inputs), ShaderType.VERTEX);
              var f = compiler.createIntermediary("subset.frag", fragment, ShaderType.FRAGMENT)) {
             assertEquals(1, v.outputs().size());
-            f.rebind(v.outputs().stream().map(SpvVariable::name).toList(), java.util.List.of());
+            LumenStageInterfaces.link(java.util.List.of(v, f), java.util.List.of());
             assertEquals(v.spirv().asIntBuffer().get(v.outputs().getFirst().locationOffset()), f.spirv().asIntBuffer().get(f.inputs().getFirst().locationOffset()));
         }
     }

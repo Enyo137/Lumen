@@ -1,38 +1,25 @@
 package org.enyo.lumen.mixin.client;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.function.Supplier;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import org.enyo.lumen.client.LumenShaderManager;
-import org.joml.Vector4fc;
+import org.enyo.lumen.client.render.TranslucentHooks;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
 
+/** Terrain draws into the shared world pass; the proxy switches to Lumen's terrain attachments per layer. */
 @Mixin(ChunkSectionsToRender.class)
 public abstract class ChunkTerrainMixin {
-    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="renderGroup")
-    private void lumen$translucent(net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup group,
-            com.mojang.blaze3d.textures.GpuSampler sampler,Operation<Void> original) {
-        org.enyo.lumen.client.render.TranslucentHooks.draw(()->original.call(group,sampler),
-                java.util.Arrays.asList(group.layers()).contains(net.minecraft.client.renderer.chunk.ChunkSectionLayer.TRANSLUCENT));
-    }
-    @WrapOperation(method = "renderGroup", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/blaze3d/systems/RenderPass;"))
-    private RenderPass lumen$terrain(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
-            Optional<Vector4fc> clearColor, GpuTextureView depth, OptionalDouble clearDepth, Operation<RenderPass> original,
-            net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup group, com.mojang.blaze3d.textures.GpuSampler sampler) {
-        var manager = LumenShaderManager.INSTANCE;
-        if (manager != null) {
-            manager.prepareTerrainPipelines(net.minecraft.client.Minecraft.getInstance().wireframe
-                    ? java.util.List.of(net.minecraft.client.renderer.RenderPipelines.WIREFRAME)
-                    : java.util.Arrays.stream(group.layers()).map(net.minecraft.client.renderer.chunk.ChunkSectionLayer::pipeline).toList());
-        }
-        var pass = manager == null ? null : manager.terrainPass(encoder, label, color, clearColor, depth, clearDepth);
-        return pass == null ? original.call(encoder, label, color, clearColor, depth, clearDepth) : pass;
+    @WrapMethod(method="renderGroup")
+    private void lumen$terrain(ChunkSectionLayerGroup group,RenderPass pass,GpuSampler sampler,GpuTextureView atlas,boolean wireframe,Operation<Void> original){
+        var manager=LumenShaderManager.INSTANCE;
+        if(manager!=null)manager.prepareTerrainPipelines(wireframe?java.util.List.of(net.minecraft.client.renderer.RenderPipelines.WIREFRAME,net.minecraft.client.renderer.RenderPipelines.WIREFRAME_MULTIDRAW)
+            :java.util.Arrays.stream(group.layers()).flatMap(layer->java.util.stream.Stream.of(layer.pipeline(false),layer.pipeline(true))).toList());
+        TranslucentHooks.draw(()->original.call(group,pass,sampler,atlas,wireframe),java.util.Arrays.asList(group.layers()).contains(ChunkSectionLayer.TRANSLUCENT));
     }
 }

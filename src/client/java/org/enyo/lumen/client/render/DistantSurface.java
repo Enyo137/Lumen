@@ -18,7 +18,7 @@ public final class DistantSurface {
             if(state.isAir())continue;
             var fluid=state.getFluidState();
             if(!fluid.isEmpty())return new Sample(y+fluid.getHeight(level,pos),fluid.createLegacyBlock(),pos);
-            if(!state.blocksMotion())continue;
+            if(!state.isSolid())continue;
             var shape=state.getCollisionShape(level,pos);
             double height=shape.isEmpty()?1:Math.min(1,shape.max(Direction.Axis.Y));
             return new Sample(y+height,state,pos);

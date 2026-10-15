@@ -2,7 +2,7 @@ package org.enyo.lumen.client.dev;
 
 import java.util.*;
 import java.util.concurrent.atomic.*;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -47,9 +47,9 @@ public final class SolasWorldSmokeTest implements FabricClientGameTest {
                 level.setBlock(origin.offset(4,0,9),Blocks.SNOW.defaultBlockState(),3);
                 var signPos=origin.offset(2,0,3);level.setBlock(signPos,Blocks.OAK_SIGN.defaultBlockState(),3);
                 if(level.getBlockEntity(signPos) instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign){
-                    var text=new net.minecraft.world.level.block.entity.SignText();
-                    for(int line=0;line<4;line++)text=text.setMessage(line,net.minecraft.network.chat.Component.literal(new String[]{"Lumen sign","Moving glyphs","Water / portal","0123456789"}[line]));
-                    sign.setText(text,true);sign.setText(text,false);
+                    var lines=java.util.Arrays.stream(new String[]{"Lumen sign","Moving glyphs","Water / portal","0123456789"}).<net.minecraft.network.chat.Component>map(net.minecraft.network.chat.Component::literal).toList();
+                    var text=new net.minecraft.world.level.block.entity.SignText(lines,lines,net.minecraft.world.item.DyeColor.BLACK,false);
+                    sign.setText(text,net.minecraft.world.level.block.entity.SignTextSlot.FRONT);sign.setText(text,net.minecraft.world.level.block.entity.SignTextSlot.BACK);
                 }
                 level.setBlock(origin.offset(1,0,4),Blocks.WATER.defaultBlockState(),3);
                 level.setBlock(origin.offset(1,0,4),Blocks.KELP.defaultBlockState(),3);
@@ -187,7 +187,7 @@ public final class SolasWorldSmokeTest implements FabricClientGameTest {
         var done=new AtomicBoolean();var error=new AtomicReference<Throwable>();
         context.runOnClient(client->{
             var image=LumenShaderManager.INSTANCE.activeRenderer().targetTexture("colortex3");
-            if(image.getFormat()!=com.mojang.blaze3d.GpuFormat.RGBA16_UNORM)throw new AssertionError("Unexpected Solas water mask format");
+            if(image.getFormat()!=com.mojang.renderpearl.api.GpuFormat.RGBA16_UNORM)throw new AssertionError("Unexpected Solas water mask format");
             int width=image.getWidth(0),height=image.getHeight(0);
             var buffer=RenderSystem.getDevice().createBuffer(()->"Solas boat water mask readback",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,(long)width*height*8);
             RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(image,buffer,0,()->{

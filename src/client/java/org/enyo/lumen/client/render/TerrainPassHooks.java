@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -20,7 +20,7 @@ public final class TerrainPassHooks {
         // needs valid companion defaults; textured draws replace these later.
         textures.bind(pass,null);
     }
-    public static void bindMaterials(RenderPass pass,com.mojang.blaze3d.textures.GpuTextureView albedo) {
+    public static void bindMaterials(RenderPass pass,com.mojang.renderpearl.api.textures.GpuTextureView albedo) {
         var materials = MATERIALS.get(pass);
         if(materials != null) materials.bind(pass,albedo);
     }

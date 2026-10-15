@@ -100,7 +100,7 @@ public final class LegacyDrawPrograms {
             String channels=normalized.group(1).equals("RGB")?"RGBA":normalized.group(1),bits=normalized.group(2),suffix=normalized.group(3);
             String kind=suffix==null?"UNORM":switch(suffix){case "_SNORM"->"SNORM";case "UI"->"UINT";case "I"->"SINT";case "F"->"FLOAT";default->throw new IOException(format);};
             String nativeFormat=channels+bits+"_"+kind;
-            try{com.mojang.blaze3d.GpuFormat.valueOf(nativeFormat);return nativeFormat;}catch(IllegalArgumentException e){throw new IOException("Unsupported legacy buffer format: "+format,e);}
+            try{com.mojang.renderpearl.api.GpuFormat.valueOf(nativeFormat);return nativeFormat;}catch(IllegalArgumentException e){throw new IOException("Unsupported legacy buffer format: "+format,e);}
         }
         return switch(format){
         case "RGBA2","RGBA4","RGB4","RGB5","RGB565","RGB5_A1","R3_G3_B2"->"RGBA8_UNORM";

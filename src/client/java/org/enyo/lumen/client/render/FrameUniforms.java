@@ -1,8 +1,8 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
@@ -97,7 +97,7 @@ final class FrameUniforms implements AutoCloseable {
     private int passStride;
     private final java.util.Map<Long, Integer> passSlots = new java.util.HashMap<>();
     private final java.util.List<int[]> passRecords = new java.util.ArrayList<>();
-    private com.mojang.blaze3d.buffers.GpuBufferSlice currentPass;
+    private com.mojang.renderpearl.api.buffers.GpuBufferSlice currentPass;
 
     void updatePass(int width, int height, int passIndex) {
         long key = ((long)(width & 0x1FFFFF) << 43) | ((long)(height & 0x1FFFFF) << 22) | (passIndex & 0x3FFFFF);
@@ -143,12 +143,12 @@ final class FrameUniforms implements AutoCloseable {
     }
     void commit(FrameContext context) { previous = context; frameIndex++; }
     int frameIndex() { return frameIndex; }
-    java.util.List<com.mojang.blaze3d.buffers.GpuBufferSlice> computeBuffers() { return java.util.List.of(frame.slice(),currentPass,camera.slice(),world.slice()); }
+    java.util.List<com.mojang.renderpearl.api.buffers.GpuBufferSlice> computeBuffers() { return java.util.List.of(frame.slice(),currentPass,camera.slice(),world.slice()); }
     GpuBuffer environmentBuffer(){return environmentInputs.buffer;}
     GpuBuffer customBuffer(){return custom==null?frame:custom.buffer;}
     GpuBuffer legacyBuffer(){return legacy.buffer;}
     void updateLegacy(FrameContext context,ShadowCamera shadow){if(legacy!=null)legacy.update(context,shadow,environmentInputs.legacyDepth());}
-    void captureDepth(com.mojang.blaze3d.textures.GpuTexture depth,FrameContext context){environmentInputs.captureDepth(depth,context);}
+    void captureDepth(com.mojang.renderpearl.api.textures.GpuTexture depth,FrameContext context){environmentInputs.captureDepth(depth,context);}
 
     private GpuBuffer buffer(String name, int size) {
         return RenderSystem.getDevice().createBuffer(() -> name, GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, size);

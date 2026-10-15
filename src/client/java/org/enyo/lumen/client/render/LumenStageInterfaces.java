@@ -1,5 +1,7 @@
-package com.mojang.blaze3d.vulkan.glsl;
+package org.enyo.lumen.client.render;
 
+import com.mojang.renderpearl.util.ShaderCompileException;
+import java.nio.ByteBuffer;
 import java.util.*;
 import org.enyo.lumen.client.pack.LegacyShaderCompiler.Stage;
 import org.lwjgl.system.MemoryStack;
@@ -9,26 +11,27 @@ import org.lwjgl.util.spvc.*;
 public final class LumenStageInterfaces {
     private record Variable(String key,int offset,int width,String signature) { }
     private LumenStageInterfaces() { }
-    public static void link(List<IntermediaryShaderModule> chain,List<Stage> extras)throws ShaderCompileException{
+    /** Producer outputs get consecutive locations; consumer inputs take the producer's location for the same name. */
+    public static void link(List<ByteBuffer> chain,List<Stage> extras)throws ShaderCompileException{
         var stages=new ArrayList<Stage>();stages.add(Stage.VERTEX);stages.addAll(extras);stages.add(Stage.FRAGMENT);
         for(int i=0;i<chain.size()-1;i++){
-            var producer=chain.get(i);var consumer=chain.get(i+1);
+            ByteBuffer producer=chain.get(i),consumer=chain.get(i+1);
             var outputs=reflect(producer,false,stages.get(i));var inputs=reflect(consumer,true,stages.get(i+1));
             var byName=new HashMap<String,Variable>();var locations=new HashMap<String,Integer>();int next=0;
-            for(var output:outputs){byName.put(output.key(),output);locations.put(output.key(),next);producer.spirv().asIntBuffer().put(output.offset(),next);next+=output.width();}
+            for(var output:outputs){byName.put(output.key(),output);locations.put(output.key(),next);producer.asIntBuffer().put(output.offset(),next);next+=output.width();}
             for(var input:inputs){
                 var output=byName.get(input.key());
                 if(output==null)throw new ShaderCompileException(stages.get(i+1)+" input is not provided by "+stages.get(i)+": "+input.key());
                 if(!output.signature().equals(input.signature()))throw new ShaderCompileException("Stage interface type mismatch: "+input.key()+" ("+output.signature()+" / "+input.signature()+")");
-                consumer.spirv().asIntBuffer().put(input.offset(),locations.get(input.key()));
+                consumer.asIntBuffer().put(input.offset(),locations.get(input.key()));
             }
         }
     }
-    private static List<Variable> reflect(IntermediaryShaderModule module,boolean input,Stage stage)throws ShaderCompileException{
+    private static List<Variable> reflect(ByteBuffer module,boolean input,Stage stage)throws ShaderCompileException{
         try(var stack=MemoryStack.stackPush()){
             var pointer=stack.callocPointer(1);check(Spvc.spvc_context_create(pointer));long context=pointer.get(0);
             try{
-                check(Spvc.spvc_context_parse_spirv(context,module.spirv().asIntBuffer(),module.spirv().remaining()/4,pointer));long ir=pointer.get(0);
+                check(Spvc.spvc_context_parse_spirv(context,module.asIntBuffer(),module.remaining()/4,pointer));long ir=pointer.get(0);
                 check(Spvc.spvc_context_create_compiler(context,0,ir,1,pointer));long compiler=pointer.get(0);
                 check(Spvc.spvc_compiler_create_shader_resources(compiler,pointer));long resources=pointer.get(0);
                 var count=stack.callocPointer(1);check(Spvc.spvc_resources_get_resource_list_for_type(resources,input?3:4,pointer,count));

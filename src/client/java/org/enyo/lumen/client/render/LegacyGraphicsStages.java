@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Supplier;
@@ -14,6 +14,8 @@ public final class LegacyGraphicsStages {
     public static boolean present(LegacyPack pack,String name){return pack.programs().containsKey(name+".gsh")||pack.programs().containsKey(name+".tes");}
     public static boolean registered(RenderPipeline pipeline){return SOURCES.containsKey(pipeline);}
     public static List<Source> sources(RenderPipeline pipeline){return SOURCES.get(pipeline).get();}
+    /** The registered supplier, to be evaluated on the compile pool. */
+    public static Supplier<List<Source>> supplier(RenderPipeline pipeline){return SOURCES.get(pipeline);}
     public static void register(RenderPipeline pipeline,Supplier<List<Source>> sources){SOURCES.put(pipeline,sources);}
     public static void unregister(RenderPipeline pipeline){SOURCES.remove(pipeline);}
     /** Engine varyings carry per-draw overlay and boat coverage through authored stages. */

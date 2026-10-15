@@ -1,6 +1,5 @@
 package org.enyo.lumen.client.render;
-import com.mojang.blaze3d.shaders.ShaderType;
-import com.mojang.blaze3d.vulkan.glsl.GlslCompiler;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import java.nio.file.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,20 +19,29 @@ class ShaderBinaryCacheTest {
         try{assertEquals(2,cache.misses());assertArrayEquals(new int[]{2,1,1},ComputeCompiler.localSize(rebuilt));}
         finally{org.lwjgl.system.MemoryUtil.memFree(rebuilt);}
     }
+    private static java.util.List<String> inputs(java.nio.ByteBuffer spirv)throws Exception{
+        try(var module=new com.mojang.renderpearl.frontend.shaders.SPIRVModule(spirv,ShaderType.VERTEX)){
+            return module.reflect().inputs().stream().map(variable->variable.name()).toList();
+        }
+    }
     @Test void diskReuseKeepsModulesIndependentAndRejectsDamagedData()throws Exception{
         String source="#version 450\nin vec3 Position;void main(){gl_Position=vec4(Position,1);}";
+        var defines=net.minecraft.client.renderer.ShaderDefines.EMPTY;var vertex=org.enyo.lumen.client.pack.LegacyShaderCompiler.Stage.VERTEX;
         var firstCache=new ShaderBinaryCache(directory);
-        try(var compiler=new GlslCompiler();var first=firstCache.compile(compiler,"first",source,ShaderType.VERTEX)){
-            assertEquals(1,firstCache.misses());
-            var secondCache=new ShaderBinaryCache(directory);
-            try(var second=secondCache.compile(compiler,"second",source,ShaderType.VERTEX)){
-                assertEquals(1,secondCache.hits());assertEquals(first.inputs(),second.inputs());
-                byte before=second.spirv().get(0);first.spirv().put(0,(byte)0);assertEquals(before,second.spirv().get(0));
-            }
-            Path cached;try(var files=Files.list(directory)){cached=files.findFirst().orElseThrow();}
-            Files.write(cached,new byte[64]);
-            try(var rebuilt=secondCache.compile(compiler,"rebuilt",source,ShaderType.VERTEX)){assertEquals(1,secondCache.misses());assertEquals(1,rebuilt.inputs().size());}
-            try(var changed=secondCache.compile(compiler,"changed",source.replace("Position,1","Position*2,1"),ShaderType.VERTEX)){assertEquals(2,secondCache.misses());}
-        }
+        var first=firstCache.compile("first",source,vertex,defines);
+        assertEquals(1,firstCache.misses());
+        var secondCache=new ShaderBinaryCache(directory);
+        var second=secondCache.compile("second",source,vertex,defines);
+        assertEquals(1,secondCache.hits());
+        byte before=second.get(0);first.put(0,(byte)0);assertEquals(before,second.get(0));
+        assertEquals(java.util.List.of("Position"),inputs(second));
+        org.lwjgl.system.MemoryUtil.memFree(first);
+        Path cached;try(var files=Files.list(directory)){cached=files.findFirst().orElseThrow();}
+        Files.write(cached,new byte[64]);
+        assertEquals(java.util.List.of("Position"),inputs(secondCache.compile("rebuilt",source,vertex,defines)));assertEquals(1,secondCache.misses());
+        org.lwjgl.system.MemoryUtil.memFree(secondCache.compile("changed",source.replace("Position,1","Position*2,1"),vertex,defines));assertEquals(2,secondCache.misses());
+        // 26.3 passes defines as compiler macros, so they are part of the key rather than the source text.
+        var flagged=net.minecraft.client.renderer.ShaderDefines.builder().define("LUMEN_TEST").build();
+        org.lwjgl.system.MemoryUtil.memFree(secondCache.compile("defined",source,vertex,flagged));assertEquals(3,secondCache.misses());
     }
 }

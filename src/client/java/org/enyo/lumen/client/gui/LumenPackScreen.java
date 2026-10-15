@@ -25,7 +25,7 @@ public final class LumenPackScreen extends LumenScreen {
             }));
         }
         if(packs.isEmpty())message="Add a shader pack folder or ZIP to the packs folder.";
-        button("Open Packs Folder",width/2-154,height-51,150,()->Util.getPlatform().openPath(FabricLoader.getInstance().getGameDir().resolve("shaderpacks")));
+        button("Open Packs Folder",width/2-154,height-51,150,()->com.mojang.blaze3d.Blaze3D.openPath(FabricLoader.getInstance().getGameDir().resolve("shaderpacks")));
         button("Pack Settings",width/2+4,height-51,150,()->{
             minecraft.gui.setScreen(new LumenOptionsScreen(this,draft));
         }).active=enabled&&!draft.isBlank();

@@ -3,8 +3,8 @@ package com.mojang.blaze3d.vulkan.glsl;
 import java.nio.file.Path;
 import org.enyo.lumen.client.pack.ShaderPackRepository;
 import org.junit.jupiter.api.Test;
-import com.mojang.blaze3d.vulkan.glsl.*;
-import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.vulkan.glsl.*;import com.mojang.renderpearl.util.*;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import org.enyo.lumen.client.render.*;
 import static org.junit.jupiter.api.Assertions.*;
 

@@ -1,6 +1,6 @@
 package org.enyo.lumen.mixin.client;
 import com.llamalad7.mixinextras.injector.wrapoperation.*;
-import com.mojang.blaze3d.vulkan.VulkanGpuSampler;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
 import org.lwjgl.vulkan.*;
 import java.nio.LongBuffer;
 import org.spongepowered.asm.mixin.Mixin;

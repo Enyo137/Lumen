@@ -148,21 +148,21 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
         context.runOnClient(c->{var renderer=LumenShaderManager.INSTANCE.activeRenderer();if(renderer==null)throw new AssertionError(LumenShaderManager.INSTANCE.status());
             for(String name:List.of("lumen_materials","lumen_attributes","lumen_quads","lumen_quad_data","lightA","environmentProbe"))renderer.compute().readImage(name,b->{var copy=ByteBuffer.allocate(b.remaining()).order(ByteOrder.nativeOrder());copy.put(b).flip();data.put(name,copy);done.incrementAndGet();});
             var texture=renderer.targetTexture("stateData");int size=texture.getWidth(0)*texture.getHeight(0)*16;
-            var buffer=com.mojang.blaze3d.systems.RenderSystem.getDevice().createBuffer(()->"Baked tangent terrain probe",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var buffer=com.mojang.blaze3d.systems.RenderSystem.getDevice().createBuffer(()->"Baked tangent terrain probe",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
             com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var copy=ByteBuffer.allocate(size).order(ByteOrder.nativeOrder());copy.put(mapped.data()).flip();data.put("stateData",copy);}finally{buffer.close();done.incrementAndGet();}},0);
         });context.waitFor(c->done.get()==7,400);return data;
     }
     private static void verifyTarget(ClientGameTestContext context,String name,int minimum) {
         var done=new AtomicBoolean();var pixels=new AtomicInteger();
         context.runOnClient(c->{var texture=LumenShaderManager.INSTANCE.activeRenderer().targetTexture(name);int size=texture.getWidth(0)*texture.getHeight(0)*16;
-            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Special rendering coverage",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Special rendering coverage",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
             device.createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var bytes=mapped.data().order(ByteOrder.nativeOrder());for(int i=0;i<size;i+=16)if(bytes.getFloat(i+12)>0.5)pixels.incrementAndGet();}finally{buffer.close();done.set(true);}},0);
         });context.waitFor(c->done.get(),400);if(pixels.get()<minimum)throw new AssertionError("Special stage missing pixels: "+name+"="+pixels.get());
     }
     private static void verifyFarDistant(ClientGameTestContext context){
         var done=new AtomicBoolean();var pixels=new AtomicInteger();
         context.runOnClient(c->{var renderer=LumenShaderManager.INSTANCE.activeRenderer();var texture=renderer.targetTexture("distantData");int size=texture.getWidth(0)*texture.getHeight(0)*16;float far=renderer.nativeFarPlane();
-            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Far distant coverage",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Far distant coverage",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
             device.createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var data=mapped.data().order(ByteOrder.nativeOrder());for(int i=0;i<size;i+=16)if(data.getFloat(i)==43&&data.getFloat(i+8)>far)pixels.incrementAndGet();}finally{buffer.close();done.set(true);}},0);
         });context.waitFor(c->done.get(),400);if(pixels.get()<20)throw new AssertionError("Geometry beyond the native far plane did not render: "+pixels.get());
         LumenClient.LOGGER.info("Distant geometry beyond native far plane: {} pixels",pixels.get());

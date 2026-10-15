@@ -8,7 +8,7 @@ class LegacyShaderCompilerTest {
         var authored=LegacyShaderCompiler.translate("deferred.fsh","#version 330\n/* RENDERTARGETS:0,5,6 */\nlayout(location=2) out vec4 Indirect;layout(location=0) out vec4 Color;layout(location=1) out vec4 Shadow;void main(){Indirect=vec4(.25);Shadow=vec4(.5);Color=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         String source=LegacyPostPrograms.bridge(authored,false,new LegacyExpressions(Map.of()),Map.of(),true);
         assertTrue(source.contains("#define LUMEN_NATIVE 1"));
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var fragment=compiler.createIntermediary("original MRT",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var fragment=compiler.createIntermediary("original MRT",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){
             com.mojang.blaze3d.vulkan.glsl.LumenOutputLocations.restore(fragment,source);
             for(var output:fragment.outputs())assertEquals(Integer.parseInt(output.name().substring("lumen_legacyOutput".length())),fragment.spirv().asIntBuffer().get(output.locationOffset()));
         }
@@ -101,7 +101,7 @@ class LegacyShaderCompilerTest {
     @Test void modernFullscreenInputsAreGeneratedAndGeometryVaryingsAvoidNativeAttributes()throws Exception{
         var vertex=LegacyShaderCompiler.translate("modern.vsh","#version 330\nin vec3 vaPosition;in vec2 vaUV0;out vec2 uv;void main(){uv=vaUV0;gl_Position=vec4(vaPosition.xy*2-1,0,1);}",LegacyShaderCompiler.Stage.VERTEX);
         String fullscreen=LegacyPostPrograms.bridge(vertex,true,new LegacyExpressions(Map.of()),Map.of(),true);
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("modern fullscreen",fullscreen,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("modern fullscreen",fullscreen,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
             assertTrue(compiled.inputs().isEmpty());
         }
         var geometry=LegacyShaderCompiler.translate("normal.vsh","#version 330\nout vec3 Normal;void main(){Normal=gl_Normal;gl_Position=ftransform();}",LegacyShaderCompiler.Stage.VERTEX);

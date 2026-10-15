@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.dev;
 
-import com.mojang.blaze3d.GpuFormat;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.file.*;
@@ -52,7 +52,7 @@ final class GraphicsStagesSmokeTest {
             Files.writeString(root.resolve("shaders.properties"),"uniform.mat3.transform=mat3(2)\nuniform.mat4.adjustment=mat4(1)\ntexture.final.stageTexture=stage.png\n");
             var pack=new ShaderPackRepository(directory).load(name);var renderer=new VulkanPackRenderer(pack);
             verify(client,renderer,24,()->{
-                RenderSystem.getDevice().clearPipelineCache();
+                org.enyo.lumen.client.render.NativePipelines.reloaded(); // Lumen pipelines recompile, as after a resource reload.
                 verify(client,renderer,40,()->{renderer.close();
                     try{
                         LumenShaderManager.INSTANCE.select(name);LumenShaderManager.INSTANCE.toggle();
@@ -67,7 +67,7 @@ final class GraphicsStagesSmokeTest {
         }catch(Exception error){VulkanSmokeTest.fail(client,error);}
     }
     private static void verify(Minecraft client,VulkanPackRenderer renderer,int width,Runnable next){
-        var scene=new TextureTarget("Extended shader stages GPU proof",width,24,true,GpuFormat.RGBA8_UNORM);
+        var scene=new TextureTarget("Extended shader stages GPU proof",width,24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(scene.getColorTexture(),new Vector4f(0,0,0,1),scene.getDepthTexture(),.75);
         var context=FrameContext.empty();renderer.prepareFrame(scene,context);renderer.captureOpaque(scene);renderer.render(scene,context);
         VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<width*24;i++){
@@ -86,7 +86,7 @@ final class GraphicsStagesSmokeTest {
             Files.writeString(root.resolve("gbuffers_entities.gsh"),"#version 400\nlayout(triangles) in;layout(triangle_strip,max_vertices=3) out;in vec3 uv[];out vec3 color;void main(){for(int i=0;i<3;i++){color=uv[i];gl_Position=gl_in[i].gl_Position;gl_Position.z+=.25;EmitVertex();}EndPrimitive();}");
             Files.writeString(root.resolve("gbuffers_entities.fsh"),"#version 330\nin vec3 color;uniform vec4 entityColor;void main(){gl_FragColor=vec4(color.rg,gl_FragCoord.z+entityColor.a*.01,1);}");
             var pack=new ShaderPackRepository(directory).load("Legacy-Entity-Stages-GPU");
-            var scene=new TextureTarget("Native original entity stage proof",24,24,false,GpuFormat.RGBA8_UNORM);
+            var scene=new TextureTarget("Native original entity stage proof",24,24,GpuFormat.RGBA8_UNORM,null);
             var proof=LegacyStagesGeometryProof.draw(pack,scene);
             VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<24*24;i++){
                 VulkanSmokeTest.check(data.get(i*4)&255,64);VulkanSmokeTest.check(data.get(i*4+1)&255,128);

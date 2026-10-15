@@ -1,6 +1,6 @@
 package org.enyo.lumen.mixin.client;
 
-import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.enyo.lumen.client.LumenClient;
 import org.spongepowered.asm.mixin.Mixin;

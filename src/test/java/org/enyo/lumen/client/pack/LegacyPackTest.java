@@ -146,7 +146,7 @@ class LegacyPackTest {
         var pack=new ShaderPackRepository(root).load("original");
         assertNotNull(pack.legacy());assertTrue(pack.legacy().runtimeBlockers().isEmpty());assertEquals(2,pack.passes().size());
         try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler()){
-            for(var pass:pack.passes())try(var v=compiler.createIntermediary(pass.name()+".vsh",pass.vertexSource(),com.mojang.blaze3d.shaders.ShaderType.VERTEX);var f=compiler.createIntermediary(pass.name()+".fsh",pass.fragmentSource(),com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){
+            for(var pass:pack.passes())try(var v=compiler.createIntermediary(pass.name()+".vsh",pass.vertexSource(),com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);var f=compiler.createIntermediary(pass.name()+".fsh",pass.fragmentSource(),com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){
                 assertEquals(v.outputs().size(),f.inputs().size());
             }
         }

@@ -1,14 +1,14 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.platform.BlendFactor;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import java.util.Optional;
 
 public final class TranslucentShader {
     private static final ThreadLocal<Boolean> building=ThreadLocal.withInitial(()->false);
     private TranslucentShader() { }
     public static boolean independentBlendBuild() { return building.get()&&VulkanPackRenderer.isVulkan(); }
-    public static com.mojang.blaze3d.pipeline.RenderPipeline build(com.mojang.blaze3d.pipeline.RenderPipeline.Builder builder) {
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline build(com.mojang.renderpearl.api.pipeline.RenderPipeline.Builder builder) {
         if(building.get())throw new IllegalStateException("Nested independent blend build.");
         building.set(true);try{return builder.build();}finally{building.remove();}
     }

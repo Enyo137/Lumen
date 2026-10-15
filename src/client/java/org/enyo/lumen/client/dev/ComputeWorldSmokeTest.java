@@ -22,7 +22,7 @@ public final class ComputeWorldSmokeTest implements FabricClientGameTest {
                 if(!VulkanPackRenderer.isVulkan())throw new AssertionError("Compute needs real Vulkan");
                 installAtomicProbe(client.gameDirectory.toPath().resolve("shaderpacks"));
                 var pack=new ShaderPackRepository(client.gameDirectory.toPath().resolve("shaderpacks")).load("Lumen-Voxels-Probe");
-                var renderer=new VulkanPackRenderer(pack);var scene=new TextureTarget("Compute GPU fixture",32,32,true,com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
+                var renderer=new VulkanPackRenderer(pack);var scene=new TextureTarget("Compute GPU fixture",32,32,com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
                 syntheticRenderer.set(renderer);syntheticScene.set(scene);
                 renderer.render(scene);
                 renderer.compute().readImage("voxel",data->{
@@ -118,7 +118,7 @@ public final class ComputeWorldSmokeTest implements FabricClientGameTest {
         var done=new AtomicBoolean();var error=new AtomicReference<Throwable>();
         context.runOnClient(client->{
             var texture=renderer.targetTexture("slice");var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
-            var buffer=device.createBuffer(()->"Compute slice readback",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,32*32*8);
+            var buffer=device.createBuffer(()->"Compute slice readback",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,32*32*8);
             device.createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{
                 try(var mapped=buffer.map(true,false)) {
                     var data=mapped.data().order(java.nio.ByteOrder.nativeOrder());
@@ -152,7 +152,7 @@ public final class ComputeWorldSmokeTest implements FabricClientGameTest {
         var done=new AtomicBoolean();var error=new AtomicReference<Throwable>();
         context.runOnClient(client->{
             var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
-            var buffer=device.createBuffer(()->"Trilinear readback",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,8);
+            var buffer=device.createBuffer(()->"Trilinear readback",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,8);
             device.createCommandEncoder().copyTextureToBuffer(renderer.targetTexture("linearProbe"),buffer,0,()->{
                 try(var mapped=buffer.map(true,false)) {
                     var data=mapped.data().order(java.nio.ByteOrder.nativeOrder());

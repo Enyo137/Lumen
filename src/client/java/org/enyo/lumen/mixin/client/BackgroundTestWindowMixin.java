@@ -1,16 +1,16 @@
 package org.enyo.lumen.mixin.client;
 
-import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.Window;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** Keep automated clients invisible from their first window presentation. */
-@Mixin(Minecraft.class)
+/** Keep automated clients invisible: SDL windows are created visible unless flagged hidden. */
+@Mixin(Window.class)
 public abstract class BackgroundTestWindowMixin {
-    @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwShowWindow(J)V"))
-    private void lumen$showTestWindow(long window) {
-        if (!Boolean.getBoolean("lumen.backgroundTest")) GLFW.glfwShowWindow(window);
+    private static final long SDL_WINDOW_HIDDEN=0x8L;
+    @ModifyArg(method="createWindow",at=@At(value="INVOKE",target="Lcom/mojang/renderpearl/api/device/GpuBackend;createWindow(Ljava/lang/String;IIJ)J"),index=3)
+    private long lumen$hiddenTestWindow(long flags){
+        return Boolean.getBoolean("lumen.backgroundTest")?flags|SDL_WINDOW_HIDDEN:flags;
     }
 }

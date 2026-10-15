@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.io.IOException;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -197,10 +197,10 @@ public final class LegacyGeometryAdapter {
         return decoded+"\n"+mesh+"\nvec4 lumen_legacyVertex,lumen_legacyColor,lumen_legacyUV,lumen_legacyLight;vec3 lumen_legacyNormal;\n"+attributes+original+"\n"+(materialLookup==null?"":materialLookup)+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+(shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
     }
     /** Distant Horizons' Blaze3D LOD vertex; attribute names are Lumen's, so authored identifiers cannot collide. */
-    public static final VertexFormat DISTANT_HORIZONS_FORMAT=VertexFormat.builder(0).addAttribute("lumen_dhPosition",com.mojang.blaze3d.GpuFormat.RGB16_UINT)
-        .addAttribute("lumen_dhMeta",com.mojang.blaze3d.GpuFormat.R16_UINT).addAttribute("lumen_dhColor",com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)
-        .addAttribute("lumen_dhMaterial",com.mojang.blaze3d.GpuFormat.R8_UINT).addAttribute("lumen_dhNormal",com.mojang.blaze3d.GpuFormat.R8_UINT)
-        .addAttribute("lumen_dhTile",com.mojang.blaze3d.GpuFormat.R16_UINT).build();
+    public static final VertexFormat DISTANT_HORIZONS_FORMAT=VertexFormat.builder(0).addAttribute("lumen_dhPosition",com.mojang.renderpearl.api.GpuFormat.RGB16_UINT)
+        .addAttribute("lumen_dhMeta",com.mojang.renderpearl.api.GpuFormat.R16_UINT).addAttribute("lumen_dhColor",com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)
+        .addAttribute("lumen_dhMaterial",com.mojang.renderpearl.api.GpuFormat.R8_UINT).addAttribute("lumen_dhNormal",com.mojang.renderpearl.api.GpuFormat.R8_UINT)
+        .addAttribute("lumen_dhTile",com.mojang.renderpearl.api.GpuFormat.R16_UINT).build();
     /**
      * Iris's dh_terrain vertex ABI: camera-relative gl_Vertex, LOD color, face normal, 0..1 light coordinates
      * with identity texture matrices, and dhMaterialId. The view is the gbuffer view; the projection is dhProjection.
