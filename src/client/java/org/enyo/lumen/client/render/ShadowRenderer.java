@@ -145,7 +145,7 @@ public final class ShadowRenderer implements AutoCloseable {
     }
     /** Creates the caster for {@link #geometryPipeline} and starts its compiles on the worker pool; null when the original renders unchanged. */
     ShadowProgram prewarmGeometry(RenderPipeline original,GeometryStage stage){
-        if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return null;
+        if(!GeometryProgram.supported(original)||PipelineShaders.vertexPath(original).equals("core/glint"))return null;
         var program=program(original,stage==GeometryStage.ENTITY?"entities":"blockEntities");program.prewarm();return program;
     }
     void registerPipelines(ComputeGraph compute){programs.values().forEach(program->compute.register(program.pipeline));}
@@ -153,7 +153,7 @@ public final class ShadowRenderer implements AutoCloseable {
         return geometryPipeline(original,stage,-1);
     }
     public RenderPipeline geometryPipeline(RenderPipeline original,GeometryStage stage,int materialId){
-        if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return original;
+        if(!GeometryProgram.supported(original)||PipelineShaders.vertexPath(original).equals("core/glint"))return original;
         return pipeline(original,stage==GeometryStage.ENTITY?"entities":"blockEntities",materialId);
     }
     void bindLegacy(RenderPass pass,RenderPipeline pipeline){
@@ -167,6 +167,7 @@ public final class ShadowRenderer implements AutoCloseable {
                 .withRenderArea(new RenderPass.RenderArea(0, 0, spec.resolution(), spec.resolution()));
         colors.forEach(color->descriptor.withColorAttachment(color.current().mips.getFirst()));
         owner.flushMips(); // Caster inputs are bound inside the pass, where mip chains cannot be built.
+        owner.prepareShadowCaster();
         var pass=encoder.createRenderPass(descriptor.build());owner.bindShadowCaster(pass);bind(pass);TerrainPassHooks.registerShadow(pass,this);return pass;
     }
     public void render() {

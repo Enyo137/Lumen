@@ -20,6 +20,13 @@ public final class GeometryProgram {
     private final NativeShaderPack pack;
     final LegacyDraw legacy;
     private final String shaderKey;
+    /** Minecraft 26.3 folds enchantment glint into item/entity draws; Lumen replays those as a separate glint draw. */
+    private final boolean fusedGlint;
+
+    public static boolean fusedGlint(RenderPipeline original) {
+        return original.getShaderDefines().flags().contains("GLINT")&&!original.getLocation().getNamespace().equals("lumen")
+                &&!PipelineShaders.vertexPath(original).equals("core/glint");
+    }
 
     public static boolean supported(RenderPipeline original) {
         // Preserve invisible depth geometry instead of running a color program
@@ -38,14 +45,15 @@ public final class GeometryProgram {
         if(legacy!=null)legacy.nativeDefines(original);
         materials = pack.materials() != null;
         block = PipelineShaders.vertexPath(original).equals("core/block");
+        fusedGlint = stage == GeometryStage.GLINT && fusedGlint(original);
         shaderKey=legacy==null?generation+"/"+stage.key.toLowerCase(Locale.ROOT)+"_"+index:LegacyShaderIdentity.key(generation,"geometry/"+stage.key,original,materialId);
         String id = generation + "/" + stage.key.toLowerCase(Locale.ROOT) + "_" + index;
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/fragment");
         var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("lumen", id))
                 .withVertexShader(vertex).withFragmentShader(fragment)
-                .withCull(original.isCull()).withPolygonMode(original.getPolygonMode())
-                .withDepthStencilState(Optional.ofNullable(original.getDepthStencilState()))
+                .withCull(original.isCull()&&!fusedGlint).withPolygonMode(original.getPolygonMode())
+                .withDepthStencilState(fusedGlint?Optional.of(new DepthStencilState(CompareOp.EQUAL,false)):Optional.ofNullable(original.getDepthStencilState()))
                 .withPrimitiveTopology(original.getPrimitiveTopology());
         original.getBindGroupLayouts().forEach(builder::withBindGroupLayout);
         var bindings = BindGroupLayout.builder();
@@ -59,7 +67,7 @@ public final class GeometryProgram {
         PipelineShaders.copyDefines(original.getShaderDefines(), builder);
         var vertices = original.getVertexFormatBindings();
         for (int binding = 0; binding < vertices.size(); binding++) if (vertices.get(binding) != null) builder.withVertexBinding(binding, vertices.get(binding));
-        if(legacy==null||geometry.outputs().size()<8)builder.withColorTargetState(0, PipelineShaders.colorTarget(original));
+        if(legacy==null||geometry.outputs().size()<8)builder.withColorTargetState(0, fusedGlint?new ColorTargetState(BlendFunction.GLINT):PipelineShaders.colorTarget(original));
         for (int output = 0; output < geometry.outputs().size(); output++) {
             var format=GpuFormat.valueOf(pack.targets().get(geometry.outputs().get(output)).format());
             builder.withColorTargetState(output + (legacy!=null&&geometry.outputs().size()==8?0:1),legacy!=null?legacy.target(legacy.attachments.get(output),format,PipelineShaders.colorTarget(original).blendFunction()):new ColorTargetState(Optional.empty(),format,ColorTargetState.WRITE_ALL));
@@ -75,7 +83,8 @@ public final class GeometryProgram {
         String source=defines(geometry.fragmentSource(), stage, block);
         int version=source.indexOf('\n');
         String path=PipelineShaders.vertexPath(original);
-        boolean textured=PipelineShaders.binds(original,"Sampler0");
+        boolean textured=fusedGlint||PipelineShaders.binds(original,"Sampler0");
+        if(fusedGlint)source=source.replace("#define LumenGeometryTexture Sampler0\n","#define LumenGeometryTexture GlintSampler\n");
         source=source.substring(0,version)+"\n#define LUMEN_GEOMETRY_TEXTURED "+(textured?1:0)+"\n#define LUMEN_GEOMETRY_PORTAL "+(path.equals("core/rendertype_end_portal")?1:0)+source.substring(version);
         return StorageShader.decorate(PbrShader.decorate(source, pack.materials()),pack,null);
     }
@@ -114,7 +123,7 @@ public final class GeometryProgram {
         String vertex;
         if(legacy!=null)vertex=legacyVertex(nativeSource);
         else{
-            String adapted=adaptVertex(nativeSource,block,inputs());
+            String adapted=adaptVertex(nativeSource,block,inputs(),fusedGlint);
             if(geometry.vertexSource()==null)vertex=StorageShader.decorate(adapted,pack,null);
             else{
                 String hook=geometry.vertexSource().replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");int main=adapted.lastIndexOf("void main()");
@@ -131,6 +140,9 @@ public final class GeometryProgram {
         catch(RuntimeException failure){throw new IllegalStateException(stage.key + " shader compilation failed: " + original + "; inspect latest.log.",failure);}
     }
     public static String adaptVertex(String source, boolean block, Set<String> inputs) {
+        return adaptVertex(source,block,inputs,false);
+    }
+    public static String adaptVertex(String source, boolean block, Set<String> inputs, boolean glint) {
         var main = java.util.regex.Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)").matcher(source);
         if (!main.find()) throw new IllegalArgumentException("Unrecognized native geometry main.");
         // Native varyings become plain globals; 26.3 declares them with explicit locations.
@@ -149,7 +161,7 @@ public final class GeometryProgram {
                 + "LumenGeometryPosition = " + (block ? "Position + ModelOffset" : position?"Position":"(inverse(ProjMat*ModelViewMat)*gl_Position).xyz") + ";\n"
                 + "LumenGeometryViewPosition = (ModelViewMat * vec4(LumenGeometryPosition, 1.0)).xyz;\n"
                 + "LumenGeometryNormal = " + (!normal ? "vec3(0.0)" : "normalize(mat3(ModelViewMat) * Normal)") + ";\n"
-                + "LumenGeometryUV = "+(uv?"texCoord0":"vec2(0)")+"; LumenGeometryColor = "+(color?"Color"+(source.contains("ColorModulator")?"*ColorModulator":""):source.contains("ColorModulator")?"ColorModulator":source.contains("vertexColor")?"vertexColor":"vec4(1)")+";\n"
+                + "LumenGeometryUV = "+(glint?"texCoordGlint":uv?"texCoord0":"vec2(0)")+"; LumenGeometryColor = "+(glint?"vec4(1)":color?"Color"+(source.contains("ColorModulator")?"*ColorModulator":""):source.contains("ColorModulator")?"ColorModulator":source.contains("vertexColor")?"vertexColor":"vec4(1)")+";\n"
                 + "LumenGeometryLight = "+(light?"clamp(lumen_geometryRawLight()/256.0, vec2(0.5/16.0), vec2(15.5/16.0))":"vec2(1)")+";\n"
                 + (!source.contains("overlayColor") ? "LumenGeometryOverlay = vec4(0.0, 0.0, 0.0, 1.0);\n" : "#ifndef NO_OVERLAY\nLumenGeometryOverlay = overlayColor;\n#else\nLumenGeometryOverlay = vec4(0.0, 0.0, 0.0, 1.0);\n#endif\n")
                 + "}\n";

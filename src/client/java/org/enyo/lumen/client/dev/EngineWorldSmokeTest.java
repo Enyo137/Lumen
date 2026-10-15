@@ -69,7 +69,7 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             if(baseline.get("environmentProbe").getFloat(16+8)<1||baseline.get("environmentProbe").getFloat(32)<1)throw new AssertionError("Held light or potion flags missing");
             var firstJitter=baseline.get("environmentProbe").getFloat(8*16);boolean advanced=false;Map<String,ByteBuffer> next=baseline;
             for(int attempt=0;attempt<8&&!advanced;attempt++){context.waitTicks(1);next=read(context);advanced=firstJitter!=next.get("environmentProbe").getFloat(8*16)||baseline.get("environmentProbe").getFloat(8*16+4)!=next.get("environmentProbe").getFloat(8*16+4);}
-            if(!advanced)throw new AssertionError("Jitter sequence did not advance");
+            if(!advanced)throw new AssertionError("Jitter sequence did not advance: "+firstJitter+" -> "+next.get("environmentProbe").getFloat(8*16)+" "+next.get("environmentProbe").getFloat(8*16+4)+" "+next.get("environmentProbe").getFloat(8*16+8));
             if(next.get("environmentProbe").getFloat(4*16+12)!=1)throw new AssertionError("Depth smoothing never received center depth");
             context.runOnClient(c->c.level.setSkyFlashTime(8));context.waitTicks(1);if(read(context).get("environmentProbe").getFloat(5*16+4)!=1)throw new AssertionError("Lightning input missing");
             world.getServer().runOnServer(s->{
@@ -99,7 +99,7 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             });
             world.getConnection().waitForClientboundPackets();
             context.runOnClient(c->c.level.destroyBlockProgress(4242,origin.offset(0,-1,5),5));
-            for(var stage:List.of(GeometryStage.GLINT,GeometryStage.EYES,GeometryStage.BEACON,GeometryStage.DAMAGED_BLOCK))context.waitFor(c->LumenShaderManager.INSTANCE.activeRenderer().geometryPipelineCount(stage)>0,200);
+            for(var stage:List.of(GeometryStage.GLINT,GeometryStage.EYES,GeometryStage.BEACON,GeometryStage.DAMAGED_BLOCK)){try{context.waitFor(c->LumenShaderManager.INSTANCE.activeRenderer().geometryPipelineCount(stage)>0,200);}catch(AssertionError e){throw new AssertionError("Stage never drew: "+stage,e);}}
             verifyTarget(context,"specialData",20);context.takeScreenshot("lumen-specialized-layouts");
             context.runOnClient(c->c.level.destroyBlockProgress(4242,origin.offset(0,-1,5),-1));
             context.runOnClient(c->c.player.setXRot(0));
@@ -172,8 +172,8 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
         for(int i=0;i<materials.capacity()/4;i++) {int id=materials.getInt(i*4);if(id==501)xLogs++;if(id==502)yLogs++;if(id==701)torch++;if((ranges.getInt(i*4)>>>24)>0)baked++;if(Float.float16ToFloat(light.getShort(i*8))>0.1)emitting++;}
         if(emitter?(xLogs!=1||yLogs!=1||torch!=1||emitting<7):(xLogs!=0||yLogs!=2||torch!=0||emitting!=0))throw new AssertionError("Off-camera state/voxel mismatch: "+xLogs+"/"+yLogs+"/"+torch+"/"+emitting);
         if(baked<10)throw new AssertionError("Baked model ranges absent");
-        int matched=0;var terrain=data.get("stateData");for(int i=0;i<terrain.capacity();i+=16)if(terrain.getFloat(i+8)>0.5)matched++;
-        if(matched<100)throw new AssertionError("Baked tangent/model surface matching absent: "+matched);
+        int matched=0,drawn=0;var terrain=data.get("stateData");for(int i=0;i<terrain.capacity();i+=16){if(terrain.getFloat(i+8)>0.5)matched++;if(terrain.getFloat(i)!=0||terrain.getFloat(i+4)!=0||terrain.getFloat(i+12)!=0)drawn++;}
+        if(matched<100)throw new AssertionError("Baked tangent/model surface matching absent: "+matched+" of "+drawn+" material pixels");
         if(data.get("environmentProbe").getFloat(7*16)!=dimension)throw new AssertionError("Environment dimension mismatch");
     }
 }

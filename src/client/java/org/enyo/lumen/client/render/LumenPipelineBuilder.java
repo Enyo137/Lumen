@@ -176,7 +176,7 @@ public final class LumenPipelineBuilder {
             boolean tessellated=stages.contains(Stage.TESS_CONTROL);
             var assembly=VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(tessellated?VK_PRIMITIVE_TOPOLOGY_PATCH_LIST:VulkanConst.toVk(pipeline.getPrimitiveTopology()));
             var raster=VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default().polygonMode(VulkanConst.toVk(pipeline.getPolygonMode()))
-                .cullMode(pipeline.isCull()?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
+                .cullMode(pipeline.isCull()?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_CLOCKWISE) /* Minecraft flips Y in its projection */.lineWidth(1);
             var depthState=VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default();var depth=pipeline.getDepthStencilState();
             if(depth!=null){
                 raster.depthBiasEnable(depth.depthBiasConstant()!=0||depth.depthBiasScaleFactor()!=0).depthBiasConstantFactor(depth.depthBiasConstant()).depthBiasSlopeFactor(depth.depthBiasScaleFactor());

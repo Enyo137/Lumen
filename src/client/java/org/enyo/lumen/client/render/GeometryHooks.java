@@ -46,7 +46,7 @@ public final class GeometryHooks {
     public static boolean hasSubmissions() { return !submissions.isEmpty(); }
     public static void finishFrame() { submissions.clear(); current = null; }
     static void remember(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline, com.mojang.renderpearl.api.pipeline.RenderPipeline original) { nativePipelines.put(pipeline, original); }
-    static com.mojang.renderpearl.api.pipeline.RenderPipeline nativePipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) { return nativePipelines.getOrDefault(pipeline, pipeline); }
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline nativePipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) { return nativePipelines.getOrDefault(pipeline, pipeline); }
     public static RenderType tagged(RenderType original) {
         if (!active(current()) || original.isOutline() || !VulkanPackRenderer.isVulkan()) return original;
         var stages = types.computeIfAbsent(original, ignored -> new HashMap<>());

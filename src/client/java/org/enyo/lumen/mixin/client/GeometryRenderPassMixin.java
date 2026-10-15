@@ -21,6 +21,19 @@ public abstract class GeometryRenderPassMixin implements org.enyo.lumen.client.r
     public int lumen$material(){return lumen$material;}
     public void lumen$material(int id){lumen$material=id;}
     @Shadow public abstract RenderPipeline pipeline();
+    @Shadow private void draw(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,RenderPass pass,RenderPipeline pipeline){throw new AssertionError();}
+    @Unique private static boolean lumen$glintReplay;
+    /** 26.3 folds glint into item and entity pipelines; packs keep their glint stage through a second draw. */
+    @Inject(method="draw",at=@At("RETURN"))
+    private void lumen$fusedGlint(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,RenderPass pass,RenderPipeline pipeline,CallbackInfo ci){
+        if(lumen$glintReplay||!(pass instanceof org.enyo.lumen.client.render.WorldRenderPass))return;
+        var manager=LumenShaderManager.INSTANCE;var renderer=manager==null?null:manager.activeRenderer();
+        if(renderer==null)return;
+        var glint=renderer.fusedGlintPipeline(org.enyo.lumen.client.render.GeometryHooks.nativePipeline(pipeline));
+        if(glint==null)return;
+        lumen$glintReplay=true;
+        try{draw(info,pass,glint);}finally{lumen$glintReplay=false;}
+    }
     @Inject(method="draw",at=@At("HEAD"),cancellable=true)
     private void lumen$skipUnsupportedShadow(CallbackInfo ci){
         var shadow=org.enyo.lumen.client.render.ShadowRenderer.drawing;

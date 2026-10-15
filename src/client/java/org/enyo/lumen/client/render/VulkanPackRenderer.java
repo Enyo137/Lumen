@@ -345,8 +345,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     public ShadowRenderer shadows() { return shadows; }
     void registerShadowPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){if(compute!=null)compute.register(pipeline);}
+    /** Uniform uploads for the shadow caster pass; 26.3 requires them before the pass opens. */
+    void prepareShadowCaster(){uniforms.updatePass(pack.shadow().resolution(),pack.shadow().resolution(),-10);}
     void bindShadowCaster(com.mojang.renderpearl.api.commands.RenderPass pass) {
-        uniforms.updatePass(pack.shadow().resolution(),pack.shadow().resolution(),-10);uniforms.bind(pass);
+        uniforms.bind(pass);
         if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
         bindLegacyDefaults(pass);
     }
@@ -684,10 +686,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()==null||outputs.size()<8)descriptor.withColorAttachment(color,clearColor);
         for (String output : outputs) descriptor.withColorAttachment(targets.get(surface?surfaceTarget(output,TranslucentHooks.layer()):output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(outputs);
+        // 26.3 forbids buffer uploads inside a render pass.
+        uniforms.updatePass(sceneWidth, sceneHeight, -1);
         var pass = pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
         TerrainPassHooks.register(pass, this);
         if (materials != null) TerrainPassHooks.registerMaterials(pass,materials);
-        uniforms.updatePass(sceneWidth, sceneHeight, -1);
         uniforms.bind(pass);
         bindLegacyDefaults(pass);
         if(translucent) {
@@ -710,6 +713,13 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(program==null)return original;
         program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
         return program.pipeline;
+    }
+    /** The glint replay for a 26.3 draw whose native pipeline folds glint in, or null when the pack has no glint stage. */
+    public com.mojang.renderpearl.api.pipeline.RenderPipeline fusedGlintPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original){
+        if(pack.legacy()!=null||!GeometryProgram.fusedGlint(original))return null;
+        var program=geometryProgram(original,GeometryStage.GLINT);
+        if(program==null||program.stage!=GeometryStage.GLINT)return null;
+        program.compile();return program.pipeline;
     }
     /** The program {@link #geometryPipeline} would use, or null when the original renders unchanged. */
     private GeometryProgram geometryProgram(com.mojang.renderpearl.api.pipeline.RenderPipeline original,GeometryStage stage){
@@ -747,8 +757,9 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()==null||pack.geometry().get(stage.key).outputs().size()<8)descriptor.withColorAttachment(color,clear);
         for(var output:pack.geometry().get(stage.key).outputs())descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(pack.geometry().get(stage.key).outputs());
+        uniforms.updatePass(sceneWidth,sceneHeight,-1-stage.id); // Uploads must precede the pass.
         var pass=pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);TerrainPassHooks.registerSpecial(pass,this,stage);TerrainPassHooks.registerGeometry(pass,this);
-        uniforms.updatePass(sceneWidth,sceneHeight,-1-stage.id);uniforms.bind(pass);
+        uniforms.bind(pass);
         if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
         bindLegacyDefaults(pass);
         if(shadows!=null){shadows.bind(pass);shadows.bindTextures(pass);}return pass;
@@ -777,10 +788,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()==null||geometry.outputs().size()<8)descriptor.withColorAttachment(color,clearColor);
         for (String output : geometry.outputs()) descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(geometry.outputs());
+        uniforms.updatePass(sceneWidth, sceneHeight, -1 - stage.id); // Uploads must precede the pass.
         var pass = pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
         TerrainPassHooks.registerGeometry(pass,this);
         if (materials != null) TerrainPassHooks.registerMaterials(pass,materials);
-        uniforms.updatePass(sceneWidth, sceneHeight, -1 - stage.id);
         uniforms.bind(pass);
         bindLegacyDefaults(pass);
         if (shadows != null) {
