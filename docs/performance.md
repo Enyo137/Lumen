@@ -3,7 +3,8 @@
 Selecting a pack from the menu saves the selection without compiling it. Joining
 a world or server opens a dedicated loading screen. Pack reads and translation run
 on a worker; GPU compilation begins after two rendered loading-screen frames and
-advances in batches with a 4 ms work budget between frames. Compute pipelines are
+advances in batches with a 25 ms work budget per loading-screen tick (previously
+4 ms, which left the render thread idle most of the time). Compute pipelines are
 also prepared individually. The progress bar includes a percentage,
 elapsed time and an approximate remaining time. Cancel or
 Escape turns shaders off and continues the join. Multiplayer connection setup is
@@ -73,6 +74,21 @@ native compiled object. Logical pipelines remain distinct, so the current
 dimension supplies its own storage and mesh descriptors. Reference counting also
 protects shared native pipelines during individual retirement and cache clearing.
 The existing SPIR-V disk cache now covers compute shaders as well as graphics.
+
+### Parallel compilation
+
+Like Iris on Vulkan, GLSL is compiled ahead of the render thread on a worker pool
+(half the cores, at most eight; each worker owns its shaderc compiler). Composite,
+compute, geometry and shadow-caster programs submit their stages as soon as they
+are known; geometry and shadow programs also translate their original-pack sources
+on the pool, which was the largest render-thread cost for big packs. The render
+thread then links finished modules, joining any compile still in flight; identical
+sources compile once even while pending. Compute SPIR-V is now optimized for
+performance with a per-thread compiler, matching Iris.
+
+Solas V3.7b, three dimensions, same machine and driver cache: 27.9 s cold / 27.2 s
+warm before, 9.5 s cold / 8.9 s warm after (418 of 448 new binaries compiled on
+workers). Pack reading and translation (about 3.7 s) still run on one worker.
 Sampler/image declaration extraction in the compatibility bridge uses one bounded
 scan instead of rescanning large expanded sources.
 

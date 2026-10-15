@@ -31,6 +31,28 @@ final class ShaderProgram {
             layout(set=0,binding=0) uniform sampler2D Source;
             void main() { fragColor=textureLod(Source,LumenUV,0.0); }
             """;
+    /**
+     * Exact box reduction of the previous level, as in Iris's area mip shader. A single bilinear
+     * tap only averages correctly for even sizes; odd levels need partial-texel weights.
+     */
+    static final String MIP_FRAGMENT = """
+            #version 450
+            layout(location=0) out vec4 fragColor;
+            layout(set=0,binding=0) uniform sampler2D Source;
+            void main() {
+                ivec2 inputSize=textureSize(Source,0),size=max(inputSize/2,ivec2(1)),tex=ivec2(gl_FragCoord.xy);
+                // Integer overlap weights avoid cancellation at bright pixels far from the origin.
+                ivec2 start=tex*(inputSize%size),base=tex*(inputSize/size)+start/size;
+                start%=size;
+                ivec2 end=start+inputSize,taps=(end+size-1)/size;
+                vec4 sum=vec4(0.0);
+                for(int y=0;y<taps.y;y++){
+                    float weightY=float(min(end.y,(y+1)*size.y)-max(start.y,y*size.y));
+                    for(int x=0;x<taps.x;x++)sum+=texelFetch(Source,min(base+ivec2(x,y),inputSize-1),0)*(float(min(end.x,(x+1)*size.x)-max(start.x,x*size.x))*weightY);
+                }
+                fragColor=sum/(float(inputSize.x)*float(inputSize.y));
+            }
+            """;
     final RenderPipeline pipeline;
     private final ShaderSource sources;
     private final List<Identifier> shaderIds;
@@ -80,6 +102,16 @@ final class ShaderProgram {
                 LegacyGraphicsStages.register(pipeline,()->LegacyGraphicsStages.bridge(pack,pass.name(),java.util.Map.of(),true,false));
             else LegacyGraphicsStages.register(pipeline,List::of);
         }
+    }
+
+    private boolean prewarmed;
+    /** Compile both stages on the worker pool, using the exact source Minecraft's device will request. */
+    void prewarm() {
+        if (prewarmed) return;
+        prewarmed = true;
+        var cache=ShaderBinaryCache.runtime();var defines=pipeline.getShaderDefines();
+        cache.prewarm(shaderIds.get(0).toDebugFileName(), com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(sources.get(shaderIds.get(0), ShaderType.VERTEX), defines), ShaderType.VERTEX);
+        cache.prewarm(shaderIds.get(1).toDebugFileName(), com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(sources.get(shaderIds.get(1), ShaderType.FRAGMENT), defines), ShaderType.FRAGMENT);
     }
 
     void compile() {

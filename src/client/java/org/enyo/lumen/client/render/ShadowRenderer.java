@@ -133,13 +133,20 @@ public final class ShadowRenderer implements AutoCloseable {
         return pipeline(original,stage,-1);
     }
     private RenderPipeline pipeline(RenderPipeline original,String stage,int materialId){
+        var program=program(original,stage);
+        program.compile();return program.pipeline;
+    }
+    private ShadowProgram program(RenderPipeline original,String stage){
         var key=new Key(original,stage,translucent,pack.legacy()==null||stage.equals("terrain")?-1:LegacyDrawInputs.DYNAMIC);
-        
-        var program=programs.computeIfAbsent(key,k->{
+        return programs.computeIfAbsent(key,k->{
             var created=new ShadowProgram(generation,programs.size(),original,pack,stage,translucent,k.materialId());
             owner.registerShadowPipeline(created.pipeline);owned.add(created.pipeline);casterSources.put(created.pipeline,k);return created;
         });
-        program.compile();return program.pipeline;
+    }
+    /** Creates the caster for {@link #geometryPipeline} and starts its compiles on the worker pool; null when the original renders unchanged. */
+    ShadowProgram prewarmGeometry(RenderPipeline original,GeometryStage stage){
+        if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return null;
+        var program=program(original,stage==GeometryStage.ENTITY?"entities":"blockEntities");program.prewarm();return program;
     }
     void registerPipelines(ComputeGraph compute){programs.values().forEach(program->compute.register(program.pipeline));}
     public RenderPipeline geometryPipeline(RenderPipeline original,GeometryStage stage) {

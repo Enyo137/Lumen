@@ -54,7 +54,8 @@ History allocates an additional image containing the previous completed frame;
 it stays unchanged during the current graph. Current-frame feedback uses separate
 working images automatically, including when a pass reads and writes one target.
 
-Mipmaps regenerate after each writer. Rectangular chains stop when the smaller
+Mipmaps regenerate after each writer. Each level is an exact box reduction of the previous one,
+including odd sizes (the same area weights as Iris's Vulkan mip shader). Rectangular chains stop when the smaller
 dimension reaches one, matching Minecraft's texture dimension API. Sample
 explicit levels with `textureLod`. Formats must also be supported by the device.
 

@@ -98,6 +98,7 @@ public final class ComputeGraph implements AutoCloseable {
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(emptyShadow.slice(),java.nio.ByteBuffer.allocateDirect(176));
             for(var pass:pack.passes())if(pass.compute()!=null)pendingPrograms.add(pass);
             programTotal = pendingPrograms.size();
+            prewarmPrograms();
             if (!incremental) while (!prepareProgramStep()) { }
             if(pack.materials()!=null&&pack.materials().worldData()!=null)blocks=new BlockVolume(pack.materials());
             if(pack.legacy()!=null&&pack.images().containsKey(LegacyMaterialVolume.SECTIONS)){
@@ -108,6 +109,10 @@ public final class ComputeGraph implements AutoCloseable {
     }
     boolean programsPrepared() { return pendingPrograms.isEmpty(); }
     float programProgress() { return programTotal == 0 ? 1 : (float)(programTotal - pendingPrograms.size()) / programTotal; }
+    /** Compile every pending compute program on the worker pool; render-thread steps then only create pipelines. */
+    void prewarmPrograms() {
+        for (var pass : pendingPrograms) ShaderBinaryCache.runtime().prewarmCompute(pass.name(), StorageShader.decorate(pass.compute().source(), pack, pass.compute()));
+    }
     boolean prepareProgramStep() {
         if (!pendingPrograms.isEmpty()) {
             var pass = pendingPrograms.removeFirst();
@@ -354,7 +359,8 @@ public final class ComputeGraph implements AutoCloseable {
                     if(x>program.maxGroups[0]||y>program.maxGroups[1])throw new IllegalArgumentException("Viewport compute dispatch exceeds GPU limits");
                 }
                 vkCmdDispatch(command,x,y,z);
-                barrier(command,stack);
+                // Iterations only feed each other; graphics and transfers wait for the final full barrier.
+                if(iteration+1<spec.iterations())computeBarrier(command,stack);else barrier(command,stack);
             }
         }
     }
@@ -459,6 +465,10 @@ public final class ComputeGraph implements AutoCloseable {
         device.createCommandEncoder().queueForDestroy(()->{
             try(var mapped=buffer.map(true,false)){callback.accept(mapped.data().order(java.nio.ByteOrder.nativeOrder()));}finally{buffer.close();}
         });
+    }
+    private static void computeBarrier(VkCommandBuffer command,MemoryStack stack) {
+        var memory=VkMemoryBarrier.calloc(1,stack).sType$Default().srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+        vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,memory,null,null);
     }
     private static void barrier(VkCommandBuffer command,MemoryStack stack) {
         var memory=VkMemoryBarrier.calloc(1,stack).sType$Default().srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT|VK_ACCESS_MEMORY_READ_BIT).dstAccessMask(VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);

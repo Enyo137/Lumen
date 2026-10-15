@@ -19,7 +19,7 @@ public final class GeometryProgram {
     final NativeShaderPack.Geometry geometry;
     private final RenderPipeline original;
     private final List<Identifier> shaderIds;
-    private final Set<String> inputs;
+    private Set<String> inputs;
     private final boolean block;
     private final boolean materials;
     private final NativeShaderPack pack;
@@ -44,9 +44,6 @@ public final class GeometryProgram {
         materials = pack.materials() != null;
         block = original.getVertexShader().getPath().equals("core/block");
         shaderKey=legacy==null?generation+"/"+stage.key.toLowerCase(Locale.ROOT)+"_"+index:LegacyShaderIdentity.key(generation,"geometry/"+stage.key,original,materialId);
-        inputs = LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(), original.getShaderDefines()),
-                geometry.outputs().size() + (legacy!=null&&geometry.outputs().size()==8?0:1), legacy==null?INPUTS:legacy.inputs()));
         String id = generation + "/" + stage.key.toLowerCase(Locale.ROOT) + "_" + index;
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", shaderKey + "/fragment");
@@ -97,18 +94,48 @@ public final class GeometryProgram {
                 + "\n#define LUMEN_GEOMETRY_BLOCK_ABI " + (block ? 1 : 0)
                 + "\n#define LumenGeometryTexture Sampler0\n" + source.substring(end);
     }
+    /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
+    private Set<String> inputs() {
+        if(inputs==null)inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(), original.getShaderDefines()),
+                geometry.outputs().size() + (legacy!=null&&geometry.outputs().size()==8?0:1), legacy==null?INPUTS:legacy.inputs()));
+        return inputs;
+    }
+    private java.util.concurrent.CompletableFuture<Void> prewarm;
+    /**
+     * Translates the sources and starts the reflection and stage compiles on the worker pool.
+     * Legacy translation dominates preparation for large packs, so it leaves the render thread too.
+     * The native vertex needs reflection results, so it compiles later.
+     */
+    void prewarm() {
+        if(prewarm!=null||compilation.valid())return;
+        String nativeSource=legacy==null?null:nativeVertex();
+        prewarm=ShaderBinaryCache.submit(()->{
+            var cache=ShaderBinaryCache.runtime();String fragment=fragment();
+            cache.prewarm("Lumen terrain interface",com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,original.getShaderDefines()),ShaderType.FRAGMENT);
+            cache.prewarm(shaderIds.get(1).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,pipeline.getShaderDefines()),ShaderType.FRAGMENT);
+            if(nativeSource!=null)cache.prewarm(shaderIds.get(0).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(legacyVertex(nativeSource),pipeline.getShaderDefines()),ShaderType.VERTEX);
+        });
+    }
+    private String nativeVertex(){
+        String nativeSource = Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(), ShaderType.VERTEX);
+        if (nativeSource == null) throw new IllegalStateException("Native geometry source unavailable: " + original);
+        return nativeSource;
+    }
+    private String legacyVertex(String nativeSource){
+        if(stage==GeometryStage.SKY_BASIC||stage==GeometryStage.SKY_TEXTURED)nativeSource+="\n#define LUMEN_SKY 1\n";
+        String sourceText=nativeSource;
+        return LegacyShaderIdentity.source(shaderKey,"vertex",sourceText,()->legacy.vertexSource(sourceText,LegacyDraw.format(original),false,block));
+    }
     void compile() {
         if(compilation.valid())return;
+        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
+        inputs(); // Validates the fragment interface for legacy programs too.
         ShaderSource source = (id, type) -> {
             if (type == ShaderType.FRAGMENT) return fragment();
-            String nativeSource = Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(), type);
-            if (nativeSource == null) throw new IllegalStateException("Native geometry source unavailable: " + original);
-            if(legacy!=null){
-                if(stage==GeometryStage.SKY_BASIC||stage==GeometryStage.SKY_TEXTURED)nativeSource+="\n#define LUMEN_SKY 1\n";
-                String sourceText=nativeSource;
-                return LegacyShaderIdentity.source(shaderKey,"vertex",sourceText,()->legacy.vertexSource(sourceText,LegacyDraw.format(original),false,block));
-            }
-            String adapted=adaptVertex(nativeSource,block,inputs);if(geometry.vertexSource()==null)return StorageShader.decorate(adapted,pack,null);
+            if(legacy!=null)return legacyVertex(nativeVertex());
+            String nativeSource = nativeVertex();
+            String adapted=adaptVertex(nativeSource,block,inputs());if(geometry.vertexSource()==null)return StorageShader.decorate(adapted,pack,null);
             String hook=geometry.vertexSource().replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");int main=adapted.lastIndexOf("void main()");
             adapted=adapted.substring(0,main)+hook+"\n"+adapted.substring(main);int end=adapted.lastIndexOf('}');
             return StorageShader.decorate(adapted.substring(0,end)+"LumenGeometryPosition=LumenGeometryVertex(LumenGeometryPosition);LumenGeometryViewPosition=(ModelViewMat*vec4(LumenGeometryPosition,1)).xyz;gl_Position=ProjMat*vec4(LumenGeometryViewPosition,1);\n"+adapted.substring(end),pack,null);

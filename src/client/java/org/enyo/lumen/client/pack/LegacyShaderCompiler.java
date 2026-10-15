@@ -139,7 +139,7 @@ public final class LegacyShaderCompiler {
         }
         comments.appendTail(kept);expanded=kept.toString();
         expanded=expanded.replaceAll("(?m)^\\s*#version[^\\r\\n]*","");
-        expanded="#version 450\n#define IS_IRIS 1\n#define IRIS_VERSION 11104\n#define MC_VERSION 260200\n#define MC_GL_VERSION 460\n#define MC_OS_WINDOWS 1\n#define MC_GL_VENDOR_OTHER 1\n#define MC_RENDER_QUALITY 1.0\n#define MC_SHADOW_QUALITY 1.0\n#define MC_HAND_DEPTH 0.125\n#define MC_NORMAL_MAP 1\n#define MC_SPECULAR_MAP 1\n"+renderStageDefines()+expanded;
+        expanded="#version 450\n"+StandardMacros.header()+"#define MC_RENDER_QUALITY 1.0\n#define MC_SHADOW_QUALITY 1.0\n#define MC_HAND_DEPTH 0.125\n#define MC_NORMAL_MAP 1\n#define MC_SPECULAR_MAP 1\n"+renderStageDefines()+expanded;
         // Conditional preprocessing leaves thousands of empty lines in large
         // packs. They carry no tokens and needlessly inflate every later scan.
         String source=preprocess(name,expanded,stage).replaceAll("/\\*[\\s\\S]*?\\*/|//[^\\r\\n]*"," ").replaceAll("(?m)^[\\t ]*\\r?\\n","");

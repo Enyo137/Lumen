@@ -224,6 +224,24 @@ and after reload. It also checks runtime scalar custom uniforms and a disabled
 buffer flip, prepare/deferred image writes and native quad attributes. The in-game UI test opens the original Solas menu and Water
 submenu alongside installed Iris and Sodium.
 
+## Standard macros and extensions
+
+Iris's environment macros are detected at load time instead of being fixed:
+`MC_VERSION` comes from the running game (26.2 is `260200`), the OS macro from the
+platform (`MC_OS_MAC_VK` on macOS, as Iris uses on Vulkan), and `MC_GL_VENDOR_*` /
+`MC_GL_RENDERER_*` from the Vulkan device. The renderer is matched on the device name;
+Iris matches Vulkan's driver string, which begins with a version number and never
+matches. `MC_GL_VERSION` stays 460 and `MC_GLSL_VERSION` is 450.
+
+`MC_GL_<extension>` macros are defined only for extensions the device can execute:
+GLSL 4.50 core extensions always, float16/int8/int16/int64, 8/16-bit storage, int64
+atomics, typeless image loads, scalar layouts and subgroup operations when the GPU
+supports them (all of these device features are enabled when available). Iris defines
+every extension glslang knows, which lets packs select paths the GPU cannot run.
+Matching `#extension` directives in active preprocessor branches are kept (as
+`enable`) and moved after `#version`; unknown, `disable` and `warn` directives are
+dropped, as all of them were before.
+
 ## Original Solas V3.7b
 
 The supplied source is used directly for compiler tests. Includes and default

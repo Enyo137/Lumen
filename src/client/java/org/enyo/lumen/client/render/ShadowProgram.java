@@ -29,7 +29,7 @@ public final class ShadowProgram {
     private final String stage;
     private final NativeShaderPack pack;
     private final NativeShaderPack.ShadowCaster custom;
-    private final Set<String> inputs;
+    private Set<String> inputs;
     final LegacyDraw legacy;
     private final String shaderKey;
     ShadowProgram(String generation,int index,RenderPipeline original,NativeShaderPack pack,String stage,boolean translucent) {
@@ -41,10 +41,7 @@ public final class ShadowProgram {
         legacy=pack.legacy()==null?null:new LegacyDraw(pack,original.getVertexShader().getPath().equals("core/rendertype_lightning")?org.enyo.lumen.client.pack.LegacyDrawPrograms.select(pack.legacy(),"shadow_lightning"):org.enyo.lumen.client.pack.LegacyDrawPrograms.shadowProgram(pack.legacy(),stage,translucent,cutout),List.of(),sodium,true,materialId,stage.equals("terrain")?(translucent?17:cutout?10:8):stage.equals("entities")?11:12);
         if(legacy!=null)legacy.nativeDefines(original);
         custom=pack.shadow().programs().get(stage);
-        var allowed=new HashSet<>(stage.equals("terrain")?TerrainProgram.INPUTS:GeometryProgram.INPUTS);allowed.add("LumenShadowPosition");
         shaderKey=legacy==null?generation+"/shadow_"+index:LegacyShaderIdentity.key(generation,"shadow/"+stage+"/"+sodium+"/"+cutout+"/"+translucent,original,materialId);
-        inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
-            com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(),original.getShaderDefines()),pack.shadow().colors().size(),legacy==null?allowed:legacy.inputs()));
         String id=generation+"/shadow_"+index;
         ids=List.of(Identifier.fromNamespaceAndPath("lumen",shaderKey+"/vertex"),Identifier.fromNamespaceAndPath("lumen",shaderKey+"/fragment"));
         var spec=pack.shadow();
@@ -107,14 +104,45 @@ public final class ShadowProgram {
             GeometryProgram.defines(result,stage.equals("entities")?GeometryStage.ENTITY:GeometryStage.BLOCK_ENTITY,original.getVertexShader().getPath().equals("core/block"));
         return StorageShader.decorate(PbrShader.decorate(result,pack.materials()),pack,null);
     }
+    /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
+    private Set<String> inputs(){
+        if(inputs==null){
+            var allowed=new HashSet<>(stage.equals("terrain")?TerrainProgram.INPUTS:GeometryProgram.INPUTS);allowed.add("LumenShadowPosition");
+            inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(),original.getShaderDefines()),pack.shadow().colors().size(),legacy==null?allowed:legacy.inputs()));
+        }
+        return inputs;
+    }
+    private java.util.concurrent.CompletableFuture<Void> prewarm;
+    /** Translates sources and starts the reflection and stage compiles on the worker pool; native vertices need reflection, so they compile later. */
+    void prewarm(){
+        if(prewarm!=null||compilation.valid())return;
+        String nativeSource=legacy==null?null:nativeVertex();
+        prewarm=ShaderBinaryCache.submit(()->{
+            var cache=ShaderBinaryCache.runtime();String fragment=fragment();
+            cache.prewarm("Lumen terrain interface",com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,original.getShaderDefines()),ShaderType.FRAGMENT);
+            cache.prewarm(ids.get(1).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment,pipeline.getShaderDefines()),ShaderType.FRAGMENT);
+            if(nativeSource!=null)cache.prewarm(ids.get(0).toDebugFileName(),com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(legacyVertex(nativeSource),pipeline.getShaderDefines()),ShaderType.VERTEX);
+        });
+    }
+    private String nativeVertex(){
+        String nativeSource=Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(),ShaderType.VERTEX);
+        if(nativeSource==null)throw new IllegalStateException("Missing native shadow vertex: "+original);
+        return nativeSource;
+    }
+    private String legacyVertex(String nativeSource){
+        return LegacyShaderIdentity.source(shaderKey,"vertex",nativeSource,()->legacy.vertexSource(nativeSource,LegacyDraw.format(original),stage.equals("terrain"),original.getVertexShader().getPath().equals("core/block")));
+    }
     void compile() {
         if(compilation.valid())return;
+        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
+        inputs(); // Validates the fragment interface for legacy programs too.
         ShaderSource source=(id,type)->{
             if(type==ShaderType.FRAGMENT)return fragment();
-            String nativeSource=Minecraft.getInstance().getShaderManager().getShader(original.getVertexShader(),type);
-            if(nativeSource==null)throw new IllegalStateException("Missing native shadow vertex: "+original);
+            String nativeSource=nativeVertex();
             boolean terrain=stage.equals("terrain");
-            if(legacy!=null)return LegacyShaderIdentity.source(shaderKey,"vertex",nativeSource,()->legacy.vertexSource(nativeSource,LegacyDraw.format(original),terrain,original.getVertexShader().getPath().equals("core/block")));
+            if(legacy!=null)return legacyVertex(nativeSource);
+            var inputs=inputs();
             String adapted=terrain?TerrainProgram.adaptVertex(nativeSource,sodium,inputs):GeometryProgram.adaptVertex(nativeSource,original.getVertexShader().getPath().equals("core/block"),inputs);
             return StorageShader.decorate(transformVertex(adapted,terrain?"LumenTerrainPosition":"LumenGeometryViewPosition",inputs.contains("LumenShadowPosition"),custom==null?null:custom.vertexSource())
                 .replace("#define LUMEN_SHADOW 1\n","#define LUMEN_SHADOW 1\n#define LUMEN_SHADOW_TRANSLUCENT "+(translucent?1:0)+"\n"),pack,null);

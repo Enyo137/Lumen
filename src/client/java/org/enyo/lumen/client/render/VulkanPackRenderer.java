@@ -246,10 +246,14 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }
             if (horizons != null) preloadWork.add(horizons::compile);
             preloadWorkTotal = preloadWork.size();
+            // GLSL compiles on the worker pool while the render thread links earlier programs.
+            programs.stream().filter(java.util.Objects::nonNull).forEach(ShaderProgram::prewarm);
+            present.prewarm();
             return false;
         }
         if (compute != null && !compute.programsPrepared()) { compute.prepareProgramStep(); return false; }
         if (preloadProgram < programs.size()) {
+            // Joins this program's background compile if it is still running.
             var program = programs.get(preloadProgram++);
             if (program != null) program.compile();
             return false;
@@ -549,7 +553,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             RenderSystem.getDevice().createCommandEncoder().submit();
             org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen preparation complete for {} in {} ms",pack.name(),(System.nanoTime()-started)/1_000_000);
             var backend=((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
-            if(backend instanceof NativePipelineCache cache)org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen shader binary cache: {} reused, {} compiled this session",cache.lumen$shaderBinaryHits(),cache.lumen$shaderBinaryMisses());
+            if(backend instanceof NativePipelineCache cache)org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen shader binary cache: {} reused, {} compiled this session ({} on {} worker threads)",cache.lumen$shaderBinaryHits(),cache.lumen$shaderBinaryMisses(),ShaderBinaryCache.runtime().prewarmed(),ShaderBinaryCache.workers());
             if(backend instanceof NativePipelineCache cache)org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen equivalent native pipelines reused: {}",cache.lumen$pipelineReuseHits());
         }
         executedStages.clear();
@@ -561,7 +565,22 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private boolean setupInitialized;
     private Object setupWorld;
     private boolean effectsWarmed;
-    private final java.util.ArrayDeque<Runnable> effectPreparation=new java.util.ArrayDeque<>();
+    /** Queued effect preparation; prewarm starts its GLSL compiles on the worker pool before run() needs them. */
+    private interface Preparation extends Runnable { default void prewarm(){} }
+    private final java.util.ArrayDeque<Preparation> effectPreparation=new java.util.ArrayDeque<>();
+    private final java.util.Set<Preparation> effectPrewarmed=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private Preparation geometryStep(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,GeometryStage stage){
+        return new Preparation(){
+            public void run(){geometryPipeline(pipeline,stage);}
+            public void prewarm(){var program=geometryProgram(pipeline,stage);if(program!=null)program.prewarm();}
+        };
+    }
+    private Preparation shadowStep(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,GeometryStage stage){
+        return new Preparation(){
+            public void run(){shadows.geometryPipeline(pipeline,stage,-1);}
+            public void prewarm(){shadows.prewarmGeometry(pipeline,stage);}
+        };
+    }
     private boolean effectsQueued;
     public boolean preparationComplete(){return (pack.legacy()==null||effectsWarmed)&&(compute==null||compute.materialsReady())&&(materials==null||materials.preparationComplete());}
     private void warmEffects(){
@@ -584,9 +603,9 @@ public final class VulkanPackRenderer implements AutoCloseable {
             else if(pipeline.getLocation().getPath().contains("end_sky")||pipeline.getLocation().getPath().contains("end_flash"))stage=GeometryStage.SKY_TEXTURED;
             else if(pipeline.getLocation().getPath().contains("sunrise_sunset"))stage=GeometryStage.SKY_BASIC;
             if(stage!=null&&pack.geometry().containsKey(stage.key)){
-                var selected=stage;effectPreparation.add(()->geometryPipeline(pipeline,selected));
-                if(stage==GeometryStage.PARTICLE&&pack.geometry().containsKey(GeometryStage.PARTICLE_TRANSLUCENT.key))effectPreparation.add(()->geometryPipeline(pipeline,GeometryStage.PARTICLE_TRANSLUCENT));
-                if(vertex.equals("core/item")&&shadows!=null)effectPreparation.add(()->shadows.geometryPipeline(pipeline,GeometryStage.ENTITY,-1));
+                var selected=stage;effectPreparation.add(geometryStep(pipeline,selected));
+                if(stage==GeometryStage.PARTICLE&&pack.geometry().containsKey(GeometryStage.PARTICLE_TRANSLUCENT.key))effectPreparation.add(geometryStep(pipeline,GeometryStage.PARTICLE_TRANSLUCENT));
+                if(vertex.equals("core/item")&&shadows!=null)effectPreparation.add(shadowStep(pipeline,GeometryStage.ENTITY));
             }
             if(Set.of("core/entity","core/item","core/text","core/block","core/position_tex_color","core/position_color","core/leash").contains(vertex)){
                 for(var geometryStage:List.of(GeometryStage.ENTITY,GeometryStage.BLOCK_ENTITY,GeometryStage.HAND)){
@@ -594,8 +613,8 @@ public final class VulkanPackRenderer implements AutoCloseable {
                     // Item meshes are entities or hands, never the block-entity model layout.
                     if(geometryStage==GeometryStage.HAND&&!Set.of("core/entity","core/item","core/block").contains(vertex))continue;
                     if(geometryStage==GeometryStage.BLOCK_ENTITY&&(vertex.equals("core/item")||vertex.equals("core/leash")))continue;
-                    if(pack.geometry().containsKey(geometryStage.key))effectPreparation.add(()->geometryPipeline(pipeline,geometryStage));
-                    if(shadows!=null&&geometryStage!=GeometryStage.HAND)effectPreparation.add(()->shadows.geometryPipeline(pipeline,geometryStage,-1));
+                    if(pack.geometry().containsKey(geometryStage.key))effectPreparation.add(geometryStep(pipeline,geometryStage));
+                    if(shadows!=null&&geometryStage!=GeometryStage.HAND)effectPreparation.add(shadowStep(pipeline,geometryStage));
                 }
             }
         }
@@ -604,7 +623,16 @@ public final class VulkanPackRenderer implements AutoCloseable {
         // Work is batched internally; initial world preparation drains these
         // batches before presenting the first shader frame.
         long deadline=System.nanoTime()+4_000_000;int compiled=0;
-        while(!effectPreparation.isEmpty()&&compiled<2&&(compiled==0||System.nanoTime()<deadline)){effectPreparation.removeFirst().run();compiled++;effectWorkDone++;}
+        // Like Iris, keep the compile pool busy: start the next few items' compiles while the head links.
+        int ahead=0,started=0;
+        for(var step:effectPreparation){
+            if(ahead++>=2*ShaderBinaryCache.workers()||started>=4)break;
+            if(effectPrewarmed.add(step)){step.prewarm();started++;}
+        }
+        // run() joins the head's background compile when it is still in flight.
+        while(!effectPreparation.isEmpty()&&compiled<2&&(compiled==0||System.nanoTime()<deadline)){
+            var step=effectPreparation.removeFirst();effectPrewarmed.remove(step);step.run();compiled++;effectWorkDone++;
+        }
         effectsWarmed=effectPreparation.isEmpty();
     }
     private final java.util.Set<String> executedStages=new java.util.HashSet<>();
@@ -655,19 +683,24 @@ public final class VulkanPackRenderer implements AutoCloseable {
         return geometryPipeline(original,stage,-1);
     }
     public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int materialId){
+        var program=geometryProgram(original,stage);
+        if(program==null)return original;
+        program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
+        return program.pipeline;
+    }
+    /** The program {@link #geometryPipeline} would use, or null when the original renders unchanged. */
+    private GeometryProgram geometryProgram(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage){
         stage=geometryStage(original,stage);
-        if (!framePrepared || !pack.geometry().containsKey(stage.key) || !GeometryProgram.supported(original)) return original;
+        if (!framePrepared || !pack.geometry().containsKey(stage.key) || !GeometryProgram.supported(original)) return null;
         var cache = geometryPrograms.computeIfAbsent(stage, ignored -> new java.util.HashMap<>());
         final var selected=stage;
         var key=new GeometryKey(original,pack.legacy()==null?-1:LegacyDrawInputs.DYNAMIC);
-        var program = cache.computeIfAbsent(key, value -> {
+        return cache.computeIfAbsent(key, value -> {
             var created=new GeometryProgram(generation, cache.size(), value.pipeline(), selected, pack,value.materialId());
             if(compute!=null)compute.register(created.pipeline);
             geometryPipelines.put(created.pipeline, created);
             return created;
         });
-        program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
-        return program.pipeline;
     }
     private GeometryStage geometryStage(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage fallback){
         String vertex=original.getVertexShader().getPath(),name=original.getLocation().getPath();GeometryStage candidate=null;
@@ -1070,7 +1103,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     private ShaderProgram mipProgram(GpuFormat format) {
         return mipPrograms.computeIfAbsent(format, key -> new ShaderProgram(generation + "/mip_" + key.name().toLowerCase(Locale.ROOT),
-                ShaderProgram.FULLSCREEN_VERTEX, ShaderProgram.COPY_FRAGMENT, List.of("Source"), List.of(key), false));
+                ShaderProgram.FULLSCREEN_VERTEX, ShaderProgram.MIP_FRAGMENT, List.of("Source"), List.of(key), false));
     }
 
     private long shadowAllocationBytes() {

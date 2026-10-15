@@ -52,7 +52,7 @@ public final class LegacyResources {
         String common=reader.exists("lib/common.glsl")?LegacyShaderCompiler.expand(reader,"lib/common.glsl",options,new ArrayDeque<>()):"";
         boolean dedicatedCommon=!common.isEmpty();
         if(common.isEmpty())common=shaderMacros;
-        var source=new StringBuilder("#version 450\n#define IS_IRIS 1\n#define IRIS_VERSION 11104\n#define MC_GL_VENDOR_OTHER 1\n#define MC_VERSION 260200\n#define MC_GL_VERSION 460\n#define MC_OS_WINDOWS 1\n#define MC_NORMAL_MAP 1\n#define MC_SPECULAR_MAP 1\n");
+        var source=new StringBuilder("#version 450\n").append(StandardMacros.header()).append("#define MC_NORMAL_MAP 1\n#define MC_SPECULAR_MAP 1\n");
         source.append("#define ").append(switch(dimension){case "minecraft:the_nether"->"NETHER";case "minecraft:the_end"->"END";default->"OVERWORLD";}).append("\n");
         source.append(org.enyo.lumen.client.compat.DistantHorizonsCompat.macros());
         if(!dedicatedCommon)options.forEach((name,value)->{if(!value.equals("0"))source.append("#define ").append(name).append(' ').append(value).append('\n');});

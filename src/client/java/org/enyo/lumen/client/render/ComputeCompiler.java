@@ -7,19 +7,30 @@ import org.lwjgl.util.shaderc.Shaderc;
 /** Compute uses shaderc directly; Minecraft's graphics compiler has no compute shader type. */
 public final class ComputeCompiler {
     private ComputeCompiler() { }
+    /** One reusable compiler per thread (worker pool or render thread); shaderc compilers are not shared across threads. */
+    private record Instance(long compiler, long options) {
+        static Instance create() {
+            long compiler=Shaderc.shaderc_compiler_initialize(), options=Shaderc.shaderc_compile_options_initialize();
+            if(compiler==0||options==0)throw new IllegalStateException("Could not initialize shaderc");
+            Shaderc.shaderc_compile_options_set_target_env(options,Shaderc.shaderc_target_env_vulkan,Shaderc.shaderc_env_version_vulkan_1_2);
+            // Like Iris, hand drivers optimized compute SPIR-V; descriptors use explicit bindings, so no reflection names are needed.
+            Shaderc.shaderc_compile_options_set_optimization_level(options,Shaderc.shaderc_optimization_level_performance);
+            return new Instance(compiler,options);
+        }
+    }
+    private static final ThreadLocal<Instance> INSTANCE=ThreadLocal.withInitial(Instance::create);
     public static ByteBuffer compile(String name, String source) {
-        long compiler=Shaderc.shaderc_compiler_initialize(), options=Shaderc.shaderc_compile_options_initialize(), result=0;
+        var instance=INSTANCE.get();long result=0;
         var text=MemoryUtil.memUTF8(source,false);var file=MemoryUtil.memUTF8(name);var entry=MemoryUtil.memUTF8("main");
         try {
-            Shaderc.shaderc_compile_options_set_target_env(options,Shaderc.shaderc_target_env_vulkan,Shaderc.shaderc_env_version_vulkan_1_2);
-            result=Shaderc.shaderc_compile_into_spv(compiler,text,Shaderc.shaderc_compute_shader,file,entry,options);
+            result=Shaderc.shaderc_compile_into_spv(instance.compiler(),text,Shaderc.shaderc_compute_shader,file,entry,instance.options());
+            if (result==0) throw new IllegalStateException("shaderc returned no result for " + name);
             if (Shaderc.shaderc_result_get_compilation_status(result)!=Shaderc.shaderc_compilation_status_success)
                 throw new IllegalArgumentException("Compute shader " + name + ": " + Shaderc.shaderc_result_get_error_message(result));
             var bytes=Shaderc.shaderc_result_get_bytes(result);
             var copy=MemoryUtil.memAlloc(bytes.remaining()); copy.put(bytes).flip(); return copy;
         } finally {
             if(result!=0)Shaderc.shaderc_result_release(result);
-            Shaderc.shaderc_compile_options_release(options); Shaderc.shaderc_compiler_release(compiler);
             MemoryUtil.memFree(text);MemoryUtil.memFree(file);MemoryUtil.memFree(entry);
         }
     }

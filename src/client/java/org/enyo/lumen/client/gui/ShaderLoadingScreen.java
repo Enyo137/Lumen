@@ -66,8 +66,8 @@ public final class ShaderLoadingScreen extends Screen {
             // should share CPU time with desktop input, audio and network work.
             thread.setPriority(Math.min(priority, Thread.NORM_PRIORITY));
             if (loading == null) loading = LumenShaderManager.INSTANCE.beginJoinPreparation();
-            long deadline = System.nanoTime() + 4_000_000;
-            for (int batch = 0; batch < 32; batch++) {
+            long deadline = System.nanoTime() + 25_000_000;
+            for (int batch = 0; batch < 256; batch++) {
                 if (loading.advance()) { finished = true; enqueueCompletion(); break; }
                 if (loading.progress() == 0 && loading.message().startsWith("Reading")) break;
                 if (System.nanoTime() >= deadline) break;
