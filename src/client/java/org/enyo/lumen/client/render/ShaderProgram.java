@@ -53,6 +53,16 @@ final class ShaderProgram {
                 fragColor=sum/(float(inputSize.x)*float(inputSize.y));
             }
             """;
+    /** Even reductions are one bilinear footprint; clamping also handles a one-texel axis. */
+    static final String EVEN_MIP_FRAGMENT = """
+            #version 450
+            layout(location=0) out vec4 fragColor;
+            layout(set=0,binding=0) uniform sampler2D Source;
+            void main() {
+                ivec2 size=max(textureSize(Source,0)/2,ivec2(1));
+                fragColor=textureLod(Source,gl_FragCoord.xy/vec2(size),0.0);
+            }
+            """;
     final RenderPipeline pipeline;
     private final LumenPipelineBuilder.Sources sources;
     private final String debugFragment;

@@ -21,7 +21,8 @@ public final class GeometryWorldSmokeTest implements FabricClientGameTest {
             world.getServer().runOnServer(server -> {
                 var source = server.createCommandSourceStack();
                 server.getCommands().performPrefixedCommand(source, "time set noon");
-                server.getCommands().performPrefixedCommand(source, "summon minecraft:pig " + (origin.getX()-2) + " " + origin.getY() + " " + (origin.getZ()+4) + " {NoAI:1b,Silent:1b}");
+                // Visible name tags exercise the depthless see-through geometry pass.
+                server.getCommands().performPrefixedCommand(source, "summon minecraft:pig " + (origin.getX()-2) + " " + origin.getY() + " " + (origin.getZ()+4) + " {NoAI:1b,Silent:1b,CustomName:'Lumen depthless regression',CustomNameVisible:1b}");
                 server.overworld().setBlock(origin.offset(1,0,3), Blocks.CHEST.defaultBlockState(), 3);
                 for (int x=-5;x<=5;x++) for(int z=-2;z<=7;z++) server.overworld().setBlock(origin.offset(x,-1,z),Blocks.QUARTZ_BLOCK.defaultBlockState(),3);
             });

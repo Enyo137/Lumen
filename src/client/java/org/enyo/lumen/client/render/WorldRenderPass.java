@@ -87,7 +87,7 @@ public final class WorldRenderPass implements RenderPass {
         }
         RenderPipeline source=NativePipelines.source(compiled);
         if(source==null)return new Vanilla();
-        if(renderer.terrainEnabled()&&isTerrain(source))return new Terrain(TranslucentHooks.surface()?2:TranslucentHooks.active()?1:0,TranslucentHooks.layer(),TranslucentHooks.translucentGroup());
+        if(isTerrain(source)&&renderer.terrainReplaces(source))return new Terrain(TranslucentHooks.surface()?2:TranslucentHooks.active()?1:0,TranslucentHooks.layer(),TranslucentHooks.translucentGroup());
         var special=renderer.specialStage(source);
         return special==null?new Vanilla():new Special(special);
     }

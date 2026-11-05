@@ -36,6 +36,14 @@ public final class LumenShaderManager implements AutoCloseable {
         packs = new ShaderPackRepository(directory);
         settings = new LumenSettings(loader.getConfigDir().resolve("lumen.properties"));
         singleDimension = settings.singleDimension();
+        org.enyo.lumen.client.render.VegetationOptions.packCoverage=org.enyo.lumen.client.render.VegetationPackPolicy.supports(directory,settings.selectedPack());
+        org.enyo.lumen.client.render.VegetationOptions.coverage=settings.vegetationCoverage();
+        org.enyo.lumen.client.render.VegetationOptions.distance=settings.smallPlantDistance();
+    }
+    public void setVegetation(boolean coverage,int distance)throws IOException {
+        settings.setVegetation(coverage,distance);
+        org.enyo.lumen.client.render.VegetationOptions.coverage=settings.vegetationCoverage();
+        org.enyo.lumen.client.render.VegetationOptions.distance=settings.smallPlantDistance();
     }
     public boolean singleDimension() { return singleDimension; }
     public void setSingleDimension(boolean enabled) throws IOException {
@@ -47,7 +55,16 @@ public final class LumenShaderManager implements AutoCloseable {
     public void stageSelection(String fileName) throws IOException {
         if (Minecraft.getInstance().level != null) { requestSelection(fileName, Minecraft.getInstance().gui.screen()); return; }
         if (!selectedPack().equals(fileName)) { close(); attemptedLoad = false; error = null; }
-        settings.select(fileName);
+        settings.select(fileName); vegetationPackChanged();
+    }
+    private void vegetationPackChanged() {
+        var client=Minecraft.getInstance();
+        boolean supported=org.enyo.lumen.client.render.VegetationPackPolicy.supports(client.gameDirectory.toPath().resolve("shaderpacks"),settings.selectedPack());
+        if(supported==org.enyo.lumen.client.render.VegetationOptions.packCoverage)return;
+        org.enyo.lumen.client.render.VegetationOptions.packCoverage=supported;
+        // The atlas is shared by all terrain programs. Restore vanilla alpha before an unknown
+        // pack uses it, and regenerate corrected mips when returning to the native renderer.
+        if(org.enyo.lumen.client.render.VegetationOptions.coverage)client.reloadResourcePacks();
     }
     public boolean needsJoinPreparation() {
         return VulkanPackRenderer.isVulkan() && !selectedPack().isBlank() && renderer == null;
@@ -61,7 +78,7 @@ public final class LumenShaderManager implements AutoCloseable {
     /** User-facing loading always starts after the compilation screen has been presented. */
     public boolean requestSelection(String fileName, net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
         if (selectedPack().equals(fileName) && renderer != null && error == null) return false;
-        settings.select(fileName);
+        settings.select(fileName); vegetationPackChanged();
         if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; return false; }
         return requestPreparation(returnScreen);
     }
@@ -76,6 +93,7 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (IOException exception) { LumenClient.LOGGER.warn("Lumen could not reload after Distant Horizons was toggled", exception); }
     }
     public boolean requestReload(net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
+        vegetationPackChanged();
         if (selectedPack().isBlank()) { off(); return false; }
         packs.invalidate(selectedPack());
         if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; return false; }
@@ -232,12 +250,15 @@ public final class LumenShaderManager implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         NativeShaderPack pack = packs.load(fileName, settings.options(fileName), currentDimension());
         if(pack==loadedPack&&renderer!=null&&error==null)return;
-        replace(pack);
-        settings.select(fileName);
+        settings.select(fileName); vegetationPackChanged(); // Kept even when loading fails, so /lumen reload retries this pack.
+        // Programs compiled during preload fail here instead of at first draw; both disable Lumen.
+        try { replace(pack); }
+        catch (RuntimeException exception) { fail(exception); }
     }
 
     public void reload() throws IOException {
         RenderSystem.assertOnRenderThread();
+        vegetationPackChanged();
         if (settings.selectedPack().isBlank()) { off(); return; }
         packs.invalidate(settings.selectedPack());
         replace(packs.load(settings.selectedPack(), settings.options(settings.selectedPack()), currentDimension()));
@@ -290,7 +311,7 @@ public final class LumenShaderManager implements AutoCloseable {
     public void off() throws IOException {
         RenderSystem.assertOnRenderThread();
         preparing = false;
-        settings.select("");
+        settings.select(""); vegetationPackChanged();
         close();
         error = null;
         attemptedLoad = true;
@@ -522,4 +543,3 @@ public final class LumenShaderManager implements AutoCloseable {
         worldContext = null;
     }
 }
-

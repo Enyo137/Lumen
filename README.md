@@ -1,6 +1,6 @@
 # Lumen
 
-A Fabric client mod for native shader packs on Minecraft 26.2's Vulkan renderer.
+A Fabric client mod for native shader packs on Minecraft 26.3's Vulkan renderer (renderpearl). The `master` branch targets 26.2; see [the 26.3 port notes](docs/minecraft-26.3.md).
 The current engine runs ordered fullscreen world passes before the HUD, with MRT,
 HDR targets, mipmaps, temporal history, feedback, custom PNG textures, includes,
 options/profiles, camera/world uniforms and depth snapshots. Native terrain
@@ -33,15 +33,15 @@ Use Java 25 and `./gradlew build` (Windows: `.\gradlew.bat build`). Gradle selec
 installed JDK 25 for its daemon (`gradle/gradle-daemon-jvm.properties`), even when `JAVA_HOME`
 points to an older JDK. The installed-pack compatibility audit is opt-in:
 `./gradlew test -PpackAuditDirectory=<shaderpacks folder>`. Install
-`build/libs/lumen-1.0.jar` with Fabric Loader and Fabric API for Minecraft 26.2,
+`build/libs/lumen-1.0.jar` with Fabric Loader and Fabric API (0.161.0+26.3) for Minecraft 26.3,
 or run `./gradlew runClient`. Compiling the optional Sodium settings integration
-uses the supplied Sodium 0.9.2+mc26.2 JAR from your Downloads folder. On another
+uses the Sodium 0.9.2+mc26.3 JAR from your Downloads folder (`sodium-fabric-0.9.2+mc26.3.jar`). On another
 machine, pass `-Psodium_api_jar=<path-to-sodium.jar>`. Sodium is not bundled.
 
 Select Vulkan in Minecraft's video settings and restart. Confirm
 `Lumen renderer: backend=Vulkan` in the log; the game can fall back to OpenGL.
 Lumen stays inactive on OpenGL and does not force a backend switch. Sodium is
-optional. The settings UI has been verified with Iris 1.11.4 and Sodium 0.9.2
+optional. On 26.2 the settings UI was verified with Iris 1.11.4 and Sodium 0.9.2
 installed together on Vulkan; broader simultaneous gameplay needs validation.
 
 Open **Video Settings → Lumen → Shader Packs** in Sodium's sidebar, beneath Iris

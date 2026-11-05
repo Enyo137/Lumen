@@ -18,6 +18,8 @@ public final class ShadowCamera {
     private final FrustumIntersection frustum = new FrustumIntersection();
     private float legacyRange;
     private float sunPathRotation;
+    private boolean cullingDisabled;
+    void cullingDirective(String value){cullingDisabled="false".equals(value);}
     float sunPathRotation(){return sunPathRotation;}
     void legacy(FrameContext context,NativeShaderPack.Shadow spec){
         valid=context.worldIdentity()!=null;legacyRange=spec.distance();
@@ -33,6 +35,7 @@ public final class ShadowCamera {
         matrix.set(projection).mul(view);frustum.set(matrix,true);
     }
     public void update(FrameContext context, NativeShaderPack.Shadow spec) {
+        cullingDisabled=false;
         legacyRange=0;
         sunPathRotation=spec.sunPathRotation();
         direction.set(-(float)Math.sin(context.sunAngle()), (float)Math.cos(context.sunAngle()), 0).normalize();
@@ -53,13 +56,17 @@ public final class ShadowCamera {
         frustum.set(matrix, true);
     }
     public boolean intersects(double x, double y, double z, FrameContext context) {
-        if(legacyRange>0)return x+16>=context.camera().x-legacyRange&&x<=context.camera().x+legacyRange&&z+16>=context.camera().z-legacyRange&&z<=context.camera().z+legacyRange;
-        float rx = (float)(x - context.camera().x), ry = (float)(y - context.camera().y), rz = (float)(z - context.camera().z);
-        return frustum.testAab(rx, ry, rz, rx + 16, ry + 16, rz + 16);
+        return intersects(x,y,z,x+16,y+16,z+16,context);
+    }
+    /** Allocation-free broad phase. Legacy packs retain their conservative horizontal bounds. */
+    public boolean intersects(double x,double y,double z,double maxX,double maxY,double maxZ,FrameContext context) {
+        if(cullingDisabled)return true;
+        var p=context.camera();
+        if(legacyRange>0)return maxX>=p.x-legacyRange&&x<=p.x+legacyRange&&maxZ>=p.z-legacyRange&&z<=p.z+legacyRange;
+        return frustum.testAab((float)(x-p.x),(float)(y-p.y),(float)(z-p.z),
+                (float)(maxX-p.x),(float)(maxY-p.y),(float)(maxZ-p.z));
     }
     public boolean intersects(net.minecraft.world.phys.AABB box,FrameContext context) {
-        if(legacyRange>0){var p=context.camera();return box.maxX>=p.x-legacyRange&&box.minX<=p.x+legacyRange&&box.maxZ>=p.z-legacyRange&&box.minZ<=p.z+legacyRange;}
-        var p=context.camera();return frustum.testAab((float)(box.minX-p.x),(float)(box.minY-p.y),(float)(box.minZ-p.z),
-            (float)(box.maxX-p.x),(float)(box.maxY-p.y),(float)(box.maxZ-p.z));
+        return intersects(box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ,context);
     }
 }

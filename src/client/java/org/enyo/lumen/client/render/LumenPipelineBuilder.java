@@ -91,7 +91,7 @@ public final class LumenPipelineBuilder {
             var backend=createPipeline(device,pipeline,name,stages,modules,uniforms,attributes,layout);
             return new FrontendRenderPipeline(name,backend,java.util.Collections.unmodifiableList(new ArrayList<>(pipeline.getVertexFormatBindings())),
                 Object2IntMaps.unmodifiable(indices),List.copyOf(uniforms),java.util.Collections.unmodifiableList(new ArrayList<>(pipeline.getColorTargetStates())),
-                pipeline.wantsDepthTexture(),pushConstantSize(pipeline,layout));
+                pipeline.wantsDepthTexture(),pipeline.pushConstantSize()); // Callers push their own range; Lumen fills the mesh words at 64.
         }finally{modules.forEach(SPIRVModule::close);}
     }
     private static void checkType(BindGroupLayout.UniformDescription uniform,int resourceType,int dimensions)throws ShaderCompileException{

@@ -12,6 +12,8 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -29,12 +31,14 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private final NativeCompilation compilation = new NativeCompilation();
     private final Set<String> snapshotSources = new java.util.HashSet<>();
     private final Set<String> legacyInputSources = new java.util.HashSet<>();
-    private final Map<List<String>, Set<String>> feedbackSources = new java.util.HashMap<>();
+    private final Map<List<String>,Set<String>> feedbackSources=new HashMap<>();
     public boolean legacyPack(){return pack.legacy()!=null;}
     private final List<ShaderProgram> programs = new ArrayList<>();
     private final Map<String, NamedTarget> targets = new LinkedHashMap<>();
     private final Map<String, StaticTexture> textures = new LinkedHashMap<>();
-    private final Map<GpuFormat, ShaderProgram> mipPrograms = new LinkedHashMap<>();
+    private record MipKey(GpuFormat format,boolean even) {}
+    private final Map<MipKey, ShaderProgram> mipPrograms = new LinkedHashMap<>();
+    private final Map<GpuFormat,Boolean> linearMipFormats=new java.util.EnumMap<>(GpuFormat.class);
     private final Map<String, StaticTexture> snapshots = new LinkedHashMap<>();
     private final java.util.Set<String> captured = new java.util.HashSet<>();
     private final ShaderProgram present;
@@ -106,7 +110,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             return new InputPlan(name,input.source(),linear,repeat,input.source().endsWith("Compare"),pack.legacy()!=null&&originalDepthSampler(name,input.source()));
         }
     }
-    private record PassPlan(InputPlan[] inputs,int vx,int vy,int vw,int vh,List<NamedTarget> outputs,List<NamedTarget> flips,boolean copyBeforeWrite,List<String> outputNames){}
+    private record PassPlan(InputPlan[] inputs,int vx,int vy,int vw,int vh,List<NamedTarget> outputs,List<NamedTarget> flips,boolean copyBeforeWrite,List<String> outputNames,GpuTextureView[] views,List<NamedTarget> preserve){}
 
     private final GpuResourceDomain resources;
     private final SharedResourcePool<Object,PbrTextures>.Lease materialLease;
@@ -205,6 +209,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         if(compute==null&&(!pack.images().isEmpty()||!org.enyo.lumen.client.pack.LegacyResources.buffers(pack).isEmpty()||pack.legacy()!=null&&pack.terrain()!=null||pack.passes().stream().anyMatch(pass->pass.compute()!=null))) {
             compute=new ComputeGraph(pack, incremental);
+            compute.inputWritten(this::storageInputWritten);
             programs.stream().filter(java.util.Objects::nonNull).forEach(program->compute.register(program.pipeline));
             if(distant!=null)distant.register(compute);
             if(horizons!=null)horizons.register(compute);
@@ -245,7 +250,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (!preloadStarted) {
             initializeGraph(true); preloadStarted = true;
             if (pack.terrain() != null) for (var pipeline : net.minecraft.client.renderer.RenderPipelines.requiredPipelines()) {
-                if (org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline).equals("core/terrain"))
+                if (org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline).equals("core/terrain")&&!org.enyo.lumen.client.render.PipelineShaders.orderIndependent(pipeline))
                     preloadWork.add(() -> { terrainPipeline(pipeline); if (shadows != null) shadows.prepareTerrain(pipeline); });
             }
             if (horizons != null) preloadWork.add(horizons::compile);
@@ -275,7 +280,9 @@ public final class VulkanPackRenderer implements AutoCloseable {
             if (scene.width > 0 && scene.height > 0) allocateTargets(scene.width, scene.height);
             var mipFormats = new java.util.HashSet<GpuFormat>();
             for (var target : targets.values()) if (target.mipLevels > 1 && mipFormats.add(target.current().texture.getFormat())) {
-                var format = target.current().texture.getFormat(); preloadWork.add(() -> mipProgram(format).compile());
+                var format = target.current().texture.getFormat();
+                preloadWork.add(() -> mipProgram(format,false).compile());
+                preloadWork.add(() -> mipProgram(format,true).compile());
             }
             if (pack.legacy() != null) preloadWork.add(this::prepareLegacyDepthPrograms);
             if (shadows != null) { shadows.prepare(FrameContext.empty()); shadows.context = null; }
@@ -304,7 +311,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         setupInitialized = false;
         resetHistory();
         uniforms.releaseWorld();
-        if (shadows != null) shadows.context = null;
+        if (shadows != null) shadows.releaseWorld();
         if (compute != null) compute.releaseWorld();
         if (distant != null) distant.releaseWorld();
     }
@@ -352,7 +359,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
         bindLegacyDefaults(pass);
     }
-    void shadowMips(List<NamedTarget> colors){for(var color:colors){color.invalidateMips();ensureMips(color);}}
+    void shadowMips(List<NamedTarget> colors){for(var color:colors)color.invalidateMips();}
     public ComputeGraph compute() { return compute; }
     public boolean translucentEnabled() { return framePrepared&&pack.translucent()!=null; }
     public boolean translucentSurfaceEnabled() { return translucentEnabled()&&pack.translucent().surface()!=null; }
@@ -390,7 +397,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(scene.width!=sceneWidth||scene.height!=sceneHeight||scene.getColorTextureView()==null)return;
         var program=horizons.program(translucent);program.compile();
         if(!draws.isEmpty()){
-            flushMips();
+            flushMips(program.name);
             horizons.uploadOrigins(draws);
             uniforms.updatePass(sceneWidth,sceneHeight,-1-GeometryStage.DISTANT.id);
             var descriptor=RenderPassDescriptor.builder(()->"Lumen Distant Horizons "+program.name).withDepthAttachment(horizons.depthView(),java.util.OptionalDouble.empty())
@@ -429,18 +436,20 @@ public final class VulkanPackRenderer implements AutoCloseable {
             if(legacyDepth!=null)legacyDepth.close();legacyDepth=new StaticTexture(resources.texture("depth/original",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_TEXTURE_BINDING|GpuTexture.USAGE_COPY_SRC,GpuFormat.R32_FLOAT,scene.width,scene.height,1),true);legacyDepth.view=device.createTextureView(legacyDepth.texture);
         }
         prepareLegacyDepthPrograms();
-        try(var pass=device.createCommandEncoder().createRenderPass(()->"Lumen merge original hand depth",legacyDepth.view,Optional.empty())){
+        var converted=legacyDepthTarget("LegacyDepth",scene.width,scene.height);
+        try(var pass=device.createCommandEncoder().createRenderPass(RenderPassDescriptor.builder(()->"Lumen merge and convert original hand depth")
+                .withColorAttachment(legacyDepth.view).withColorAttachment(converted.view).build())){
             pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(legacyDepthProgram.pipeline));var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             pass.setUniform("WorldDepth",snapshots.get("WorldDepth").view,sampler);pass.setUniform("HandDepth",scene.getDepthTextureView(),sampler);pass.draw(3,1,0,0);
-        }captured.add("LegacyDepth");convertLegacyDepth("LegacyDepth",legacyDepth.view);
+        }captured.add("LegacyDepth");
     }
     private void prepareLegacyDepthPrograms(){
         if(legacyDepthProgram==null)legacyDepthProgram=new ShaderProgram(generation+"/legacy_depth",ShaderProgram.FULLSCREEN_VERTEX,"""
             #version 450
             uniform sampler2D WorldDepth;uniform sampler2D HandDepth;
-            layout(location=0) out float depth;
-            void main(){ivec2 p=ivec2(gl_FragCoord.xy);float hand=texelFetch(HandDepth,p,0).r;depth=hand>0?hand:texelFetch(WorldDepth,p,0).r;}
-            """,List.of("WorldDepth","HandDepth"),List.of(GpuFormat.R32_FLOAT),false);
+            layout(location=0) out float depth;layout(location=1) out float legacy;
+            void main(){ivec2 p=ivec2(gl_FragCoord.xy);float hand=texelFetch(HandDepth,p,0).r;depth=hand>0?hand:texelFetch(WorldDepth,p,0).r;legacy=1.0-depth;}
+            """,List.of("WorldDepth","HandDepth"),List.of(GpuFormat.R32_FLOAT,GpuFormat.R32_FLOAT),false);
         legacyDepthProgram.compile();
         prepareLegacyDepthConversion();
     }
@@ -509,7 +518,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         boolean resized = sceneWidth != scene.width || sceneHeight != scene.height;
         if (resized) allocateTargets(scene.width, scene.height);
         if (resized && compute != null) compute.resizeImages(scene.width, scene.height);
-        if(compute!=null)compute.inputs(scene.width,scene.height,source->pack.legacy()!=null&&SCENE_DEPTHS.contains(source)?legacyDepthInput(source,scene):input(source,scene),this::computeInputSampler);
+        if(compute!=null)compute.inputs(scene.width,scene.height,(source,sampled)->!sampled?storageInput(source,scene):pack.legacy()!=null&&SCENE_DEPTHS.contains(source)?legacyDepthInput(source,scene):input(source,scene),this::computeInputSampler);
         if (textures.size() != pack.textures().size()) uploadTextures();
         if(pack.legacy()!=null){
             if(shadows==null)emptyLegacyShadow();
@@ -530,7 +539,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             resetRequested = false;
         }
         boolean clearNext=pack.legacy()==null;
-        targets.values().forEach(target -> target.beginFrame(encoder,clearNext));
+        if(!reset)targets.values().forEach(target -> target.beginFrame(encoder,clearNext));
         invalidateFrozenInputs();
         if(translucentDepth!=null)encoder.clearDepthTexture(translucentDepth.texture,0.0);
         peeledDepths.forEach(depth->encoder.clearDepthTexture(depth.texture,0.0));
@@ -593,10 +602,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private void warmEffects(){
         if((effectsWarmed&&effectPreparation.isEmpty())||pack.legacy()==null)return;
         if(!effectsQueued){effectsQueued=true;
-        for(int id:legacyMaterialIds().renderedIds())effectPreparation.add(()->drawMaterials.prepare(id));
+        effectPreparation.add(()->drawMaterials.prepareAll(legacyMaterialIds().renderedIds()));
         for(var pipeline:net.minecraft.client.renderer.RenderPipelines.requiredPipelines()){
             String vertex=org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline);GeometryStage stage=null;
-            if(pipeline.getShaderDefines().flags().contains("IS_GUI"))continue;
+            if(pipeline.getShaderDefines().flags().contains("IS_GUI")||PipelineShaders.orderIndependent(pipeline))continue;
             if(vertex.equals("core/particle"))stage=pipeline.getLocation().getPath().contains("weather")?GeometryStage.WEATHER:GeometryStage.PARTICLE;
             else if(vertex.equals("core/glint"))stage=GeometryStage.GLINT;
             else if(vertex.equals("core/item"))stage=GeometryStage.ENTITY;
@@ -651,6 +660,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     /** A world frame is prepared: Minecraft's world passes route through {@link WorldRenderPass}. */
     public boolean worldFrameActive(){return framePrepared;}
     public boolean terrainEnabled(){return pack.terrain()!=null;}
+    public boolean terrainReplaces(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){return pack.terrain()!=null&&TerrainProgram.replaces(pack,pipeline);}
     /** The geometry stage of one of this renderer's geometry programs, or null. */
     public GeometryStage geometryStageOf(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){var program=geometryPipelines.get(pipeline);return program==null?null:program.stage;}
     /** Sky, particle, cloud and weather draws, identified by pipeline now that 26.3 shares their passes. */
@@ -676,7 +686,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         boolean translucent=TranslucentHooks.active()&&pack.translucent()!=null;
         boolean surface=translucent&&TranslucentHooks.surface();
         if(translucent&&!(captured.contains("OpaqueColor")&&captured.contains("OpaqueDepth")))throw new IllegalStateException("Opaque inputs must be captured before translucent draws.");
-        flushMips(); // Inputs bound inside the pass cannot build mip chains once it is open.
+        flushMips(TranslucentHooks.translucentGroup()?"terrain:translucent":"terrain:opaque");
         var descriptor = RenderPassDescriptor.builder(label)
                 .withDepthAttachment(surface?surfaceDepth(TranslucentHooks.layer()).view:depth,surface?java.util.OptionalDouble.empty():clearDepth)
                 .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
@@ -751,7 +761,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     public RenderPass specialPass(GeometryStage stage,CommandEncoder encoder,java.util.function.Supplier<String> label,GpuTextureView color,Optional<org.joml.Vector4fc> clear,GpuTextureView depth,java.util.OptionalDouble clearDepth) {
         if(!framePrepared||!pack.geometry().containsKey(stage.key)||depth==null||color.getWidth(0)!=sceneWidth||color.getHeight(0)!=sceneHeight)return null;
-        flushMips();
+        flushMips("special:"+stage.key);
         var descriptor=RenderPassDescriptor.builder(label).withDepthAttachment(depth,clearDepth)
             .withRenderArea(new RenderPass.RenderArea(0,0,sceneWidth,sceneHeight));
         if(pack.legacy()==null||pack.geometry().get(stage.key).outputs().size()<8)descriptor.withColorAttachment(color,clear);
@@ -779,12 +789,20 @@ public final class VulkanPackRenderer implements AutoCloseable {
             GpuTextureView color, Optional<org.joml.Vector4fc> clearColor, GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         var geometry = pack.geometry().get(stage.key);
         if (geometry == null || !framePrepared) return null;
-        if (color.getWidth(0) != sceneWidth || color.getHeight(0) != sceneHeight || depth == null) {
-            throw new IllegalStateException("Geometry attachment dimensions/depth do not match the prepared world frame.");
+        if (color.getWidth(0) != sceneWidth || color.getHeight(0) != sceneHeight) {
+            throw new IllegalStateException("Geometry color attachment dimensions do not match the prepared world frame.");
         }
-        flushMips();
-        var descriptor = RenderPassDescriptor.builder(label).withDepthAttachment(depth, clearDepth)
+        flushMips("geometry:"+stage.key);
+        var descriptor = RenderPassDescriptor.builder(label)
                 .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
+        // See-through geometry deliberately has no depth attachment. Preserve that
+        // choice instead of rejecting the pass or attaching the world's depth buffer.
+        if (depth != null) {
+            if (depth.getWidth(0) != sceneWidth || depth.getHeight(0) != sceneHeight) {
+                throw new IllegalStateException("Geometry depth attachment dimensions do not match the prepared world frame.");
+            }
+            descriptor.withDepthAttachment(depth, clearDepth);
+        }
         if(pack.legacy()==null||geometry.outputs().size()<8)descriptor.withColorAttachment(color,clearColor);
         for (String output : geometry.outputs()) descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(geometry.outputs());
@@ -814,6 +832,8 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     private java.util.Set<String> freezeLegacyInputs(List<String> outputs){
         if(pack.legacy()==null)return java.util.Set.of();
+        // Snapshot before the first writer even if a different geometry stage is the
+        // eventual reader. Unlike mip demand, feedback ownership is cross-stage.
         var frozen=feedbackSources.computeIfAbsent(outputs,key->{
             var sources=new java.util.HashSet<String>();
             for(String output:key)if(legacyInputSources.contains(output))sources.add(output);
@@ -834,6 +854,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
         return frozen;
     }
     private void targetWritten(String name){targetWrites.put(name,++writeGeneration);}
+    private void storageInputWritten(String source){
+        var target=targets.get(source);
+        if(target!=null){target.invalidateMips();targetWritten(source);frozenGeneration.remove(source);}
+        else if(shadows!=null)shadows.colorWritten(source);
+    }
     private void invalidateFrozenInputs(){frozenGeneration.clear();}
     void bindLegacyPipeline(RenderPass pass,com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){
         if(pack.legacy()==null)return;
@@ -958,10 +983,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var plan=passPlan(index);
         uniforms.updatePass(plan.vw(),plan.vh(),index);
         var descriptor=RenderPassDescriptor.builder(()->"Lumen "+spec.stage()+" "+spec.name()).withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(plan.vx(),plan.vy(),plan.vw(),plan.vh()));
-        if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.outputs())encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);}
+        if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.preserve()){encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.preservationBytes+=(long)target.width*target.height*target.current().texture.getFormat().blockSize();}}
         for(var target:plan.outputs())descriptor.withColorAttachment(target.next().mips.getFirst());
         // Resolve inputs first: building a stale mip chain needs its own render passes.
-        var views=new GpuTextureView[plan.inputs().length];
+        var views=plan.views();
         for(int i=0;i<views.length;i++){var input=plan.inputs()[i];views[i]=input.originalDepth()?legacyDepthInput(input.source(),scene):input(input.source(),scene);}
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));uniforms.bind(pass);if(shadows!=null)shadows.bind(pass);
@@ -1000,25 +1025,18 @@ public final class VulkanPackRenderer implements AutoCloseable {
         boolean fullArea=vx==0&&vy==0&&vw==width&&vh==height&&outputs.stream().allMatch(target->target.width==width&&target.height==height);
         // Blended passes read their destination, which the copy initialises.
         boolean blended=pack.legacy()!=null&&pack.legacy().properties().keySet().stream().anyMatch(key->key.equals("blend."+spec.name())||key.startsWith("blend."+spec.name()+"."));
-        boolean copy=pack.legacy()!=null&&!spec.outputs().stream().allMatch(name->name.equals("legacyNoOutput"))&&(blended||!overwritesOutputs(spec,fullArea));
-        var inputs=spec.inputs().entrySet().stream().map(entry->InputPlan.of(entry.getKey(),entry.getValue(),pack,true)).toArray(InputPlan[]::new);
-        return passPlans[index]=new PassPlan(inputs,vx,vy,vw,vh,outputs,List.copyOf(flips),copy,List.copyOf(written));
-    }
-    private static final java.util.regex.Pattern DISCARD=java.util.regex.Pattern.compile("\\bdiscard\\b");
-    /**
-     * Original pack outputs are initialised at the top of main, so a pass that covers every
-     * pixel of every output and never discards fully replaces next(); copying current() into
-     * it first only preserves pixels that are about to be overwritten.
-     */
-    private static boolean overwritesOutputs(NativeShaderPack.Pass spec,boolean fullArea){
-        String fragment=spec.fragmentSource();
-        if(!fullArea||fragment==null||DISCARD.matcher(fragment).find())return false;
-        for(int location=0;location<spec.outputs().size();location++){
-            String output="lumen_legacyOutput"+location;
-            if(!java.util.regex.Pattern.compile("layout\\(location="+location+"\\) out \\w+ "+output+";").matcher(fragment).find())return false;
-            if(!java.util.regex.Pattern.compile("void main\\(\\)\\{(?:lumen_legacyOutput\\d+=\\w+\\(0,0,0,1\\);)*"+output+"=").matcher(fragment).find())return false;
+        var preserve=new ArrayList<NamedTarget>();
+        if(pack.legacy()!=null){
+            var reflected=pack.legacy().programs().get(spec.name()+".fsh");
+            boolean extraStages=LegacyGraphicsStages.present(pack.legacy(),spec.name());
+            var vertex=pack.legacy().programs().get(spec.name()+".vsh");
+            boolean fullCoverage=vertex!=null&&"true".equals(vertex.directives().get("lumen.fullscreenUnitQuad"));
+            for(int location=0;location<outputs.size();location++)if(!spec.outputs().get(location).equals("legacyNoOutput")
+                    &&(blended||!fullArea||!fullCoverage||extraStages||reflected==null||!"true".equals(reflected.directives().get("lumen.initializedOutput."+location))))preserve.add(outputs.get(location));
         }
-        return true;
+        boolean copy=!preserve.isEmpty();
+        var inputs=spec.inputs().entrySet().stream().map(entry->InputPlan.of(entry.getKey(),entry.getValue(),pack,true)).toArray(InputPlan[]::new);
+        return passPlans[index]=new PassPlan(inputs,vx,vy,vw,vh,outputs,List.copyOf(flips),copy,List.copyOf(written),new GpuTextureView[inputs.length],List.copyOf(preserve));
     }
     private void diagnosticPassImage(String passName,String output){
         var image=targets.get(output).current().texture;
@@ -1041,12 +1059,19 @@ public final class VulkanPackRenderer implements AutoCloseable {
         char index=source.charAt(prefix.length());return index>=first&&index<=last?index-'0':-1;
     }
     private GpuTextureView input(String source, RenderTarget scene) { return input(source,scene,true); }
+    private GpuTextureView storageInput(String source,RenderTarget scene){
+        var target=targets.get(source);if(target!=null)return target.current().mips.getFirst();
+        int color=indexedSource(source,"ShadowColor",'0','7');
+        if(shadows!=null&&color>=0)return shadows.colorStorageView(color);
+        return input(source,scene,false);
+    }
     /** {@code buildMips} is false inside an open render pass, where gbuffer passes already flushed stale chains. */
     private GpuTextureView input(String source, RenderTarget scene, boolean buildMips) {
         if(source.equals("DistantDepthEmpty"))return legacyDepthTarget("Empty",scene.width,scene.height).view;
         // Converted LOD depth once Distant Horizons drew this frame; otherwise every pixel is beyond the LODs.
         if(source.equals("DistantDepth")||source.equals("DistantOpaqueDepth"))return legacyDepthTarget(captured.contains(source)?source:"Empty",scene.width,scene.height).view;
         int shadowColor=indexedSource(source,"ShadowColor",'0','7');
+        if(buildMips&&shadows!=null)shadows.ensureMips(source);
         if(pack.legacy()!=null&&shadows==null&&source.startsWith("Shadow")){
             if(shadowColor>=0){ensureLegacyWhite();return legacyWhite.view;}
             if(SHADOW_DEPTHS.contains(source))return emptyLegacyShadow();
@@ -1123,35 +1148,66 @@ public final class VulkanPackRenderer implements AutoCloseable {
 
     private void invalidateMips(NamedTarget target) { target.invalidateMips(); }
     /** Builds the mip chain only when level 0 changed since it was last built. */
-    private void ensureMips(NamedTarget target) {
+    void ensureMips(NamedTarget target) {
         if (target.mipLevels == 1 || !target.mipsStale()) return;
         generateMips(target);
+        if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.mipChains++;
         target.mipsGenerated();
     }
-    void flushMips() { for (var target : targets.values()) ensureMips(target); }
+    private Map<String,List<String>> mipDemand;
+    void flushMips(String family) {
+        if(pack.legacy()==null){
+            // Native geometry has a fixed shadow ABI; conservatively prepare all its maps.
+            if(shadows!=null&&!family.equals("shadow:casters"))shadows.ensureAllMips();
+            return;
+        }
+        if(mipDemand==null)mipDemand=org.enyo.lumen.client.pack.LegacyMipDemand.plan(pack.legacy());
+        for(String source:mipDemand.getOrDefault(family,List.of())){
+            var target=targets.get(source);if(target!=null)ensureMips(target);
+            else if(shadows!=null)shadows.ensureMips(source);
+        }
+    }
     private void generateMips(NamedTarget target) {
         if (target.mipLevels == 1) return;
         var format = target.current().texture.getFormat();
-        var program = mipProgram(format);
-        program.compile();
+        var areaProgram = mipProgram(format,false);
+        var evenProgram = mipProgram(format,true);
+        areaProgram.compile();evenProgram.compile();
+        var areaPipeline=NativePipelines.resolve(areaProgram.pipeline);
+        var evenPipeline=NativePipelines.resolve(evenProgram.pipeline);
+        var image=target.current();
+        var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         for (int level = 1; level < target.mipLevels; level++) {
-            try (var pass = encoder.createRenderPass(() -> "Lumen mipmap", target.current().mips.get(level), Optional.empty())) {
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));
-                pass.setUniform("Source", target.current().mips.get(level - 1), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            int sourceWidth=Math.max(1,target.width>>(level-1)),sourceHeight=Math.max(1,target.height>>(level-1));
+            try (var pass = encoder.createRenderPass(image.mipPasses.get(level-1))) {
+                pass.setPipeline(evenMipSize(sourceWidth,sourceHeight)?evenPipeline:areaPipeline);
+                pass.setUniform("Source", image.mips.get(level - 1), sampler);
                 pass.draw(3, 1, 0, 0);
             }
         }
     }
-    private ShaderProgram mipProgram(GpuFormat format) {
-        return mipPrograms.computeIfAbsent(format, key -> new ShaderProgram(generation + "/mip_" + key.name().toLowerCase(Locale.ROOT),
-                ShaderProgram.FULLSCREEN_VERTEX, ShaderProgram.MIP_FRAGMENT, List.of("Source"), List.of(key), false));
+    static boolean evenMipSize(int width,int height){return (width==1||(width&1)==0)&&(height==1||(height&1)==0);}
+    private ShaderProgram mipProgram(GpuFormat format,boolean even) {
+        // Float32 filtering is optional on Vulkan devices. Keep texelFetch reduction as fallback.
+        // lumen.benchmark.areaMips: A/B switch for frame-time comparisons.
+        even=even&&!Boolean.getBoolean("lumen.benchmark.areaMips");
+        even=even&&linearMipFormats.computeIfAbsent(format,key->{
+            var device=(com.mojang.renderpearl.backend.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
+            try(var stack=org.lwjgl.system.MemoryStack.stackPush()){
+                var properties=org.lwjgl.vulkan.VkFormatProperties.calloc(stack);
+                org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties(device.vkDevice().getPhysicalDevice(),com.mojang.renderpearl.backend.vulkan.VulkanConst.toVk(key),properties);
+                return (properties.optimalTilingFeatures()&org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)!=0;
+            }
+        });
+        return mipPrograms.computeIfAbsent(new MipKey(format,even), key -> new ShaderProgram(generation + "/mip_" + key.format().name().toLowerCase(Locale.ROOT)+(key.even()?"_even":"_area"),
+                ShaderProgram.FULLSCREEN_VERTEX, key.even()?ShaderProgram.EVEN_MIP_FRAGMENT:ShaderProgram.MIP_FRAGMENT, List.of("Source"), List.of(key.format()), false));
     }
 
     private long shadowAllocationBytes() {
         var shadow=pack.shadow();long total=0;
         for(int size=shadow.resolution();size>0;size>>=1){total+=(long)size*size*(shadow.depthMipmaps()?12:8);if(!shadow.depthMipmaps())break;}
-        for(var color:shadow.colors())for(int size=shadow.resolution();size>0;size>>=1){total+=(long)size*size*GpuFormat.valueOf(color.format()).blockSize()*2;if(!color.mipmaps())break;}
+        for(var color:shadow.colors())for(int size=shadow.resolution();size>0;size>>=1){total+=(long)size*size*GpuFormat.valueOf(color.format()).blockSize();if(!color.mipmaps())break;}
         return total;
     }
     private void uploadTextures() {

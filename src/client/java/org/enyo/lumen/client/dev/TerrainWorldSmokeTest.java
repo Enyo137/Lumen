@@ -56,6 +56,7 @@ public final class TerrainWorldSmokeTest implements FabricClientGameTest {
             var reload = context.computeOnClient(client -> client.reloadResourcePacks());
             context.waitFor(client -> reload.isDone(), 600);
             reload.join();
+            context.waitFor(client -> client.gui.overlay() == null, 600); // 26.3 skips world frames under the reload overlay.
             context.waitTicks(5);
             verifyBuffers(context);
             context.runOnClient(client -> {
@@ -71,6 +72,7 @@ public final class TerrainWorldSmokeTest implements FabricClientGameTest {
             verifyBuffers(context);
             context.getInput().lookAt(0, -80);
             context.waitTicks(5);
+            context.takeScreenshot("lumen-terrain-sky");
             verifyBuffers(context, false);
             context.getInput().lookAt(0, 45);
             context.waitTicks(5);
@@ -164,7 +166,7 @@ public final class TerrainWorldSmokeTest implements FabricClientGameTest {
                             }
                         }
                         if (geometry && covered < 100) throw new AssertionError("Terrain attachment has no meaningful geometry: " + name + ", " + covered);
-                        if (!geometry && covered != 0) throw new AssertionError("Stale terrain attachment looking at sky: " + name + ", " + covered);
+                        if (!geometry && covered != 0) throw new AssertionError("Stale terrain attachment looking at sky: " + name + ", " + covered + " of " + pixels + " pixels, pitch " + net.minecraft.client.Minecraft.getInstance().player.getXRot());
                         if (geometry && name.equals("terrainHdr") && maximum <= 1) throw new AssertionError("Terrain HDR was clamped or not lit: " + maximum);
                         LumenClient.LOGGER.info("LUMEN_TERRAIN_SMOKE: {} verified, {} covered pixels, max {}", name, covered, maximum);
                     } catch (Throwable exception) { error.compareAndSet(null, exception); }

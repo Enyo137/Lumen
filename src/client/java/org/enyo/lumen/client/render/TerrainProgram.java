@@ -26,12 +26,21 @@ public final class TerrainProgram {
     private final int surfaceLayer;
     final LegacyDraw legacy;
 
+    /** The chunk layer a native terrain pipeline draws: solid, cutout or translucent. */
+    static String layer(RenderPipeline original) {
+        String path = original.getLocation().getPath().replace("_multidraw", "");
+        return path.endsWith("translucent_terrain") ? "translucent" : path.endsWith("cutout_terrain") ? "cutout" : "solid";
+    }
+    /** Whether the pack replaces this layer; other layers keep drawing natively into the main target. */
+    static boolean replaces(NativeShaderPack pack, RenderPipeline original) {
+        String layer = layer(original);
+        return pack.legacy() != null || pack.terrain().layers().contains(layer) || layer.equals("translucent") && pack.translucent() != null;
+    }
     TerrainProgram(String generation, int index, RenderPipeline original, NativeShaderPack pack) {
         this.pack = pack; this.original = original;
         materials = pack.materials() != null;
         sodium = original.getLocation().getNamespace().equals("sodium");
-        String path = original.getLocation().getPath().replace("_multidraw", "");
-        layer = path.endsWith("translucent_terrain") ? "translucent" : path.endsWith("cutout_terrain") ? "cutout" : "solid";
+        layer = layer(original);
         dedicated=layer.equals("translucent")&&pack.translucent()!=null;
         surface=dedicated&&TranslucentHooks.surface();
         surfaceLayer=surface?TranslucentHooks.layer():0;
@@ -104,7 +113,9 @@ public final class TerrainProgram {
     private LumenPipelineBuilder.Sources sources(String nativeVertex,String nativeFragment){
         if(legacy!=null)return new LumenPipelineBuilder.Sources(legacy.vertexSource(nativeVertex,LegacyDraw.format(original),true,false),fragment(),List.of());
         if(!enabled)return new LumenPipelineBuilder.Sources(nativeVertex,nativeFragment,List.of());
-        return new LumenPipelineBuilder.Sources(StorageShader.decorate(deform(adaptVertex(nativeVertex, sodium, fragmentInputs),terrain.vertexSource(),sodium),pack,null),fragment(),List.of());
+        String vertex=StorageShader.decorate(deform(adaptVertex(nativeVertex, sodium, fragmentInputs),terrain.vertexSource(),sodium),pack,null);
+        if(sodium)vertex=VegetationCulling.legacyVertex(vertex,false,false);
+        return new LumenPipelineBuilder.Sources(vertex,fragment(),List.of());
     }
 
     private String fragment() {
@@ -134,6 +145,7 @@ public final class TerrainProgram {
     }
 
     public static String adaptVertex(String source, boolean sodium, java.util.Set<String> fragmentInputs) {
+        if(sodium)source=VegetationCulling.withoutNativeRejection(source);
         var main = java.util.regex.Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)").matcher(source);
         if (!main.find()) throw new IllegalStateException("Unrecognized native terrain main function.");
         String renamed = main.replaceFirst("void lumen_native_main()");
@@ -146,7 +158,7 @@ public final class TerrainProgram {
                 LumenTerrainUV = _vert_tex_diffuse_coord + _vert_tex_diffuse_coord_bias * u_TexCoordShrink;
                 LumenTerrainColor = _vert_color;
                 LumenTerrainLight = _vert_tex_light_coord;
-                LumenTerrainFlags = _material_params;
+                LumenTerrainFlags = _material_params & 7u;
                 """ : """
                 LumenTerrainPosition = Position + vec3(ChunkPosition - CameraBlockPos) + CameraOffset;
                 LumenTerrainUV = UV0;

@@ -108,7 +108,7 @@ public final class ShaderLoadingSmokeTest implements FabricClientGameTest {
                     throw new AssertionError("Cancel did not disable shaders and retain the connection");
                 var chat = new net.minecraft.client.gui.screens.ChatScreen("/lumen select Lumen-Terrain", false);
                 client.gui.setScreen(chat);
-                chat.keyPressed(new net.minecraft.client.input.KeyEvent(257, 0, 0));
+                chat.keyPressed(new net.minecraft.client.input.KeyEvent(40, 13, 0) /* 26.3 SDL Return */);
             });
             context.waitFor(client -> client.gui.screen() instanceof ShaderLoadingScreen, 40);
             context.runOnClient(client -> client.gui.screen().onClose());

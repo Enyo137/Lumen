@@ -1,5 +1,15 @@
 # Rendering and dimension preparation
 
+The [2026-10-21 Iris performance audit](iris-performance-2026-10-21.md) records
+all twenty comparison candidates, expression measurements, GPU checks and
+unresolved validation/backend limitations. It does not claim a game FPS gain.
+
+When Minecraft loses window focus (including Alt+Tab), Lumen caps rendering at
+60 FPS to leave more CPU/GPU time for other applications. Lower user limits and
+Minecraft's stricter minimized/AFK limits still apply. Returning focus restores
+the normal frame limit automatically without changing the saved video setting.
+World and shader resources stay loaded for a smooth return to the game.
+
 Selecting a pack from the menu saves the selection without compiling it. Joining
 a world or server opens a dedicated loading screen. Pack reads and translation run
 on a worker; GPU compilation begins after two rendered loading-screen frames and
@@ -61,7 +71,7 @@ reduced by these optimizations.
 
 Lumen passes a persistent Vulkan pipeline cache to graphics and compute pipeline
 creation, including its Sodium terrain variants. Driver cache snapshots live in
-`cache/lumen/driver-mc26.2-v1`. The key includes GPU vendor/device, driver version
+`cache/lumen/driver-mc26.3-v1`. The key includes GPU vendor/device, driver version
 and Vulkan cache UUID. Files have a checksum and validated Vulkan header and are
 bounded to 256 MiB. Missing, damaged, incompatible or unwritable caches fall back
 to ordinary compilation. GPU snapshots are taken on the render thread; atomic
@@ -227,3 +237,33 @@ pipeline preparation remains expensive for these packs.
 
 The final Complementary fix build passed all 186 unit tests and the extended
 shader-loading smoke test, including cancellation and live network-thread replies.
+
+## Long render distances: conservative caster broad phase
+
+Sodium shadow collection now tests each resident region's full bounds against the
+existing caster volume before reading its 256 section flags. Rejected regions
+allocate no caster list; intersecting regions allocate a list only on the first
+accepted section. This reduces CPU collection work when terrain render distance
+extends well beyond the pack's shadow volume, particularly above ten chunks.
+It does not shorten the authored shadow distance or reuse scene visibility:
+off-screen casters remain eligible, including legacy packs' conservative vertical
+range. It changes neither chunk meshes nor rebuild scheduling. Existing Sodium
+scene frustum/occlusion culling remains responsible for opaque terrain visibility.
+
+The Vegetation page now offers 160, 192 and 256 block starting distances (10, 12
+and 16 chunks), followed by the existing shorter presets. OFF remains the default;
+160 is the first enabled preset. Removal is distributed over the following 16
+blocks using the existing stable block hash. Apply and Reload Resources to use
+new values. This selective vertex-stage optimization saves raster/fragment work,
+not terrain draw submissions or vertex fetches. It preserves the existing pack
+compatibility and shadow safeguards. No general distant leaves/crops/terrain
+removal is enabled.
+
+Validation for this follow-up: automated native and legacy camera tests enumerate
+region/section bounds at positive, negative and fractional camera coordinates,
+checking that hierarchical rejection never loses an accepted leaf section and
+that distant regions are rejected. Live scenes above ten chunks and matched GPU
+frame-time measurements have not been run for this follow-up; no FPS gain or
+visual parity is claimed.
+
+The [2026-10-22 follow-up](render-performance-2026-10-22.md) records the coverage proof, single shadow preparation per frame, narrower mip demand, live allocation measurements, and preparation scheduling evidence.

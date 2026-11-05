@@ -33,9 +33,18 @@ final class LegacyCustomUniforms implements AutoCloseable {
         }
     }
     private final java.util.Map<String,ParsedInput> inputs=new java.util.HashMap<>();
+    private final java.util.Set<String> required=new java.util.HashSet<>();
+    private final boolean needsBiome;
+    private final java.util.Map<String,org.joml.Matrix4f> matrices=new java.util.HashMap<>(),matrixScratch=new java.util.HashMap<>();
+    private final java.util.Map<String,org.joml.Vector3f> vectors=new java.util.HashMap<>();
+    private boolean needs(String name){return required.contains(name)||required.contains(name+"Inverse");}
+    boolean requires(String name){return required.contains(name);}
+    private org.joml.Matrix4f matrix(String name){return matrixScratch.computeIfAbsent(name,ignored->new org.joml.Matrix4f());}
     final GpuBuffer buffer;
     LegacyCustomUniforms(LegacyPack pack){
         expressions=new LegacyExpressions(pack.properties());
+        for(String name:expressions.externalInputs()){var parsed=ParsedInput.parse(name);inputs.put(name,parsed);required.add(parsed.base());}
+        needsBiome=required.stream().anyMatch(name->name.equals("biome")||name.startsWith("biome_")||name.equals("temperature")||name.equals("rainfall"));
         try{shadowSpec=org.enyo.lumen.client.pack.LegacyDrawPrograms.shadow(pack);}catch(java.io.IOException e){throw new IllegalArgumentException(e);}
         int bytes=expressions.byteSize();
         data=ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
@@ -46,39 +55,40 @@ final class LegacyCustomUniforms implements AutoCloseable {
         if(!valid)previousCamera.set(context.camera());
         var biomeRegistry=level==null?null:level.registryAccess().lookupOrThrow(Registries.BIOME);
         if (biomeRegistryIdentity != biomeRegistry) { biomeRegistryIdentity = biomeRegistry; biomeConstants.clear(); }
-        var biome=level==null?null:level.getBiome(BlockPos.containing(context.camera().x,context.camera().y,context.camera().z));
-        var matrices=new java.util.HashMap<String,org.joml.Matrix4f>();
+        var biome=level==null||!needsBiome?null:level.getBiome(BlockPos.containing(context.camera().x,context.camera().y,context.camera().z));
+        matrices.clear();vectors.clear();
         matrices.put("gbufferModelView",context.legacyView());
-        matrices.put("gbufferProjection",new org.joml.Matrix4f().m22(-2).m32(1).mul(context.baseProjection()));
-        if(!valid){previousView.set(matrices.get("gbufferModelView"));previousProjection.set(matrices.get("gbufferProjection"));}
+        if(needs("gbufferProjection")||needs("gbufferPreviousProjection"))matrices.put("gbufferProjection",matrix("gbufferProjection").identity().m22(-2).m32(1).mul(context.baseProjection()));
+        if(!valid){previousView.set(matrices.get("gbufferModelView"));if(matrices.containsKey("gbufferProjection"))previousProjection.set(matrices.get("gbufferProjection"));}
         matrices.put("gbufferPreviousModelView",previousView);matrices.put("gbufferPreviousProjection",previousProjection);
-        matrices.put("shadowModelView",new org.joml.Matrix4f());matrices.put("shadowProjection",new org.joml.Matrix4f());
-        if(shadowSpec!=null){shadowCamera.update(context,shadowSpec);shadowCamera.legacy(context,shadowSpec);matrices.put("shadowModelView",new org.joml.Matrix4f(shadowCamera.view));matrices.put("shadowProjection",new org.joml.Matrix4f().m22(2).m32(-1).mul(shadowCamera.projection));}
+        if(needs("shadowModelView")||needs("shadowProjection")){
+            matrices.put("shadowModelView",matrix("shadowModelView").identity());matrices.put("shadowProjection",matrix("shadowProjection").identity());
+            if(shadowSpec!=null){shadowCamera.update(context,shadowSpec);shadowCamera.legacy(context,shadowSpec);matrices.get("shadowModelView").set(shadowCamera.view);matrices.get("shadowProjection").m22(2).m32(-1).mul(shadowCamera.projection);}
+        }
         float rotation=shadowSpec==null?0:(float)Math.toRadians(shadowSpec.sunPathRotation());
-        var vectors=new java.util.HashMap<String,org.joml.Vector3f>();
-        vectors.put("sunPosition",celestial(context,context.sunAngle(),rotation));vectors.put("moonPosition",celestial(context,context.moonAngle(),rotation));
-        vectors.put("upPosition",context.legacyView().transformDirection(new org.joml.Vector3f(0,100,0)));
-        vectors.put("shadowLightPosition",new org.joml.Vector3f(vectors.get(Math.cos(context.sunAngle())>0?"sunPosition":"moonPosition")));
+        if(needs("sunPosition"))vectors.put("sunPosition",celestial(context,context.sunAngle(),rotation));if(needs("moonPosition"))vectors.put("moonPosition",celestial(context,context.moonAngle(),rotation));
+        if(needs("upPosition"))vectors.put("upPosition",context.legacyView().transformDirection(new org.joml.Vector3f(0,100,0)));
+        if(needs("shadowLightPosition"))vectors.put("shadowLightPosition",celestial(context,Math.cos(context.sunAngle())>0?context.sunAngle():context.moonAngle(),rotation));
         var camera=context.camera();
-        vectors.put("cameraPositionInt",new org.joml.Vector3f((float)Math.floor(camera.x),(float)Math.floor(camera.y),(float)Math.floor(camera.z)));
-        vectors.put("cameraPositionFract",new org.joml.Vector3f((float)(camera.x-Math.floor(camera.x)),(float)(camera.y-Math.floor(camera.y)),(float)(camera.z-Math.floor(camera.z))));
-        vectors.put("previousCameraPositionInt",new org.joml.Vector3f((float)Math.floor(previousCamera.x),(float)Math.floor(previousCamera.y),(float)Math.floor(previousCamera.z)));
-        vectors.put("previousCameraPositionFract",new org.joml.Vector3f((float)(previousCamera.x-Math.floor(previousCamera.x)),(float)(previousCamera.y-Math.floor(previousCamera.y)),(float)(previousCamera.z-Math.floor(previousCamera.z))));
-        vectors.put("skyColor",new org.joml.Vector3f(((context.skyColor()>>16)&255)/255f,((context.skyColor()>>8)&255)/255f,(context.skyColor()&255)/255f));
-        vectors.put("fogColor",new org.joml.Vector3f(context.fogColor().x,context.fogColor().y,context.fogColor().z));
+        if(needs("cameraPositionInt"))vectors.put("cameraPositionInt",new org.joml.Vector3f((float)Math.floor(camera.x),(float)Math.floor(camera.y),(float)Math.floor(camera.z)));
+        if(needs("cameraPositionFract"))vectors.put("cameraPositionFract",new org.joml.Vector3f((float)(camera.x-Math.floor(camera.x)),(float)(camera.y-Math.floor(camera.y)),(float)(camera.z-Math.floor(camera.z))));
+        if(needs("previousCameraPositionInt"))vectors.put("previousCameraPositionInt",new org.joml.Vector3f((float)Math.floor(previousCamera.x),(float)Math.floor(previousCamera.y),(float)Math.floor(previousCamera.z)));
+        if(needs("previousCameraPositionFract"))vectors.put("previousCameraPositionFract",new org.joml.Vector3f((float)(previousCamera.x-Math.floor(previousCamera.x)),(float)(previousCamera.y-Math.floor(previousCamera.y)),(float)(previousCamera.z-Math.floor(previousCamera.z))));
+        if(needs("skyColor"))vectors.put("skyColor",new org.joml.Vector3f(((context.skyColor()>>16)&255)/255f,((context.skyColor()>>8)&255)/255f,(context.skyColor()&255)/255f));
+        if(needs("fogColor"))vectors.put("fogColor",new org.joml.Vector3f(context.fogColor().x,context.fogColor().y,context.fogColor().z));
         var eye=BlockPos.containing(context.camera().x,context.camera().y,context.camera().z);
-        vectors.put("eyeBrightness",new org.joml.Vector3f(level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,eye)*16,level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.SKY,eye)*16,0));
-        var lightning=EnvironmentInputs.lightningPosition(level,context);
-        vectors.put("eyeBrightnessSmooth",environment.legacyEyeBrightnessSmooth());
+        if(needs("eyeBrightness"))vectors.put("eyeBrightness",new org.joml.Vector3f(level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,eye)*16,level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.SKY,eye)*16,0));
+        var lightning=needs("lightningBoltPosition")?EnvironmentInputs.lightningPosition(level,context):null;
+        if(needs("eyeBrightnessSmooth"))vectors.put("eyeBrightnessSmooth",environment.legacyEyeBrightnessSmooth());
         int biomeCategory=biome==null?0:LegacyBiomeInputs.category(biome::is);
         float rainfall=biome==null?0:LegacyBiomeInputs.rainfall(biome.value());
-        var values=expressions.evaluate(name->{
+        expressions.evaluateAndWrite(data,name->{
             var input=inputs.computeIfAbsent(name,ParsedInput::parse);
             if(input.constant()!=null)return input.constant();
             if(input.lightning()>=0)return lightning.get(input.lightning());
             if(input.matrixColumn()>=0){
                 var matrix=matrices.get(input.base());
-                if(matrix==null&&input.base().endsWith("Inverse")){var original=matrices.get(input.base().substring(0,input.base().length()-7));if(original!=null){matrix=new org.joml.Matrix4f(original).invert();matrices.put(input.base(),matrix);}}
+                if(matrix==null&&input.base().endsWith("Inverse")){var original=matrices.get(input.base().substring(0,input.base().length()-7));if(original!=null){matrix=matrix(input.base()).set(original).invert();matrices.put(input.base(),matrix);}}
                 if(matrix!=null)return matrix.get(input.matrixColumn(),input.matrixRow());
             }
             if(input.vector()>=0){var vector=vectors.get(input.base());if(vector!=null)return vector.get(input.vector());}
@@ -134,8 +144,7 @@ final class LegacyCustomUniforms implements AutoCloseable {
             };
         },delta,!valid);
         previousCamera.set(context.camera());
-        previousView.set(matrices.get("gbufferModelView"));previousProjection.set(matrices.get("gbufferProjection"));
-        expressions.write(data,values);
+        previousView.set(matrices.get("gbufferModelView"));if(matrices.containsKey("gbufferProjection"))previousProjection.set(matrices.get("gbufferProjection"));
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data);
     }
     @Override public void close(){buffer.close();}

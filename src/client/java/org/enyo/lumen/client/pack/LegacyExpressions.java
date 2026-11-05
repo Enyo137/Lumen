@@ -14,6 +14,26 @@ public final class LegacyExpressions {
     private final Map<String,String> declaredTypes=new HashMap<>();
     private record SmoothKey(String expression,int id){}
     private final Map<SmoothKey,Double> smoothed=new HashMap<>();
+    private final List<Reference> references=new ArrayList<>();
+    private final Map<String,Integer> slots=new HashMap<>();
+    private Node[] nodes;
+    private String[] names;
+    private String[] kinds;
+    private Frame reusableFrame;
+    private final class Reference implements Node {
+        private String name;
+        private int slot=-1;
+        Reference(String name){this.name=name;references.add(this);}
+        void bind(){
+            int dot=name.lastIndexOf('.');
+            if(dot>0&&vectorSizes.containsKey(name.substring(0,dot))){
+                String component=name.substring(dot+1);
+                if(component.length()==1){int index="rgba".indexOf(component.charAt(0));if(index<0)index="0123".indexOf(component.charAt(0));if(index>=0)name=name.substring(0,dot+1)+"xyzw".charAt(index);}
+            }
+            slot=slots.getOrDefault(name,-1);
+        }
+        public double value(Frame frame){return slot<0?frame.inputs.applyAsDouble(name):frame.resolve(slot);}
+    }
     public LegacyExpressions(Map<String,String> properties){
         properties.forEach((key,value)->{if(key.startsWith("uniform.")||key.startsWith("variable.")){String[] parts=key.split("\\.",3);if(parts.length==3)declaredTypes.put(parts[2],parts[1]);}});
         for(var entry:properties.entrySet()){
@@ -43,8 +63,14 @@ public final class LegacyExpressions {
             }
             if(parts[0].equals("uniform"))types.put(parts[2],parts[1]);
         }
+        names=definitions.keySet().toArray(String[]::new);nodes=new Node[names.length];kinds=new String[names.length];
+        for(int i=0;i<names.length;i++){slots.put(names[i],i);nodes[i]=definitions.get(names[i]);kinds[i]=definitionTypes.get(names[i]);}
+        references.forEach(Reference::bind);
+        reusableFrame=new Frame(null,0);
     }
     public Map<String,String> types(){return Collections.unmodifiableMap(types);}
+    /** Conservative external dependency set; includes lazy branches without evaluating them. */
+    public Set<String> externalInputs(){var result=new HashSet<String>();for(var reference:references)if(reference.slot<0)result.add(reference.name);return Set.copyOf(result);}
     private static List<String> arguments(String body){
         var result=new ArrayList<String>();int depth=0,first=0;
         for(int i=0;i<body.length();i++){char c=body.charAt(i);if(c=='(')depth++;if(c==')')depth--;if(c==','&&depth==0){result.add(body.substring(first,i).strip());first=i+1;}}
@@ -103,6 +129,7 @@ public final class LegacyExpressions {
     private String[] componentKeys;
     private int[] componentOffsets;
     private char[] componentKinds;
+    private int[] componentSlots,uniformSlots;
     public Map<String,Integer> offsets(){
         if(offsets!=null)return offsets;
         var result=new LinkedHashMap<String,Integer>();int offset=0;
@@ -129,6 +156,7 @@ public final class LegacyExpressions {
             }else{keys.add(name);placement.add(offset);kinds.append(switch(type){case "float"->'f';case "int"->'i';case "bool"->'b';default->throw new IllegalArgumentException(type);});}
         });
         componentOffsets=placement.stream().mapToInt(Integer::intValue).toArray();componentKinds=kinds.toString().toCharArray();componentKeys=keys.toArray(String[]::new);
+        componentSlots=keys.stream().mapToInt(slots::get).toArray();uniformSlots=uniforms.stream().mapToInt(slots::get).toArray();
     }
     public void write(java.nio.ByteBuffer data,Map<String,Double> values){
         if(componentKeys==null)layoutComponents();
@@ -149,26 +177,48 @@ public final class LegacyExpressions {
         if(reset)smoothed.clear();var frame=new Frame(inputs,Math.max(0,delta));var result=new TreeMap<String,Double>();
         for(String uniform:uniforms)result.put(uniform,frame.resolve(uniform));return Collections.unmodifiableMap(result);
     }
+    /** Render-thread evaluator: lazy indexed dependencies, with no result map or boxed values. */
+    public void evaluateAndWrite(java.nio.ByteBuffer data,ToDoubleFunction<String> inputs,double delta,boolean reset){
+        if(reset)smoothed.clear();
+        var frame=reusableFrame;frame.inputs=inputs;frame.delta=Math.max(0,delta);frame.depth=0;
+        Arrays.fill(frame.states,(byte)0);
+        try {
+        if(componentKeys==null)layoutComponents();
+        int size=byteSize();data.clear();for(int i=0;i<size;i++)data.put(i,(byte)0);
+        // Keep the same alphabetical evaluation order as evaluate(), including stateful calls.
+        for(int slot:uniformSlots)frame.resolve(slot);
+        for(int i=0;i<componentKeys.length;i++){
+            double value=frame.results[componentSlots[i]];int offset=componentOffsets[i];
+            switch(componentKinds[i]){case 'f'->data.putFloat(offset,(float)value);case 'i'->data.putInt(offset,(int)value);default->data.putInt(offset,value==0?0:1);}
+        }
+        data.position(0).limit(size);
+        } finally { frame.inputs=null; }
+    }
     private final class Frame {
-        private final ToDoubleFunction<String> inputs;
-        private final double delta;
-        private final Map<String,Double> values=new HashMap<>();
-        private final Set<String> visiting=new HashSet<>();
+        private ToDoubleFunction<String> inputs;
+        private double delta;
+        private final double[] results=new double[names.length];
+        private final byte[] states=new byte[names.length];
+        private int depth;
         private String expression;
         Frame(ToDoubleFunction<String> inputs,double delta){this.inputs=inputs;this.delta=delta;}
         double resolve(String name){
             int dot=name.lastIndexOf('.');if(dot>0&&vectorSizes.containsKey(name.substring(0,dot))){String component=name.substring(dot+1);if(component.length()==1){int index="rgba".indexOf(component.charAt(0));if(index<0)index="0123".indexOf(component.charAt(0));if(index>=0)name=name.substring(0,dot+1)+"xyzw".charAt(index);}}
-            if(values.containsKey(name))return values.get(name);
-            var node=definitions.get(name);if(node==null)return inputs.applyAsDouble(name);
-            if(!visiting.add(name))throw new IllegalArgumentException("Custom expression cycle: "+name);
-            if(visiting.size()>64)throw new IllegalArgumentException("Custom expression dependency nesting is too deep: "+name);
+            Integer slot=slots.get(name);return slot==null?inputs.applyAsDouble(name):resolve(slot);
+        }
+        double resolve(int slot){
+            String name=names[slot];
+            if(states[slot]==2)return results[slot];
+            if(states[slot]==1)throw new IllegalArgumentException("Custom expression cycle: "+name);
+            if(++depth>64)throw new IllegalArgumentException("Custom expression dependency nesting is too deep: "+name);
+            states[slot]=1;var node=nodes[slot];
             String previous=expression;expression=name;
             // Iris forwards IEEE floating-point values, including intermediate
             // infinities from projected positions, without disabling the pack.
             try{double value=node.value(this);
-                value=switch(definitionTypes.get(name)){case "int"->(int)value;case "bool"->truth(value)?1:0;default->value;};
-                values.put(name,value);return value;}
-            finally{expression=previous;visiting.remove(name);}
+                value=switch(kinds[slot]){case "int"->(int)value;case "bool"->truth(value)?1:0;default->value;};
+                results[slot]=value;states[slot]=2;return value;}
+            finally{expression=previous;depth--;if(states[slot]==1)states[slot]=0;}
         }
         double smooth(double id,double target,double up,double down){
             var key=new SmoothKey(expression,(int)id);var old=smoothed.get(key);double value;
@@ -180,7 +230,7 @@ public final class LegacyExpressions {
         }
     }
     private static boolean truth(double value){return value!=0;}
-    private static final class Parser {
+    private final class Parser {
         private final String source;
         private int position,nodes,depth;
         Parser(String source){if(source.length()>16384)throw new IllegalArgumentException("Custom expression is too long");this.source=source;}
@@ -225,7 +275,7 @@ public final class LegacyExpressions {
             if(position==start)throw error("Expected expression");String name=source.substring(start,position);
             if(name.equals("true"))return count(f->1);if(name.equals("false"))return count(f->0);
             if(name.equals("pi"))return count(f->Math.PI);
-            if(!take("("))return count(f->f.resolve(name));
+            if(!take("("))return count(new Reference(name));
             var args=new ArrayList<Node>();if(!take(")")){do{args.add(expression(0));}while(take(","));if(!take(")"))throw error("Expected )");}
             validate(name,args.size());
             if(name.equals("smooth")&&args.size()<4){

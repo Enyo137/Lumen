@@ -4,6 +4,16 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class LegacyShaderCompilerTest {
+    @Test void overwriteMetadataTracksInitializedAttachmentsAndCoverageHazards()throws Exception{
+        var safe=LegacyShaderCompiler.translate("composite.fsh","void main(){gl_FragData[0].rgb=vec3(1);gl_FragData[2]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
+        assertEquals("true",safe.directives().get("lumen.initializedOutput.0"));
+        assertEquals("true",safe.directives().get("lumen.initializedOutput.2"));
+        assertFalse(safe.directives().containsKey("lumen.initializedOutput.1"));
+        for(String hazard:List.of("discard;","gl_SampleMask[0]=0;")){
+            var unsafe=LegacyShaderCompiler.translate("composite.fsh","void main(){"+hazard+"gl_FragColor=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
+            assertFalse(unsafe.directives().containsKey("lumen.initializedOutput.0"));
+        }
+    }
     @Test void originalPostprocessingKeepsAuthoredMrtLocations()throws Exception{
         var authored=LegacyShaderCompiler.translate("deferred.fsh","#version 330\n/* RENDERTARGETS:0,5,6 */\nlayout(location=2) out vec4 Indirect;layout(location=0) out vec4 Color;layout(location=1) out vec4 Shadow;void main(){Indirect=vec4(.25);Shadow=vec4(.5);Color=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         String source=LegacyPostPrograms.bridge(authored,false,new LegacyExpressions(Map.of()),Map.of(),true);
@@ -199,7 +209,6 @@ class LegacyShaderCompilerTest {
         }finally{if(result!=0)org.lwjgl.util.shaderc.Shaderc.shaderc_result_release(result);org.lwjgl.util.shaderc.Shaderc.shaderc_compile_options_release(options);org.lwjgl.util.shaderc.Shaderc.shaderc_compiler_release(compiler);}
     }
 }
-
 
 
 

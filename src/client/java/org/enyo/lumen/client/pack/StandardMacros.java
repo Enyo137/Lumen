@@ -48,6 +48,8 @@ public final class StandardMacros {
         if(device!=null)detected=text.toString();
         return text.toString();
     }
+    /** Set at device creation when Lumen enabled VK_NV_shader_subgroup_partitioned. */
+    public static volatile boolean partitionedSubgroups;
     /** Extensions whose {@code #extension} directives survive preprocessing; the same set as the macros. */
     public static List<String> extensions() {
         var cached=detectedExtensions;
@@ -83,6 +85,7 @@ public final class StandardMacros {
                 for(int bit=0;bit<names.length;bit++)if((operations&(1<<bit))!=0)result.add("GL_KHR_shader_subgroup_"+names[bit]);
                 if((operations&VK12.VK_SUBGROUP_FEATURE_VOTE_BIT)!=0)result.add("GL_ARB_shader_group_vote");
                 if((operations&VK12.VK_SUBGROUP_FEATURE_BALLOT_BIT)!=0&&v10.shaderInt64())result.add("GL_ARB_shader_ballot");
+                if(partitionedSubgroups&&(operations&NVShaderSubgroupPartitioned.VK_SUBGROUP_FEATURE_PARTITIONED_BIT_NV)!=0)result.add("GL_NV_shader_subgroup_partitioned");
             }
         }
         detectedExtensions=List.copyOf(result);

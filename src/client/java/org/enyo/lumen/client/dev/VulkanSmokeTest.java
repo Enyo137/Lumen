@@ -51,7 +51,7 @@ public final class VulkanSmokeTest {
                     renderer.close();
                     renderer=duplicate;
                     var liveRenderer=renderer;
-                    verify(client, renderer, 32, () -> {
+                    org.enyo.lumen.client.render.MipmapSmokeTest.run(()->verify(client, liveRenderer, 32, () -> {
                         org.enyo.lumen.client.render.NativePipelines.reloaded(); // Lumen pipelines recompile, as after a resource reload.
                         verify(client, liveRenderer, 64, () -> {
                             liveRenderer.close();
@@ -61,7 +61,7 @@ public final class VulkanSmokeTest {
                                 verifyExample(client);
                             } catch (Exception exception) { fail(client, exception); }
                         });
-                    });
+                    }));
                 } catch (Exception exception) { fail(client, exception); }
             }
         });

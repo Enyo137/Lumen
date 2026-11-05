@@ -14,7 +14,10 @@ public abstract class SodiumTerrainStateMixin extends net.caffeinemc.mods.sodium
     @WrapMethod(method="bufferQuad")
     private void lumen$sourceState(net.caffeinemc.mods.sodium.client.render.model.MutableQuadViewImpl quad,float[] brightness,
             net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material material,Operation<Void> original){
+        if(Boolean.getBoolean("lumen.vegetationSmokeTest") && state.is(net.minecraft.world.level.block.Blocks.OXEYE_DAISY) && org.enyo.lumen.client.render.VegetationDiagnostics.oxeyeMaterials.add(material.bits()))
+            org.enyo.lumen.client.LumenClient.LOGGER.info("VEGETATION_MATERIAL oxeye: packed={}, mipped={}, alpha={}",material.bits(),material.mipped,material.alphaCutoff);
         var previous=LegacyTerrainStamp.enter(state);
-        try{original.call(quad,brightness,material);}finally{LegacyTerrainStamp.restore(previous);}
+        int previousPlant=org.enyo.lumen.client.render.PlantMaterialScope.bits();
+        try{org.enyo.lumen.client.render.PlantMaterialScope.set(state,pos);original.call(quad,brightness,material);}finally{org.enyo.lumen.client.render.PlantMaterialScope.restore(previousPlant);LegacyTerrainStamp.restore(previous);}
     }
 }

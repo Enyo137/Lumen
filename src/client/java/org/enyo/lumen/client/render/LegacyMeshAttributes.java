@@ -14,7 +14,9 @@ public final class LegacyMeshAttributes {
     public static void register(RenderPipeline pipeline){PIPELINES.add(pipeline);}
     public static boolean needed(RenderPipeline pipeline){return PIPELINES.contains(pipeline);}
     public static boolean sodium(RenderPipeline pipeline){return pipeline.getLocation().getNamespace().equals("sodium");}
-    public static String source(VertexFormat format,boolean sodium){
+    public static String source(VertexFormat format,boolean sodium){return source(format,sodium,true);}
+    public static String source(VertexFormat format,boolean sodium,boolean tangent){return source(format,sodium,tangent,true,true);}
+    public static String source(VertexFormat format,boolean sodium,boolean tangent,boolean midUV,boolean center){
         if(format.getVertexSize()%4!=0)throw new IllegalArgumentException("Legacy vertex pulling requires word-aligned vertices");
         String positions,uvs,stamp;
         if(sodium){
@@ -32,7 +34,7 @@ public final class LegacyMeshAttributes {
             stamp=light!=null&&format.getVertexSize()==28&&light.offset()==24?
                 "uint light=lumenMesh.words[b+6u];uint state=((light>>8)&255u)|((light>>16)&65280u);if(i==0u)result=state;else if(result!=state)return 0u;":"return 0u;";
         }
-        return """
+        String source= """
             layout(std430,set=2,binding=0) readonly buffer LumenNativeMesh {uint words[];} lumenMesh;
             """+(sodium?"":"layout(push_constant) uniform LumenVertexSlice {layout(offset=64) uint lumenVertexBase;layout(offset=68) uint lumenQuadOrigin;};\n")+
             // Sodium's shared arenas allocate from their end, which need not be
@@ -59,6 +61,17 @@ public final class LegacyMeshAttributes {
                 return LumenQuadAttributes(n,vec4(t,dot(cross(n,t),b)<0?-1:1),(t0+t1+t2+t3)*0.25,(p0+p1+p2+p3)*0.25);
             }
             """;
+        if(!tangent){
+            int start=source.indexOf("vec2 d1=t1-t0"),end=source.indexOf("return LumenQuadAttributes(n,vec4(t,");
+            source=source.substring(0,start)+source.substring(end).replace("vec4(t,dot(cross(n,t),b)<0?-1:1)","vec4(0)");
+        }
+        if(!center)source=source.replace(",p3=lumen_quadPosition(first+3u)","").replace("(p0+p1+p2+p3)*0.25","vec3(0)");
+        if(!midUV){
+            source=source.replace("(t0+t1+t2+t3)*0.25","vec2(0)");
+            source=source.replace(",t3=lumen_quadUV(first+3u)","");
+            if(!tangent)source=source.replace("vec2 t0=lumen_quadUV(first),t1=lumen_quadUV(first+1u),t2=lumen_quadUV(first+2u);","");
+        }
+        return source;
     }
     public static String drawParameters(String source){
         int end=source.indexOf('\n');

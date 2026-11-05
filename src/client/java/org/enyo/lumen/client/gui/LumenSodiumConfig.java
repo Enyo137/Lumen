@@ -11,6 +11,8 @@ public final class LumenSodiumConfig implements ConfigEntryPoint {
         builder.registerOwnModOptions().setName("Lumen")
                 .setColorTheme(builder.createColorTheme().setBaseThemeRGB(0x70C6FF))
                 .addPage(builder.createExternalPage().setName(Component.literal("Shader Packs"))
-                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(LumenGui.shaderPacks(parent))));
+                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(LumenGui.shaderPacks(parent))))
+                .addPage(builder.createExternalPage().setName(Component.literal("Vegetation"))
+                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(new VegetationScreen(parent))));
     }
 }

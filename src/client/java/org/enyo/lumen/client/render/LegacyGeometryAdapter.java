@@ -59,12 +59,12 @@ public final class LegacyGeometryAdapter {
             int cloudX=(texelFetch(CloudFaces,cloudIndex).r<<1)|((cloudFlags&128)>>7);
             int cloudZ=(texelFetch(CloudFaces,cloudIndex+1).r<<1)|((cloudFlags&64)>>6);
             bool cloudInside=(cloudFlags&16)!=0;
-            lumen_legacyVertex=vec4(vertices[cloudDir*4+(cloudInside?3-(gl_VertexIndex%4):gl_VertexIndex%4)]*CellSize+vec3(cloudX,0,cloudZ)*CellSize+CloudOffset,1);
+            lumen_legacyVertex=vec4(vertex(cloudDir*4+(cloudInside?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(cloudX,0,cloudZ)*CellSize+CloudOffset,1);
             lumen_legacyNormal=(cloudDir==0?vec3(0,-1,0):cloudDir==1?vec3(0,1,0):cloudDir==2?vec3(0,0,-1):cloudDir==3?vec3(0,0,1):cloudDir==4?vec3(-1,0,0):vec3(1,0,0))*(cloudInside?-1.0:1.0);
             """);
         String decoded=GeometryProgram.adaptVertex(nativeSource,block,Set.of()).replaceFirst("(?m)^\\h*#version[^\\r\\n]*","#version 450").replaceFirst("void main\\(\\)","void lumen_decode_main()");
         decoded=isolateNativeVaryings(decoded,nativeSource,original);
-        return decoded+"\n"+(quad?(cloud?CLOUD_ATTRIBUTES:LegacyMeshAttributes.source(format,false)):"")+
+        return decoded+"\n"+(quad?(cloud?CLOUD_ATTRIBUTES:LegacyMeshAttributes.source(format,false,vertex.attributes().containsKey("at_tangent"),vertex.attributes().containsKey("mc_midTexCoord"),vertex.attributes().containsKey("at_midBlock"))):"")+
             "\nvec4 lumen_legacyVertex,lumen_legacyColor,lumen_legacyUV,lumen_legacyLight;vec3 lumen_legacyNormal;\n"+
             attributes+pruneVaryings(original,fragment.source())+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+
             (shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
@@ -74,7 +74,7 @@ public final class LegacyGeometryAdapter {
         vec3 lumen_cloudVertex(){
             int i=(gl_VertexIndex/4)*3,f=texelFetch(CloudFaces,i+2).r,d=f&7;
             int x=(texelFetch(CloudFaces,i).r<<1)|((f&128)>>7),z=(texelFetch(CloudFaces,i+1).r<<1)|((f&64)>>6);
-            return vertices[d*4+((f&16)!=0?3-(gl_VertexIndex%4):gl_VertexIndex%4)]*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
+            return vertex(d*4+((f&16)!=0?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
         }
         LumenQuadAttributes lumen_quadAttributes(){
             int i=(gl_VertexIndex/4)*3,f=texelFetch(CloudFaces,i+2).r,d=f&7;
@@ -82,7 +82,7 @@ public final class LegacyGeometryAdapter {
             vec3 n=d==0?vec3(0,-1,0):d==1?vec3(0,1,0):d==2?vec3(0,0,-1):d==3?vec3(0,0,1):d==4?vec3(-1,0,0):vec3(1,0,0);
             if((f&16)!=0)n=-n;
             vec3 t=normalize(cross(abs(n.y)<0.9?vec3(0,1,0):vec3(1,0,0),n));
-            vec3 center=(vertices[d*4]+vertices[d*4+1]+vertices[d*4+2]+vertices[d*4+3])*0.25*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
+            vec3 center=(vertex(d*4)+vertex(d*4+1)+vertex(d*4+2)+vertex(d*4+3))*0.25*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
             return LumenQuadAttributes(n,vec4(t,1),vec2(0),center);
         }
         """;
@@ -159,14 +159,15 @@ public final class LegacyGeometryAdapter {
         String decoded=TerrainProgram.adaptVertex(nativeSource,sodium,Set.of()).replaceFirst("(?m)^\\h*#version[^\\r\\n]*","#version 450").replaceFirst("void main\\(\\)","void lumen_decode_main()");
         decoded=isolateNativeVaryings(decoded,nativeSource,original);
         if(sodium)decoded=LegacyMeshAttributes.drawParameters(LegacyMeshAttributes.sodiumPushConstant(decoded));
-        String mesh=LegacyMeshAttributes.source(format,sodium);
+        boolean centerNeeded=materialLookup!=null||vertex.attributes().containsKey("at_midBlock");
+        String mesh=LegacyMeshAttributes.source(format,sodium,vertex.attributes().containsKey("at_tangent"),true,centerNeeded);
         String raw=sodium?"_vert_position":"Position";
         var setup=new StringBuilder("lumen_decode_main();LumenQuadAttributes q=lumen_quadAttributes();\n");
         setup.append("bool lumen_fluid=lumen_originalFluidUV(q.midUV);\n");
         setup.append("lumen_legacyVertex=vec4(LumenTerrainPosition,1);lumen_legacyColor=LumenTerrainColor;lumen_legacyUV=vec4(LumenTerrainUV,0,1);lumen_legacyLight=").append(sodium?"vec4(_vert_tex_light_coord*256.0,0,1)":"vec4(vec2(UV2&ivec2(255)),0,1)").append(";lumen_legacyNormal=q.normal;\n");
         String center="(LumenTerrainPosition+q.center-"+raw+")";
         String blockCenter="(floor("+center+"+fract(lumenLegacyCamera.cameraPositionLow.xyz)-q.normal*0.001)+0.5-fract(lumenLegacyCamera.cameraPositionLow.xyz))";
-        setup.append("vec3 lumen_originalCenter=").append(blockCenter).append(";\n");
+        if(centerNeeded)setup.append("vec3 lumen_originalCenter=").append(blockCenter).append(";\n");
         if(materialLookup!=null&&materialLookup.contains("bool lumen_originalKelp(")){
             // Source-water surfaces stop at 8/9 of a block when exposed to air.
             // Crossed kelp quads otherwise reach the block ceiling and pierce that surface.
@@ -176,7 +177,8 @@ public final class LegacyGeometryAdapter {
             String opposite="(floor("+center+"+fract(lumenLegacyCamera.cameraPositionLow.xyz)+q.normal*0.001)+0.5-fract(lumenLegacyCamera.cameraPositionLow.xyz))";
             setup.append("if(lumen_fluid&&lumen_originalFluidMaterial(lumen_originalCenter)<0&&lumen_originalFluidMaterial(").append(opposite).append(")>=0)lumen_originalCenter=").append(opposite).append(";\n");
         }
-        setup.append("if(lumen_fluid){lumen_legacyNormal=vec3(0,1,0);vec3 t=vec3(q.tangent.x,0,q.tangent.z);q.tangent=vec4(dot(t,t)>1e-12?normalize(t):vec3(1,0,0),q.tangent.w*(q.normal.y<0?-1:1));}\n");
+        if(vertex.attributes().containsKey("at_tangent"))setup.append("if(lumen_fluid){lumen_legacyNormal=vec3(0,1,0);vec3 t=vec3(q.tangent.x,0,q.tangent.z);q.tangent=vec4(dot(t,t)>1e-12?normalize(t):vec3(1,0,0),q.tangent.w*(q.normal.y<0?-1:1));}\n");
+        if(!vertex.attributes().containsKey("at_tangent"))setup.append("if(lumen_fluid)lumen_legacyNormal=vec3(0,1,0);\n");
         if(vertex.attributes().containsKey("at_midBlock")){
             String emission=materialLookup!=null&&materialLookup.contains("float lumen_originalEmission(")?"lumen_originalEmission(lumen_quadState())":"0";
             setup.append("at_midBlock=").append(vertex.attributes().get("at_midBlock")).append("((lumen_originalCenter-LumenTerrainPosition)*64.0").append(vertex.attributes().get("at_midBlock").equals("vec4")?","+emission:"").append(");\n");

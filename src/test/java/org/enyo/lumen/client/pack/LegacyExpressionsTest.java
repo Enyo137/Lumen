@@ -3,6 +3,27 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class LegacyExpressionsTest {
+    @Test void indexedPackingPreservesLazyStatefulEvaluationAndReset(){
+        var properties=Map.of("variable.float.shared","random()", "uniform.vec3.a","vec3(shared,shared,if(enabled,external,7))",
+                "uniform.float.b","smooth(if(enabled,external,4),2)","uniform.int.c","int(-2.9)","uniform.mat2.d","mat2(2)");
+        var mapped=new LegacyExpressions(properties);var indexed=new LegacyExpressions(properties);
+        var data=java.nio.ByteBuffer.allocate(indexed.byteSize()).order(java.nio.ByteOrder.nativeOrder());
+        var expected=java.nio.ByteBuffer.allocate(mapped.byteSize()).order(java.nio.ByteOrder.nativeOrder());
+        java.util.function.ToDoubleFunction<String> inputs=name->{if(name.equals("enabled"))return 0;throw new AssertionError("Lazy branch evaluated: "+name);};
+        for(boolean reset:new boolean[]{true,false,false,true}){
+            mapped.write(expected,mapped.evaluate(inputs,.1,reset));indexed.evaluateAndWrite(data,inputs,.1,reset);
+            assertEquals(data.getFloat(0),data.getFloat(4)); // Shared random dependency is evaluated once.
+            for(int i=8;i<data.limit();i++)assertEquals(expected.get(i),data.get(i),"byte "+i);
+        }
+        assertEquals(java.util.Set.of("enabled","external"),indexed.externalInputs());
+    }
+    @Test void indexedFrameRecoversAfterCycleFailureAndDoesNotReuseExternalValues(){
+        var e=new LegacyExpressions(Map.of("uniform.float.a","if(enabled,a,value)"));
+        var data=java.nio.ByteBuffer.allocate(e.byteSize()).order(java.nio.ByteOrder.nativeOrder());
+        assertThrows(IllegalArgumentException.class,()->e.evaluateAndWrite(data,name->1,.1,true));
+        e.evaluateAndWrite(data,name->name.equals("enabled")?0:3,.1,false);assertEquals(3,data.getFloat(0));
+        e.evaluateAndWrite(data,name->name.equals("enabled")?0:9,.1,false);assertEquals(9,data.getFloat(0));
+    }
     @Test void vectorArithmeticAndConstructorsAreEvaluatedPerComponent(){
         var e=new LegacyExpressions(Map.of("variable.float.delta","3","uniform.vec3.motion","vec3(delta,2,1)+cameraPositionFract-previousCameraPositionFract"));
         var values=e.evaluate(name->name.startsWith("previous")?0.25:0.5,0,true);

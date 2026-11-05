@@ -1,0 +1,118 @@
+package org.enyo.lumen.client.dev;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.world.level.block.Blocks;
+import org.enyo.lumen.client.*;
+
+/** Repeatable, isolated flower-field captures. Screenshots require human visual review. */
+public final class VegetationSmokeTest implements FabricClientGameTest {
+    @Override public void runTest(ClientGameTestContext context) {
+        if(!Boolean.getBoolean("lumen.vegetationSmokeTest"))return;
+        context.runOnClient(client->{if(!org.enyo.lumen.client.render.VulkanPackRenderer.isVulkan())throw new AssertionError("Benchmark requires native Vulkan; fallback is a failure");});
+        if(!FabricLoader.getInstance().isModLoaded("sodium"))throw new AssertionError("Vegetation test requires Sodium");
+        if(FabricLoader.getInstance().isModLoaded("distanthorizons"))throw new AssertionError("Remove DH from the isolated profile");
+        int renderDistance=Integer.getInteger("lumen.benchmark.renderDistance",12);
+        int sampleTicks=Integer.getInteger("lumen.benchmark.sampleTicks",60);
+        int warmupTicks=Integer.getInteger("lumen.benchmark.warmupTicks",40);
+        int width=Integer.getInteger("lumen.benchmark.width",1280),height=Integer.getInteger("lumen.benchmark.height",720);
+        boolean terrain=Boolean.getBoolean("lumen.benchmark.terrain");
+        int[] distances=java.util.Arrays.stream(System.getProperty("lumen.benchmark.distances","8,24,48,96").split(",")).mapToInt(Integer::parseInt).toArray();
+        if(renderDistance<2||renderDistance>32||sampleTicks<60||warmupTicks<0||width<320||height<240)throw new IllegalArgumentException("Invalid benchmark configuration");
+        context.runOnClient(client->{client.options.mipmapLevels().set(Integer.getInteger("lumen.vegetationMips",4));client.updateMaxMipLevel(Integer.getInteger("lumen.vegetationMips",4));client.options.enableVsync().set(false);client.options.framerateLimit().set(260);client.getFramerateLimitTracker().onInputReceived();client.getWindow().setWindowed(width,height);client.framebufferSizeChanged();});
+        LumenClient.LOGGER.info("LUMEN_BENCHMARK: renderDistance={}, requestedSize={}x{}, sampleTicks={}, warmupTicks={}, fixture={}",renderDistance,width,height,sampleTicks,warmupTicks,terrain?"normal-seed-1":"flower-field");
+        var initialReload=context.computeOnClient(client->client.reloadResourcePacks());
+        context.waitFor(client->initialReload.isDone(),1200);initialReload.join();context.waitFor(client->client.gui.overlay()==null,1200);
+        if(FabricLoader.getInstance().isModLoaded("sodium-extra"))context.runOnClient(client->{
+            var id=net.minecraft.resources.Identifier.fromNamespaceAndPath("sodium","blocks/block_layer_opaque");
+            String vertex=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);
+            String fragment=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT);
+            for(String varying:new String[]{"v_PlanarDistance","v_SodiumExtraCylindricalDistance"})
+                if(!vertex.contains(varying)||!fragment.contains(varying))throw new AssertionError("Sodium Extra fog interface lost: "+varying);
+            LumenClient.LOGGER.info("LUMEN_VEGETATION: Sodium Extra fog varyings preserved in both stages");
+        });
+        var builder=context.worldBuilder();
+        if(terrain)builder.adjustSettings(settings->settings.setWorldType(new net.minecraft.client.gui.screens.worldselection.WorldCreationUiState.WorldTypeEntry(
+            settings.getSettings().worldgenLoadContext().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET).getOrThrow(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL))));
+        try(var world=builder.create()) {
+            world.getConnection().waitForChunksRender(false);
+            var origin=new net.minecraft.core.BlockPos(0,100,0);
+            context.runOnClient(client->{client.options.renderDistance().set(renderDistance);client.options.broadcastOptions();});
+            world.getServer().runOnServer(server->{
+                server.getPlayerList().setViewDistance(renderDistance);
+                var level=server.overworld();
+                for(int x=-12;x<=12;x++)for(int z=0;z<32;z++) {
+                    level.setBlock(origin.offset(x,-1,z),Blocks.GRASS_BLOCK.defaultBlockState(),3);
+                    for(int y=0;y<4;y++)level.setBlock(origin.offset(x,y,z),Blocks.AIR.defaultBlockState(),3);
+                    level.setBlock(origin.offset(x,0,z),(z%4==0?Blocks.SHORT_GRASS:Blocks.OXEYE_DAISY).defaultBlockState(),3);
+                }
+                level.setBlock(origin.offset(-13,0,8),Blocks.OAK_LEAVES.defaultBlockState(),3);
+                var commands=server.getCommands();var source=server.createCommandSourceStack();
+                commands.performPrefixedCommand(source,"time set noon");commands.performPrefixedCommand(source,"weather clear");
+                commands.performPrefixedCommand(source,"gamemode creative @a");
+                server.getPlayerList().getPlayers().forEach(player->player.setNoGravity(true));
+            });
+            world.getConnection().waitForClientboundPackets();
+            String packs=System.getProperty("lumen.vegetationPacks","");
+            var variants=new java.util.ArrayList<String>();variants.add("");for(String pack:packs.split(","))if(!pack.isBlank())variants.add(pack);
+            for(String pack:variants) {
+                context.runOnClient(client->{try{if(pack.isBlank())LumenShaderManager.INSTANCE.off();else LumenShaderManager.INSTANCE.select(pack);}catch(Exception e){throw new AssertionError(e);}});
+                if(!pack.isBlank())context.waitFor(client->{var r=LumenShaderManager.INSTANCE.activeRenderer();return r!=null&&r.preparationComplete();},2400);
+                for(int distance:distances) {
+                    world.getServer().runOnServer(server->server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"tp @a "+(origin.getX()+.5)+" "+(origin.getY()+1.2)+" "+(origin.getZ()-distance+.5)+" 0 3"));
+                    world.getConnection().waitForClientboundPackets();context.waitFor(client->client.level.getChunkSource().getChunk(-1,0,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null&&client.level.getChunkSource().getChunk(0,1,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null,1200);context.waitFor(client->client.gui.overlay()==null,1200);context.waitTicks(40);
+                    String name="vegetation-"+(pack.isBlank()?"off":pack.replaceAll("[^A-Za-z0-9]","_"))+"-"+distance;
+                    context.runOnClient(client->{var atlas=client.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView();if(Integer.getInteger("lumen.vegetationMips",4)==0&&atlas.mipLevels()!=1)throw new AssertionError("Mipmap diagnostic still has "+atlas.mipLevels()+" levels");});
+                    context.takeScreenshot(name+"-still");
+                    context.waitTicks(warmupTicks);
+                    if(terrain){
+                        // Test distant loaded chunks explicitly; the setting alone is not evidence of load.
+                        context.waitFor(client->{
+                            if(client.options.getEffectiveRenderDistance()!=renderDistance)return false;
+                            var pos=client.player.chunkPosition();var chunks=client.level.getChunkSource();
+                            int edge=renderDistance-1;
+                            return chunks.getChunk(pos.x()+edge,pos.z(),net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null
+                                &&chunks.getChunk(pos.x()-edge,pos.z(),net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null
+                                &&chunks.getChunk(pos.x(),pos.z()+edge,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null
+                                &&chunks.getChunk(pos.x(),pos.z()-edge,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null;
+                        },6000);
+                        world.getConnection().waitForChunksRender(false,2400);
+                        context.waitTicks(warmupTicks);
+                    }
+                    context.runOnClient(client->LumenClient.LOGGER.info("LUMEN_BENCHMARK_SCENE {}: loadedChunks={}, effectiveDistance={}, framebuffer={}x{}, renderer={}",name,
+                        client.level.getChunkSource().getLoadedChunksCount(),client.options.getEffectiveRenderDistance(),client.gameRenderer.mainRenderTarget().width,client.gameRenderer.mainRenderTarget().height,
+                        com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName()));
+                    context.runOnClient(client->VegetationFrameTimings.reset(name+"-still"));context.waitTicks(sampleTicks);context.runOnClient(client->VegetationFrameTimings.report());
+                    // Same path in every variant; camera movement has no frame-dependent culling noise.
+                    context.runOnClient(client->VegetationFrameTimings.reset(name+"-moving"));
+                    for(int step=0;step<sampleTicks;step++) {
+                        final float yaw=((step%60)-30)*.05f;
+                        context.runOnClient(client->client.player.setYRot(yaw));context.waitTicks(1);
+                    }
+                    context.runOnClient(client->VegetationFrameTimings.report());context.takeScreenshot(name+"-moving");
+                    // Screens draw over the live world; the inventory also draws the player model.
+                    context.runOnClient(client->client.gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client.player)));context.waitTicks(20);
+                    context.runOnClient(client->VegetationFrameTimings.reset(name+"-inventory"));context.waitTicks(sampleTicks);context.runOnClient(client->VegetationFrameTimings.report());
+                    context.takeScreenshot(name+"-inventory");context.runOnClient(client->client.gui.setScreen(null));
+                    if(Boolean.getBoolean("lumen.benchmark.profile")&&!pack.isBlank()){
+                        // Record separately, after timing, so profiler overhead is not in the FPS samples.
+                        try(var recording=new jdk.jfr.Recording(jdk.jfr.Configuration.getConfiguration("profile"))){
+                            recording.start();context.waitTicks(200);recording.stop();
+                            var destination=java.nio.file.Path.of(".work","profiles",name+".jfr");java.nio.file.Files.createDirectories(destination.getParent());recording.dump(destination);
+                            LumenClient.LOGGER.info("LUMEN_BENCHMARK_PROFILE: {}",destination.toAbsolutePath());
+                        }catch(Exception failure){throw new IllegalStateException("Benchmark JFR capture failed",failure);}
+                    }
+                }
+            }
+            context.runOnClient(client->{try{LumenShaderManager.INSTANCE.off();}catch(Exception e){throw new AssertionError(e);}});
+            var reload=context.computeOnClient(client->client.reloadResourcePacks());
+            context.waitFor(client->reload.isDone(),1200);reload.join();context.waitFor(client->client.gui.overlay()==null,1200);
+            context.waitFor(client->client.level.getChunkSource().getChunk(-1,0,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null&&client.level.getChunkSource().getChunk(0,1,net.minecraft.world.level.chunk.status.ChunkStatus.FULL,false)!=null,1200);context.waitFor(client->client.gui.overlay()==null,1200);context.waitTicks(40);context.takeScreenshot("vegetation-after-reload");
+            context.runOnClient(client->{try{LumenShaderManager.INSTANCE.off();}catch(Exception e){throw new AssertionError(e);}});
+        }
+        if(Integer.getInteger("lumen.vegetationMips",4)>0 && org.enyo.lumen.client.render.VegetationOptions.coverage && org.enyo.lumen.client.render.VegetationDiagnostics.oxeyeMips.get()==0)throw new AssertionError("Oxeye coverage correction was never executed");
+        LumenClient.LOGGER.info("VEGETATION_MIPS: oxeye levels={}, summed correction elapsed={} ms",org.enyo.lumen.client.render.VegetationDiagnostics.oxeyeMips.get(),org.enyo.lumen.client.render.VegetationDiagnostics.mipNanos.get()/1e6);
+        LumenClient.LOGGER.info("LUMEN_VEGETATION: PASS (scene and reload exercised; visual review required)");
+    }
+}

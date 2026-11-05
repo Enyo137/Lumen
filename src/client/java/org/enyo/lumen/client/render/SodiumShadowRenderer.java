@@ -13,39 +13,69 @@ import org.enyo.lumen.mixin.client.SodiumShadowAccessor;
 
 /** Builds fresh caster lists from resident regions; scene visibility and face culling are not reused. */
 final class SodiumShadowRenderer {
-    static void render(ShadowRenderer shadow) {
+    private boolean[] savedDrawFlags;
+    private boolean[] shadowDrawFlags;
+    private final ShadowPreparation preparation=new ShadowPreparation();
+    private final ArrayList<ChunkRenderList> lists=new ArrayList<>();
+    private final Map<net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion,ChunkRenderList> storage=new IdentityHashMap<>();
+    private final Set<net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion> resident=Collections.newSetFromMap(new IdentityHashMap<>());
+    private final ChunkRenderListIterable iterable=reverse -> (reverse ? lists.reversed() : lists).iterator();
+    void render(ShadowRenderer shadow) {
         var world = SodiumWorldRenderer.instance();
         var access = (SodiumShadowAccessor)world;
         var manager = access.lumen$sections();
         if (manager == null) return;
-        var lists = new ArrayList<ChunkRenderList>();
+        boolean reuse=shadow.translucent()&&preparation.reusable(manager,ShadowBatchEpoch.revision());
+        if(!reuse) {
+        preparation.finish();
+        lists.clear();resident.clear();
         for (var region : manager.regions.getLoadedRegions()) {
-            var list = new ChunkRenderList(region);
-            list.reset(manager.getFrame());
+            resident.add(region);
+            // Reject whole resident regions before scanning 256 sections or allocating a list.
+            // Use Sodium's dimensions, and the same caster volume as the leaf tests: scene
+            // occlusion/frustum visibility cannot safely reject off-screen shadow casters.
+            int ox=region.getOriginX(),oy=region.getOriginY(),oz=region.getOriginZ();
+            if (!shadow.camera.intersects(ox,oy,oz,
+                    ox+net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion.REGION_WIDTH_M,
+                    oy+net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion.REGION_HEIGHT_M,
+                    oz+net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion.REGION_LENGTH_M,shadow.context)) continue;
+            ChunkRenderList list = null;
             for (int index = 0; index < 256; index++) {
                 if ((region.getSectionFlags(index) & 1) == 0) continue;
                 int x = region.getOriginX() + ((index >> 5) & 7) * 16;
                 int y = region.getOriginY() + (index & 3) * 16;
                 int z = region.getOriginZ() + ((index >> 2) & 7) * 16;
-                if (shadow.camera.intersects(x, y, z, shadow.context)) { list.add(index); shadow.casterSections++; }
+                if (shadow.camera.intersects(x, y, z, shadow.context)) {
+                    if(list==null){list=storage.computeIfAbsent(region,ChunkRenderList::new);list.reset(manager.getFrame());}
+                    list.add(index); shadow.casterSections++;
+                }
             }
-            if (list.getSectionsWithGeometryCount() > 0) lists.add(list);
+            if (list != null) lists.add(list);
+        }
+        storage.keySet().retainAll(resident);
         }
         var matrices = new ChunkRenderMatrices(shadow.context.projection(), shadow.context.view());
         var fog = shadow.context.fogColor(); var distances = shadow.context.fogDistances();
         var nativeFog = new FogParameters(fog.x, fog.y, fog.z, fog.w, distances.x, distances.y, distances.z, distances.w);
         var uniforms = access.lumen$uniforms();
         uniforms.update(matrices, nativeFog);
-        ChunkRenderListIterable iterable = reverse -> (reverse ? lists.reversed() : lists).iterator();
         var position = shadow.context.camera();
         var transform = new CameraTransform(position.x, position.y, position.z);
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        // Sodium caches batches per region. Shadow lists differ from scene lists;
-        // retire those batches on both sides of this extra render invocation.
-        lists.forEach(list -> list.getRegion().clearAllCachedBatches());
+        // Region mixin routes these invalidations and preparation to shadow-owned batches.
+        var drawFlags=((org.enyo.lumen.mixin.client.SodiumDrawFlagsAccessor)manager.getChunkRenderer()).lumen$drawFlags();
+        if(savedDrawFlags==null||savedDrawFlags.length!=drawFlags.length){savedDrawFlags=new boolean[drawFlags.length];shadowDrawFlags=new boolean[drawFlags.length];}
+        System.arraycopy(drawFlags,0,savedDrawFlags,0,drawFlags.length);
         try {
-            // Sodium 0.9.2 for 26.3 builds draw batches (and applies face culling) in prepare().
+            if(reuse)System.arraycopy(shadowDrawFlags,0,drawFlags,0,drawFlags.length);
+            else {
+            lists.forEach(list -> list.getRegion().clearAllCachedBatches());
+            // prepare() builds every terrain pass. Keep these batches through translucency.
             manager.getChunkRenderer().prepare(iterable, transform, true);
+            if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.shadowPreparations++;
+            System.arraycopy(drawFlags,0,shadowDrawFlags,0,drawFlags.length);
+            preparation.prepared(manager,ShadowBatchEpoch.revision());
+            }
             // Sodium 0.9.2 for 26.3 draws into a supplied pass; no OIT stage selects its classic path.
             try (var renderPass = shadow.pass(RenderSystem.getDevice().createCommandEncoder())) {
                 RenderSystem.bindDefaultUniforms(renderPass);
@@ -55,6 +85,12 @@ final class SodiumShadowRenderer {
                     manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), renderPass, sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo(), null);
                 }
             }
-        } finally { lists.forEach(list -> list.getRegion().clearAllCachedBatches()); }
+        } finally {
+            System.arraycopy(savedDrawFlags,0,drawFlags,0,drawFlags.length);
+        }
+    }
+    void finish(){
+        preparation.finish();
+        lists.forEach(list -> list.getRegion().clearAllCachedBatches());
     }
 }

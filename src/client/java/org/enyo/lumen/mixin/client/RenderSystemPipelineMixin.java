@@ -21,7 +21,11 @@ public abstract class RenderSystemPipelineMixin {
     @Inject(method="getCompiledPipelineNullable",at=@At("HEAD"),cancellable=true)
     private static void lumen$owned(RenderPipeline pipeline,CallbackInfoReturnable<CompiledRenderPipeline> cir){
         var compiled=NativePipelines.get(pipeline);
-        if(compiled!=null)cir.setReturnValue(compiled);
+        if(compiled!=null){cir.setReturnValue(compiled);return;}
+        // Render types are prepared before they draw; when Lumen disables or reloads in between,
+        // a prepared draw still names a retired Lumen pipeline and falls back to its native one.
+        var fallback=org.enyo.lumen.client.render.GeometryHooks.nativePipeline(pipeline);
+        if(fallback!=pipeline)cir.setReturnValue(RenderSystem.getCompiledPipelineNullable(fallback));
     }
     @Inject(method="getCompiledPipelineNullable",at=@At("RETURN"))
     private static void lumen$vanilla(RenderPipeline pipeline,CallbackInfoReturnable<CompiledRenderPipeline> cir){

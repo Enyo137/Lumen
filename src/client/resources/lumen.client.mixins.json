@@ -5,7 +5,7 @@
   "plugin": "org.enyo.lumen.mixin.client.LumenMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "BackgroundTestWindowMixin", "RenderSystemMixin", "WorldGeometryChangesMixin", "WorldGeometryChunkMixin",
+    "BackgroundTestWindowMixin", "BackgroundFramerateMixin", "RenderSystemMixin", "WorldGeometryChangesMixin", "WorldGeometryChunkMixin",
     "GameRendererMixin", "GuiGeometryMixin", "ShaderConnectMixin", "ShaderWorldJoinMixin", "ShaderLoadingNetworkMixin",
     "GpuDeviceAccessor", "PipelineCacheAccessor", "RenderSystemPipelineMixin", "TextureManagerAccessor", "AbstractTextureAccessor",
     "VulkanDeviceMixin", "IndependentBlendMixin", "ShadowSamplerMixin", "VulkanCommandsAccessor", "VulkanStorageFeaturesMixin", "VulkanStoragePassMixin",
@@ -17,7 +17,8 @@
     "LevelShadowAccessor", "EnvironmentLevelAccessor", "BiomeClimateAccessor",
     "ViewAreaShadowAccessor",
     "RenderTypeStageMixin",
-    "EntityStageMixin", "BoatWaterMaskMixin",
+    "EntityStageMixin", "BoatWaterMaskMixin", "DroppedItemDetailMixin",
+    "PlayerSkinModelMixin", "PlayerSkinHandMixin", "PlayerSkinTextureMixin", "PlayerSkinDynamicTextureMixin",
     "BlockEntityStageMixin", "BlockEntityStateMaterialAccessor", "LegacyEndPortalMixin",
     "HandStageMixin", "HandItemMaterialMixin",
     "SolidSubmissionStageMixin",
@@ -25,7 +26,7 @@
     "FeatureStageMixin",
     "GeometryRenderPassMixin",
     "PbrAtlasAccessor", "PbrAnimationMixin", "PbrAnimationSourceMixin", "PbrFrameInfoAccessor",
-    "PbrTextureSourceMixin",
+    "PbrTextureSourceMixin", "VegetationMipMixin", "VegetationShaderSourceMixin", "VegetationTimingsMixin",
     "PbrRenderPassMixin", "VulkanRawTextureMixin", "VulkanRawTextureViewMixin"
   ],
   "injectors": {

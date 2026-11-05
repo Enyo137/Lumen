@@ -21,6 +21,8 @@ public final class PbrTextures implements AutoCloseable {
     private GpuTextureView blockAtlas;
     private long bytes;
     private final List<Animation> animations=new ArrayList<>();
+    private long animationScratchBytes;
+    private static final long ANIMATION_SCRATCH_BUDGET=16L*1024*1024;
     private record Pending(Identifier source,AbstractTexture texture,GpuTextureView view){}
     private final ArrayDeque<Pending> preparation=new ArrayDeque<>();
     private final Set<GpuTextureView> queued=Collections.newSetFromMap(new IdentityHashMap<>());
@@ -239,7 +241,11 @@ public final class PbrTextures implements AutoCloseable {
         for(int py=Math.max(0,y-padding);py<Math.min(image.getHeight(),y+h+padding);py++)for(int px=Math.max(0,x-padding);px<Math.min(image.getWidth(),x+w+padding);px++)
             if(px<x||px>=x+w||py<y||py>=y+h)image.setPixel(px,py,image.getPixel(Math.clamp(px,x,x+w-1),Math.clamp(py,y,y+h-1)));
     }
-    private static final class Animation implements AutoCloseable {
+    private final class Animation implements AutoCloseable {
+        // At most one working chain and one gutter chain per companion, independent of frame count.
+        final java.util.Map<Image,NativeImage[]> mipScratch=new java.util.IdentityHashMap<>(),paddingScratch=new java.util.IdentityHashMap<>();
+        final java.util.Map<Image,PbrAnimationClock.Frame> drawn=new java.util.IdentityHashMap<>();
+        long scratchBytes;
         final SpriteContents sprite;final int x,y,w,h,padding;final NativeImage normal,specular,normalFrame,specularFrame;final boolean labPbr;
         Maps maps;PbrAnimationClock.Frame previous;
         Animation(SpriteContents sprite,int x,int y,int w,int h,int padding,NativeImage normal,NativeImage specular,boolean labPbr) {
@@ -255,6 +261,8 @@ public final class PbrTextures implements AutoCloseable {
             boolean animated=animated(source,w,h);int columns=animated?source.getWidth()/w:1,count=animated?columns*(source.getHeight()/h):1;
             if(animated&&(frame.current()>=count||frame.next()>=count))throw new IllegalStateException("Companion animation lacks albedo frame: "+sprite.name());
             int current=animated?frame.current():0,next=animated?frame.next():0;
+            var old=drawn.get(target);
+            if(old!=null&&(!animated||labSpecular&&old.current()==frame.current()))return;
             for(int dy=0;dy<h;dy++)for(int dx=0;dx<w;dx++) {
                 int sx=animated?dx:dx*source.getWidth()/w,sy=animated?dy:dy*source.getHeight()/h;
                 int a=source.getPixel(current%columns*w+sx,current/columns*h+sy),b=source.getPixel(next%columns*w+sx,next/columns*h+sy),result=0;
@@ -262,16 +270,29 @@ public final class PbrTextures implements AutoCloseable {
                 else for(int shift=0;shift<32;shift+=8)result|=Math.round(((a>>>shift)&255)*(1-frame.fraction())+((b>>>shift)&255)*frame.fraction())<<shift;
                 output.setPixel(dx,dy,result);
             }
+            int levels=target.view.mipLevels();
+            boolean cached=mipScratch.containsKey(target);
+            if(!cached){
+                long required=0;int mw=w,mh=h;
+                for(int level=0;level<levels;level++){int gutter=padding>>level;required+=4L*(mw+2*gutter)*(mh+2*gutter)+(level==0?0:4L*mw*mh);mw=Math.max(1,mw/2);mh=Math.max(1,mh/2);}
+                if(required<=ANIMATION_SCRATCH_BUDGET-animationScratchBytes){
+                    animationScratchBytes+=required;scratchBytes+=required;cached=true;
+                    mipScratch.put(target,new NativeImage[levels]);paddingScratch.put(target,new NativeImage[levels]);
+                }
+            }
+            var mips=cached?mipScratch.get(target):new NativeImage[levels];
+            var pads=cached?paddingScratch.get(target):new NativeImage[levels];
             NativeImage previous=output;
-            try{for(int level=0;level<target.view.mipLevels();level++){
+            try{for(int level=0;level<levels;level++){
                 int gutter=padding>>level;
-                try(var padded=new NativeImage(previous.getWidth()+2*gutter,previous.getHeight()+2*gutter,false)){
+                if(pads[level]==null)pads[level]=new NativeImage(previous.getWidth()+2*gutter,previous.getHeight()+2*gutter,false);
+                var padded=pads[level];
                     for(int py=0;py<padded.getHeight();py++)for(int px=0;px<padded.getWidth();px++)padded.setPixel(px,py,previous.getPixel(Math.clamp(px-gutter,0,previous.getWidth()-1),Math.clamp(py-gutter,0,previous.getHeight()-1)));
                     RenderSystem.getDevice().createCommandEncoder().writeToTexture(target.texture,padded,level,0,(x>>level)-gutter,(y>>level)-gutter);
-                }
-                if(level+1<target.view.mipLevels()){var nextImage=PbrMipmaps.downsample(previous,labSpecular);if(previous!=output)previous.close();previous=nextImage;}
-            }}finally{if(previous!=output)previous.close();}
+                if(level+1<levels){if(mips[level+1]==null)mips[level+1]=new NativeImage(Math.max(1,previous.getWidth()/2),Math.max(1,previous.getHeight()/2),false);PbrMipmaps.downsample(previous,mips[level+1],labSpecular);previous=mips[level+1];}
+            }}finally{if(!cached){for(var image:mips)if(image!=null)image.close();for(var image:pads)if(image!=null)image.close();}}
+            drawn.put(target,frame);
         }
-        public void close(){if(normal!=null)normal.close();if(specular!=null)specular.close();if(normalFrame!=null)normalFrame.close();if(specularFrame!=null)specularFrame.close();}
+        public void close(){for(var chain:mipScratch.values())for(var image:chain)if(image!=null)image.close();for(var chain:paddingScratch.values())for(var image:chain)if(image!=null)image.close();animationScratchBytes-=scratchBytes;scratchBytes=0;mipScratch.clear();paddingScratch.clear();drawn.clear();if(normal!=null)normal.close();if(specular!=null)specular.close();if(normalFrame!=null)normalFrame.close();if(specularFrame!=null)specularFrame.close();}
     }
 }

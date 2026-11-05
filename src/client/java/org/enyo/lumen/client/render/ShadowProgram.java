@@ -125,6 +125,7 @@ public final class ShadowProgram {
             vertex=StorageShader.decorate(transformVertex(adapted,terrain?"LumenTerrainPosition":"LumenGeometryViewPosition",inputs.contains("LumenShadowPosition"),custom==null?null:custom.vertexSource())
                 .replace("#define LUMEN_SHADOW 1\n","#define LUMEN_SHADOW 1\n#define LUMEN_SHADOW_TRANSLUCENT "+(translucent?1:0)+"\n"),pack,null);
         }
+        if(legacy==null&&terrain&&sodium)vertex=VegetationCulling.legacyVertex(vertex,true,false);
         return new LumenPipelineBuilder.Sources(vertex,fragment(),List.of());
     }
     void compile() {

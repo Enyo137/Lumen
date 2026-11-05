@@ -15,6 +15,9 @@ public final class GpuResourceDomain {
     private final SharedResourcePool<Object,VulkanPackRenderer.StaticTexture> assets=new SharedResourcePool<>(VulkanPackRenderer.StaticTexture::close);
     private long reusedBytes;
     private long reusedAssets,reusedMaterials;
+    private long requestedTextureBytes;
+    /** Cumulative image payload requested from the API; excludes driver metadata and alignment. */
+    public long requestedTextureBytes(){return requestedTextureBytes;}
     public long reusedBytes(){return reusedBytes;}
     public long reusedAssets(){return reusedAssets;}
     public long reusedMaterials(){return reusedMaterials;}
@@ -22,7 +25,11 @@ public final class GpuResourceDomain {
         var device=RenderSystem.getDevice();
         var key=new TextureKey(device,role,usage,format,width,height,levels);
         int before=textures.size();
-        var lease=textures.acquire(key,()->device.createTexture("Lumen shared "+role,usage,format,width,height,1,levels));
+        var lease=textures.acquire(key,()->{
+            var texture=device.createTexture("Lumen shared "+role,usage,format,width,height,1,levels);
+            for(int mip=0;mip<levels;mip++)requestedTextureBytes+=(long)Math.max(1,width>>mip)*Math.max(1,height>>mip)*format.blockSize();
+            return texture;
+        });
         if(textures.size()==before)for(int mip=0;mip<levels;mip++)reusedBytes+=(long)Math.max(1,width>>mip)*Math.max(1,height>>mip)*format.blockSize();
         return lease;
     }

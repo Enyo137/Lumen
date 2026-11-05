@@ -25,9 +25,12 @@ public final class PbrWorldSmokeTest implements FabricClientGameTest {
                 for(int x=-5;x<=5;x++) for(int z=-2;z<=7;z++) server.overworld().setBlock(origin.offset(x,-1,z),Blocks.QUARTZ_BLOCK.defaultBlockState(),3);
             });
             world.getConnection().waitForClientboundPackets();world.getConnection().waitForChunksRender();
+            // The integrated server owns inventory; a client-only assignment can be
+            // overwritten by a pending slot update before the hand is drawn.
+            world.getServer().runOnServer(server->server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"item replace entity @p weapon.mainhand with minecraft:diamond_sword"));
+            world.getConnection().waitForClientboundPackets();
             context.runOnClient(client->{
                 client.player.setYRot(0);client.player.setXRot(15);
-                client.player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(Items.DIAMOND_SWORD));
                 try {installTangentProbe(client.gameDirectory.toPath().resolve("shaderpacks/Lumen-PBR")); LumenShaderManager.INSTANCE.select("Lumen-PBR");}catch(Exception e){throw new AssertionError(e);}
             });
             context.waitTicks(20);verify(context,true);context.takeScreenshot("lumen-pbr-lighting");
@@ -64,7 +67,8 @@ public final class PbrWorldSmokeTest implements FabricClientGameTest {
             var resourceReload=context.computeOnClient(client->client.reloadResourcePacks());
             context.waitFor(client->resourceReload.isDone(),400);resourceReload.join();context.waitFor(client->client.gui.overlay()==null,400);
             context.waitTicks(10);verify(context,true);
-            context.runOnClient(client->client.player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(Items.CHEST)));
+            world.getServer().runOnServer(server->server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"item replace entity @p weapon.mainhand with minecraft:chest"));
+            world.getConnection().waitForClientboundPackets();
             context.waitTicks(20);verify(context,false);context.takeScreenshot("lumen-pbr-held-chest");
             context.runOnClient(client->client.gameRenderer.mainRenderTarget().resize(640,360));
             context.waitTicks(5);verify(context,false);

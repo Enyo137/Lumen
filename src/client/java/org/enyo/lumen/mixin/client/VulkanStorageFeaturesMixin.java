@@ -62,7 +62,37 @@ public abstract class VulkanStorageFeaturesMixin {
                     target.scalarBlockLayout(target.scalarBlockLayout()||vulkan12.scalarBlockLayout());
                 }
             }
+            // Packs use NV partitioned subgroups on NVIDIA (Alpha Piscium); SPIR-V needs the device extension.
+            String partitioned=NVShaderSubgroupPartitioned.VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME;
+            boolean partitionedSupported=lumen$deviceExtension(physical,partitioned,stack);
+            if(partitionedSupported&&!lumen$requested(info,partitioned)) {
+                var requested=info.ppEnabledExtensionNames();int count=requested==null?0:requested.remaining();
+                // Minecraft reads the create info again after vkCreateDevice returns; the list lives with the device.
+                var names=org.lwjgl.system.MemoryUtil.memAllocPointer(count+1);
+                for(int i=0;i<count;i++)names.put(i,requested.get(requested.position()+i));
+                names.put(count,org.lwjgl.system.MemoryUtil.memAddress(org.lwjgl.system.MemoryUtil.memUTF8(partitioned)));
+                info.ppEnabledExtensionNames(names);
+            }
+            org.enyo.lumen.client.pack.StandardMacros.partitionedSubgroups=partitionedSupported;
             return original.call(physical,info,allocator,pointer);
         }
+    }
+    @org.spongepowered.asm.mixin.Unique
+    private static boolean lumen$deviceExtension(VkPhysicalDevice physical,String name,MemoryStack stack) {
+        var count=stack.mallocInt(1);
+        VK12.vkEnumerateDeviceExtensionProperties(physical,(java.nio.ByteBuffer)null,count,null);
+        // Drivers list hundreds of extensions; too many for the thread-local stack.
+        var properties=VkExtensionProperties.malloc(count.get(0));
+        try{
+            VK12.vkEnumerateDeviceExtensionProperties(physical,(java.nio.ByteBuffer)null,count,properties);
+            for(var property:properties)if(property.extensionNameString().equals(name))return true;
+            return false;
+        }finally{properties.free();}
+    }
+    @org.spongepowered.asm.mixin.Unique
+    private static boolean lumen$requested(VkDeviceCreateInfo info,String name) {
+        var names=info.ppEnabledExtensionNames();
+        if(names!=null)for(int i=names.position();i<names.limit();i++)if(org.lwjgl.system.MemoryUtil.memUTF8(names.get(i)).equals(name))return true;
+        return false;
     }
 }

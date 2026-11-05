@@ -25,10 +25,13 @@ public final class ComputeGraph implements AutoCloseable {
     // Derived from pack sources once; previously rescanned with a regex on every dispatch.
     private Set<String> computeStorageInputs=Set.of();
     private List<String> computeSamplerNames=List.of();
-    private java.util.function.Function<String,com.mojang.renderpearl.api.textures.GpuTextureView> inputResolver;
+    @FunctionalInterface interface InputResolver { com.mojang.renderpearl.api.textures.GpuTextureView resolve(String source,boolean sampled); }
+    private InputResolver inputResolver;
     private java.util.function.Function<NativeShaderPack.Input,com.mojang.renderpearl.api.textures.GpuSampler> inputSampler;
+    private java.util.function.Consumer<String> inputWritten=ignored->{};
+    void inputWritten(java.util.function.Consumer<String> callback){inputWritten=callback;}
     private int viewportWidth=1,viewportHeight=1;
-    void inputs(int width,int height,java.util.function.Function<String,com.mojang.renderpearl.api.textures.GpuTextureView> resolver,java.util.function.Function<NativeShaderPack.Input,com.mojang.renderpearl.api.textures.GpuSampler> samplers){viewportWidth=width;viewportHeight=height;inputResolver=resolver;inputSampler=samplers;}
+    void inputs(int width,int height,InputResolver resolver,java.util.function.Function<NativeShaderPack.Input,com.mojang.renderpearl.api.textures.GpuSampler> samplers){viewportWidth=width;viewportHeight=height;inputResolver=resolver;inputSampler=samplers;}
     private com.mojang.renderpearl.api.buffers.GpuBuffer voxelUniform;
     private com.mojang.renderpearl.api.buffers.GpuBuffer shadowUniform,emptyShadow;
     private org.joml.Vector3d origin;
@@ -311,7 +314,8 @@ public final class ComputeGraph implements AutoCloseable {
                 var write=VkWriteDescriptorSet.calloc(1,stack).sType$Default().dstSet(set).dstBinding(images.size()*2).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(info);
                 vkUpdateDescriptorSets(device.vkDevice(),write,null);
             }
-            barrier(commands(),stack);
+            // writeToBuffer just emitted renderpearl's full read/write barrier.
+            // No GPU command intervenes before these clears; retain the barrier after them.
             for(var entry:images.entrySet()){
                 var image=entry.getValue();boolean engineData=entry.getKey().startsWith("legacy_material_")||entry.getKey().startsWith("lumen_blocks")||entry.getKey().equals("lumen_materials")||entry.getKey().equals("lumen_attributes")||entry.getKey().startsWith("lumen_quad");
                 if((engineData?dataReset:reset)||initial||!image.spec.persistent()||image.spec.clearEachFrame())image.clear(commands(),stack);
@@ -361,6 +365,8 @@ public final class ComputeGraph implements AutoCloseable {
                 if(iteration+1<spec.iterations())computeBarrier(command,stack);else barrier(command,stack);
             }
         }
+        // Storage bindings may write through aliases/functions; conservatively dirty every bound image.
+        for(int i=0;i<program.inputNames.length;i++)if(computeStorageInputs.contains(program.inputNames[i]))inputWritten.accept(program.inputs[i].source());
     }
     com.mojang.renderpearl.api.buffers.GpuBuffer storageBuffer(int binding){return storageBuffers.get(binding);}
     public void barrier(){try(var stack=MemoryStack.stackPush()){barrier(commands(),stack);}}
@@ -372,7 +378,7 @@ public final class ComputeGraph implements AutoCloseable {
         int count=program.inputNames.length;
         if(count==0)return;if(inputResolver==null)throw new IllegalStateException("Compute texture inputs are unavailable");
         var bound=new Object[count*2];
-        for(int i=0;i<count;i++){bound[i*2]=inputResolver.apply(program.inputs[i].source());bound[i*2+1]=inputSampler.apply(program.inputs[i]);}
+        for(int i=0;i<count;i++){bound[i*2]=inputResolver.resolve(program.inputs[i].source(),!computeStorageInputs.contains(program.inputNames[i]));bound[i*2+1]=inputSampler.apply(program.inputs[i]);}
         var key=Arrays.asList(bound);var cached=program.textureSets.get(key);
         if(cached!=null&&key.stream().anyMatch(value->value instanceof com.mojang.renderpearl.api.textures.GpuTextureView view&&view.isClosed())){program.retire(key);cached=null;}
         if(cached==null){cached=createTextureSet(program,bound,stack);program.textureSets.put(key,cached);program.evict();}
@@ -403,7 +409,9 @@ public final class ComputeGraph implements AutoCloseable {
         if(image.upload==null)image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen canonical "+name,com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,size);
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(image.upload.slice(),data);
         try(var stack=MemoryStack.stackPush()) {
-            var command=commands();barrier(command,stack);var region=VkBufferImageCopy.calloc(1,stack);
+            // The immediately preceding writeToBuffer supplies the full dependency,
+            // including previous readers/writers of the destination image.
+            var command=commands();var region=VkBufferImageCopy.calloc(1,stack);
             region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);region.imageExtent().set(image.spec.width(),image.spec.height(),image.spec.depth());
             vkCmdCopyBufferToImage(command,((VulkanGpuBuffer)image.upload).vkBuffer(),image.handle,VK_IMAGE_LAYOUT_GENERAL,region);barrier(command,stack);
         }
@@ -425,7 +433,9 @@ public final class ComputeGraph implements AutoCloseable {
         // Dirty section eviction can produce thousands of rows. Keep copy metadata
         // bounded and off LWJGL's small thread-local stack, regardless of scene size.
         try(var copies=VkBufferImageCopy.calloc(Math.min(256,regions.size()));var stack=MemoryStack.stackPush()){
-            var command=commands();barrier(command,stack);
+            // Same queue, immediately after writeToBuffer's full barrier. Keep
+            // the trailing barrier for all consumers of the copied image regions.
+            var command=commands();
             for(int first=0;first<regions.size();first+=copies.capacity()){
                 int count=Math.min(copies.capacity(),regions.size()-first);copies.limit(count);
                 for(int i=0;i<count;i++){var r=regions.get(first+i);var copy=copies.get(i);copy.bufferOffset(r.offset);copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);copy.imageOffset().set(r.x,r.y,r.z);copy.imageExtent().set(r.width,r.height,r.depth);}

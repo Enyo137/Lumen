@@ -34,6 +34,8 @@ public final class ShadowRenderer implements AutoCloseable {
     private GpuTexture opaqueDepth;
     private GpuTextureView opaqueView;
     private ShadowGeometryRenderer geometry;
+    private SodiumShadowRenderer sodium;
+    private final ArrayList<SectionRenderDispatcher.RenderSection> vanillaCasters=new ArrayList<>(),savedVisible=new ArrayList<>();
     private boolean translucent;
     private GpuSampler comparisonNearest,comparisonLinear;
     private ShaderProgram depthMipProgram;
@@ -47,14 +49,17 @@ public final class ShadowRenderer implements AutoCloseable {
     private GpuTextureView unusedColorView;
     private GpuBuffer uniform;
     private boolean rendered;
+    private boolean depthMipsStale,opaqueMipsStale;
     public int casterSections;
     public int casterEntities,casterBlockEntities;
+    void releaseWorld(){context=null;sodium=null;vanillaCasters.clear();savedVisible.clear();}
     public ShadowRenderer(String generation,NativeShaderPack pack,VulkanPackRenderer owner) {this.generation=generation;this.pack=pack;this.spec=pack.shadow();this.owner=owner;}
     public GpuTexture depthTexture() { return depth; }
     public GpuTextureView depthView() { return view; }
     public GpuTextureView opaqueDepthView(){return opaqueView;}
     public GpuTexture opaqueDepthTexture(){return opaqueDepth;}
     public GpuTextureView colorView(int index){return colors.get(index).current().view;}
+    GpuTextureView colorStorageView(int index){return colors.get(index).current().mips.getFirst();}
     public GpuTexture colorTexture(int index){return colors.get(index).current().texture;}
     public boolean owns(RenderPipeline pipeline){return owned.contains(pipeline);}
     public RenderPipeline currentCasterPipeline(RenderPipeline pipeline) {
@@ -101,7 +106,7 @@ public final class ShadowRenderer implements AutoCloseable {
             for(int i=0;i<spec.colors().size();i++) {
                 var color=spec.colors().get(i);
                 colors.add(new NamedTarget("shadowColor"+i,new NativeShaderPack.Target(color.format(),1,spec.resolution(),spec.resolution(),
-                    false,!color.clearEachFrame(),color.mipmaps(),color.clear()),spec.resolution(),spec.resolution(),owner.resources(),"shadow-target",StorageShader.computeImages(pack).contains("shadowcolorimg"+i)?NamedTarget.STORAGE_USAGE:0));
+                    false,!color.clearEachFrame(),color.mipmaps(),color.clear()),spec.resolution(),spec.resolution(),owner.resources(),"shadow-target",StorageShader.computeImages(pack).contains("shadowcolorimg"+i)?NamedTarget.STORAGE_USAGE:0,true));
             }
             // Minecraft's pass API currently requires a non-null first color
             // attachment. No fragment output or color writes use this image.
@@ -110,8 +115,8 @@ public final class ShadowRenderer implements AutoCloseable {
             if(unusedColor!=null)unusedColorView = device.createTextureView(unusedColor);
             uniform = device.createBuffer(() -> "LumenShadow", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 176);
         }
-        camera.update(context, spec); rendered = false; casterSections = 0;casterEntities=0;casterBlockEntities=0;
-        if(pack.legacy()!=null)camera.legacy(context,spec);
+        camera.update(context, spec); rendered = false;depthMipsStale=false;opaqueMipsStale=false; casterSections = 0;casterEntities=0;casterBlockEntities=0;
+        if(pack.legacy()!=null){camera.legacy(context,spec);camera.cullingDirective(pack.legacy().properties().get("shadow.culling"));}
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.clearDepthTexture(depth, 1);
         if(opaqueDepth!=depth)encoder.clearDepthTexture(opaqueDepth,1);colors.forEach(color->color.beginFrame(encoder));
@@ -166,7 +171,7 @@ public final class ShadowRenderer implements AutoCloseable {
                 .withDepthAttachment(depthAttachment, OptionalDouble.empty())
                 .withRenderArea(new RenderPass.RenderArea(0, 0, spec.resolution(), spec.resolution()));
         colors.forEach(color->descriptor.withColorAttachment(color.current().mips.getFirst()));
-        owner.flushMips(); // Caster inputs are bound inside the pass, where mip chains cannot be built.
+        owner.flushMips("shadow:casters"); // Caster inputs cannot build mip chains inside the pass.
         owner.prepareShadowCaster();
         var pass=encoder.createRenderPass(descriptor.build());owner.bindShadowCaster(pass);bind(pass);TerrainPassHooks.registerShadow(pass,this);return pass;
     }
@@ -174,6 +179,7 @@ public final class ShadowRenderer implements AutoCloseable {
         if (rendered) return;
         if (camera.valid) {
             if (drawing != null) throw new IllegalStateException("Nested shadow rendering");
+            owner.flushMips("shadow:casters"); // Persistent previous contents, before any caster writes.
             drawing = this;
             var modelView=RenderSystem.getModelViewStack();modelView.pushMatrix().identity();
             try {
@@ -184,11 +190,34 @@ public final class ShadowRenderer implements AutoCloseable {
                 }
                 if(opaqueDepth!=depth)RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(depth,opaqueDepth,0,0,0,0,0,spec.resolution(),spec.resolution());
                 if(spec.translucent()){translucent=true;if(spec.terrain())terrain();if(geometry!=null)geometry.translucent();}
-            } finally {if(geometry!=null)geometry.finish();translucent=false;modelView.popMatrix();drawing = null;}
+            } finally {
+                try{if(geometry!=null)geometry.finish();}
+                finally{try{if(sodium!=null)sodium.finish();}finally{translucent=false;modelView.popMatrix();drawing=null;}}
+            }
         }
-        owner.shadowMips(colors);
-        depthMips(depth);if(opaqueDepth!=depth)depthMips(opaqueDepth);
+        if(camera.valid)owner.shadowMips(colors);
+        depthMipsStale=camera.valid;opaqueMipsStale=camera.valid;
         rendered = true;
+    }
+    void ensureMips(String source){
+        // Never build a mip chain of an attachment while the shadow pass is writing it.
+        if(drawing!=null)return;
+        if(source.equals("ShadowDepth")||source.equals("ShadowDepthCompare")){
+            if(depthMipsStale){depthMips(depth);depthMipsStale=false;if(opaqueDepth==depth)opaqueMipsStale=false;}
+        }else if(source.equals("ShadowOpaqueDepth")||source.equals("ShadowOpaqueDepthCompare")){
+            if(opaqueMipsStale){depthMips(opaqueDepth);opaqueMipsStale=false;if(opaqueDepth==depth)depthMipsStale=false;}
+        }else if(source.length()==12&&source.startsWith("ShadowColor")&&source.charAt(11)>='0'&&source.charAt(11)<='7'){
+            int index=source.charAt(source.length()-1)-'0';if(index<colors.size())owner.ensureMips(colors.get(index));
+        }
+    }
+    void ensureAllMips(){
+        ensureMips("ShadowDepth");ensureMips("ShadowOpaqueDepth");
+        if(drawing==null)for(var color:colors)owner.ensureMips(color);
+    }
+    void colorWritten(String source){
+        if(source.length()==12&&source.startsWith("ShadowColor")&&source.charAt(11)>='0'&&source.charAt(11)<='7'){
+            int index=source.charAt(11)-'0';if(index<colors.size())colors.get(index).invalidateMips();
+        }
     }
     private void depthMips(GpuTexture texture) {
         if(mipLevels<=1)return;
@@ -211,26 +240,27 @@ public final class ShadowRenderer implements AutoCloseable {
             }
         }
     }
-    private void terrain(){if(FabricLoader.getInstance().isModLoaded("sodium"))SodiumShadowRenderer.render(this);else vanilla();}
+    private void terrain(){if(FabricLoader.getInstance().isModLoaded("sodium")){if(sodium==null)sodium=new SodiumShadowRenderer();sodium.render(this);}else vanilla();}
     private void vanilla() {
         var client = Minecraft.getInstance();
         var access = (LevelShadowAccessor)client.levelRenderer;
         var area = access.lumen$viewArea();
         if (area == null) return;
         var visible = access.lumen$visibleSections();
-        var saved = new ArrayList<>(visible);
+        savedVisible.clear();savedVisible.addAll(visible);
         ChunkSectionsToRender chunks;
         try {
             visible.clear();
-            for (var section : ((ViewAreaShadowAccessor)area).lumen$sections()) {
+            if(!translucent){vanillaCasters.clear();for (var section : ((ViewAreaShadowAccessor)area).lumen$sections()) {
                 // Sections without compiled geometry produce no draws; skip the frustum test.
                 if (!section.getSectionMesh().hasRenderableLayers()) continue;
                 var origin = section.getRenderOrigin();
-                if (camera.intersects(origin.getX(), origin.getY(), origin.getZ(), context)) visible.add(section);
-            }
+                if (camera.intersects(origin.getX(), origin.getY(), origin.getZ(), context)) vanillaCasters.add(section);
+            }}
+            visible.addAll(vanillaCasters);
             casterSections = visible.size();
             chunks = client.levelRenderer.prepareChunkRenders(new Matrix4f(), translucent);
-        } finally { visible.clear(); visible.addAll(saved); }
+        } finally { visible.clear(); visible.addAll(savedVisible);savedVisible.clear(); }
         var group = translucent ? net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup.TRANSLUCENT : net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup.OPAQUE;
         for (var layer : group.layers()) { pipeline(layer.pipeline(false)); pipeline(layer.pipeline(true)); }
         var atlas = client.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView();
@@ -250,5 +280,7 @@ public final class ShadowRenderer implements AutoCloseable {
         if (unusedColorView != null) unusedColorView.close(); sharedTextures.forEach(SharedResourcePool.Lease::close);sharedTextures.clear();
         view = null; depth = null; uniform = null;
         unusedColor = null; unusedColorView = null; context = null; rendered = false;
+        sodium=null;
+        vanillaCasters.clear();savedVisible.clear();
     }
 }

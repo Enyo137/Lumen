@@ -122,7 +122,7 @@ public final class GuiSmokeTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             var button = client.gui.screen().children().stream().filter(widget -> widget instanceof Button b && b.getMessage().getString().equals(label))
                     .map(widget -> (Button)widget).findFirst().orElseThrow(() -> new AssertionError("Missing button: " + label));
-            button.onPress(new net.minecraft.client.input.KeyEvent(257, 0, 0));
+            button.onPress(new net.minecraft.client.input.KeyEvent(40, 13, 0) /* 26.3 SDL Return */);
         });
         context.waitTicks(2);
     }

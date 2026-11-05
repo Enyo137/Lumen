@@ -1,8 +1,8 @@
 # Native Vulkan terrain materials
 
 Lumen's `terrain_materials` capability adds pack-authored fragment shading to
-actual chunk geometry. It works with Minecraft 26.2's vanilla Vulkan terrain
-renderer and the supplied Sodium 0.9.2 renderer. Sodium remains optional.
+actual chunk geometry. It works with Minecraft 26.3's vanilla Vulkan terrain
+renderer and the Sodium 0.9.2+mc26.3 renderer. Sodium remains optional.
 Entity, block-entity, hand and shadow geometry have separate stage APIs.
 
 Try `/lumen select Lumen-Terrain`. This bundled example outputs terrain HDR,

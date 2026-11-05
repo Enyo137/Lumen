@@ -13,11 +13,14 @@ final class FrameUniforms implements AutoCloseable {
     private LegacyCustomUniforms custom;
     private LegacyFrameInputs legacy;
     private boolean legacyEnabled;
+    private boolean depthRequired=true;
     private LegacyMaterialMap legacyMaterials;
     void configure(org.enyo.lumen.client.pack.NativeShaderPack pack){
         legacyEnabled=pack.legacy()!=null;
         if(legacyEnabled)legacyMaterials=new LegacyMaterialMap(pack.legacy().properties());
         if(pack.legacy()!=null&&pack.legacy().properties().keySet().stream().anyMatch(k->k.startsWith("uniform.")))custom=new LegacyCustomUniforms(pack.legacy());
+        if(legacyEnabled)depthRequired=pack.legacy().programs().values().stream().anyMatch(program->program.uniforms().containsKey("centerDepthSmooth"))
+                ||custom!=null&&custom.requires("centerDepthSmooth");
     }
     private FrameContext previous;
     private final long start = System.nanoTime();
@@ -95,6 +98,7 @@ final class FrameUniforms implements AutoCloseable {
     // own buffer write (each write is a staging copy followed by a full barrier).
     private static final int PASS_SLOTS = 512;
     private int passStride;
+    private java.nio.ByteBuffer passStaging;
     private final java.util.Map<Long, Integer> passSlots = new java.util.HashMap<>();
     private final java.util.List<int[]> passRecords = new java.util.ArrayList<>();
     private com.mojang.renderpearl.api.buffers.GpuBufferSlice currentPass;
@@ -123,15 +127,18 @@ final class FrameUniforms implements AutoCloseable {
         if (passRecords.size() > PASS_SLOTS * 3 / 4) { passSlots.clear(); passRecords.clear(); }
         if (passRecords.isEmpty()) return;
         int bytes = passRecords.size() * passStride;
-        var data = org.lwjgl.system.MemoryUtil.memCalloc(bytes);
-        try {
-            for (int slot = 0; slot < passRecords.size(); slot++) {
-                var record = passRecords.get(slot);
-                putPass(data.position(slot * passStride), record[0], record[1], record[2]);
-            }
-            data.position(0).limit(bytes);
-            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(pass.slice(0, bytes), data);
-        } finally { org.lwjgl.system.MemoryUtil.memFree(data); }
+        if (passStaging == null || passStaging.capacity() < bytes) {
+            if (passStaging != null) org.lwjgl.system.MemoryUtil.memFree(passStaging);
+            // Allocate the bounded table once; calloc initializes all alignment padding.
+            passStaging = org.lwjgl.system.MemoryUtil.memCalloc(PASS_SLOTS * passStride);
+        }
+        var data = passStaging.clear();
+        for (int slot = 0; slot < passRecords.size(); slot++) {
+            var record = passRecords.get(slot);
+            putPass(data.position(slot * passStride), record[0], record[1], record[2]);
+        }
+        data.position(0).limit(bytes);
+        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(pass.slice(0, bytes), data);
     }
 
     void bind(RenderPass renderPass) {
@@ -148,12 +155,13 @@ final class FrameUniforms implements AutoCloseable {
     GpuBuffer customBuffer(){return custom==null?frame:custom.buffer;}
     GpuBuffer legacyBuffer(){return legacy.buffer;}
     void updateLegacy(FrameContext context,ShadowCamera shadow){if(legacy!=null)legacy.update(context,shadow,environmentInputs.legacyDepth());}
-    void captureDepth(com.mojang.renderpearl.api.textures.GpuTexture depth,FrameContext context){environmentInputs.captureDepth(depth,context);}
+    void captureDepth(com.mojang.renderpearl.api.textures.GpuTexture depth,FrameContext context){if(depthRequired)environmentInputs.captureDepth(depth,context);}
 
     private GpuBuffer buffer(String name, int size) {
         return RenderSystem.getDevice().createBuffer(() -> name, GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, size);
     }
     @Override public void close() {
+        if (passStaging != null) { org.lwjgl.system.MemoryUtil.memFree(passStaging); passStaging = null; }
         if (frame != null) frame.close(); if (pass != null) pass.close();
         if (camera != null) camera.close(); if (world != null) world.close();
         if(environmentInputs!=null){environmentInputs.close();environmentInputs=null;}

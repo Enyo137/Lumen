@@ -1,6 +1,6 @@
 #version 330 core
 uniform sampler2D LumenGeometryTexture;
-#ifndef EMISSIVE
+#if !defined(EMISSIVE) && !defined(IS_SEE_THROUGH) && !defined(NO_LIGHTMAP) && !defined(IS_GUI)
 uniform sampler2D Sampler2;
 #endif
 in vec2 LumenGeometryUV;
@@ -23,7 +23,7 @@ void main() {
     vec3 n = normalize(cross(dFdx(LumenGeometryViewPosition), dFdy(LumenGeometryViewPosition)));
     if (!gl_FrontFacing) n = -n;
     vec3 light = vec3(1.0);
-#ifndef EMISSIVE
+#if !defined(EMISSIVE) && !defined(IS_SEE_THROUGH) && !defined(NO_LIGHTMAP) && !defined(IS_GUI)
     light = texture(Sampler2, LumenGeometryLight).rgb;
 #endif
     vec3 surface = mix(LumenGeometryOverlay.rgb, color.rgb, LumenGeometryOverlay.a);

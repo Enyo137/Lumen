@@ -16,6 +16,7 @@ final class LegacyDraw {
     final String name;
     final LegacyShaderCompiler.Program vertex,fragment;
     final boolean extendedStages;
+    final boolean vegetationCullingCompatible;
     final List<Integer> attachments;
     final int materialId,renderStage;
     final boolean sodium,shadow;
@@ -27,6 +28,7 @@ final class LegacyDraw {
         this.pack=pack;this.name=Objects.requireNonNull(name,"No original program fallback");this.sodium=sodium;this.shadow=shadow;this.materialId=materialId;this.renderStage=renderStage;
         vertex=pack.legacy().programs().get(name+".vsh");fragment=pack.legacy().programs().get(name+".fsh");
         extendedStages=LegacyGraphicsStages.present(pack.legacy(),name);
+        vegetationCullingCompatible=VegetationCulling.compatibleStages(pack.legacy().programs().keySet());
         attachments=shadow?java.util.stream.IntStream.range(0,pack.shadow().colors().size()).boxed().toList():outputs.stream().map(output->Integer.parseInt(output.substring(8))).toList();
         expressions=new LegacyExpressions(pack.legacy().properties());
         aliases=new HashMap<>(Map.of("renderStage",Integer.toString(renderStage),"entityId",Integer.toString(materialId),"blockEntityId",Integer.toString(materialId),"currentRenderedItemId",Integer.toString(materialId),
@@ -163,7 +165,7 @@ final class LegacyDraw {
             if(Boolean.parseBoolean(fragment.directives().getOrDefault("legacyAlphaTest","true"))&&alpha!=null&&!alpha.strip().equalsIgnoreCase("off")&&!alpha.strip().equalsIgnoreCase("false")){
                 String[] test=alpha.strip().split("\\s+");if(test.length==1&&(test[0].equals("ALWAYS")||test[0].equals("NEVER")))test=new String[]{test[0],"0"};if(test.length!=2)throw new IOException("Invalid alpha test: "+alpha);
                 String operator=switch(test[0]){case "GREATER"->">";case "GEQUAL"->">=";case "LESS"->"<";case "LEQUAL"->"<=";case "EQUAL"->"==";case "NOTEQUAL"->"!=";case "ALWAYS"->null;case "NEVER"->"never";default->throw new IOException("Unsupported alpha test: "+alpha);};
-                if(source.contains("vec4 lumen_legacyOutput0;")&&operator!=null){float threshold=Float.parseFloat(test[1]);int main=source.lastIndexOf('}');source=source.substring(0,main)+(operator.equals("never")?"discard;":"if(!(lumen_legacyOutput0.a"+operator+threshold+"))discard;")+source.substring(main);}
+                if(source.contains("vec4 lumen_legacyOutput0;")&&operator!=null){float threshold=Float.parseFloat(test[1]);if(!extendedStages)source=EarlyAlphaRejection.apply(source,operator,threshold);int main=source.lastIndexOf('}');source=source.substring(0,main)+(operator.equals("never")?"discard;":"if(!(lumen_legacyOutput0.a"+operator+threshold+"))discard;")+source.substring(main);}
             }
             return isolateNativeDefines(StorageShader.decorate(insert(source,"#define LUMEN_NATIVE 1\n"),pack,null),conflictingDefines,false);
         }catch(IOException e){throw new IllegalArgumentException(name+": "+e.getMessage(),e);}
@@ -174,6 +176,7 @@ final class LegacyDraw {
             String source=terrain?LegacyGeometryAdapter.terrainVertex(nativeSource,vertex,consumer,format,sodium,shadow,expressions,aliases,
                     vertex.attributes().containsKey("mc_Entity")||"vec4".equals(vertex.attributes().get("at_midBlock"))?LegacyMaterialVolume.GLSL:null):
                 LegacyGeometryAdapter.geometryVertex(nativeSource,vertex,consumer,format,block,shadow,materialId,expressions,aliases);
+            if(terrain&&sodium)source=VegetationCulling.legacyVertex(source,shadow,extendedStages||!vegetationCullingCompatible);
             if(extendedStages)source=source.replace("gl_Position.z="+(shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;","");
             if(boatMask()&&terrain){
                 source=insert(source,"flat out float lumen_waterMaskSurface;\n");

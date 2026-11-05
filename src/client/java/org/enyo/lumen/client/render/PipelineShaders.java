@@ -13,6 +13,8 @@ public final class PipelineShaders {
     public static Identifier fragment(RenderPipeline pipeline){return pipeline.getShaders().get(ShaderType.FRAGMENT);}
     public static String vertexPath(RenderPipeline pipeline){var id=vertex(pipeline);return id==null?"":id.getPath();}
     public static ColorTargetState colorTarget(RenderPipeline pipeline){var targets=pipeline.getColorTargetStates();return targets.isEmpty()?null:targets.getFirst();}
+    /** Minecraft 26.3 order-independent transparency pipelines; Lumen forces classic transparency, so they never draw. */
+    public static boolean orderIndependent(RenderPipeline pipeline){return pipeline.getLocation().getPath().startsWith("pipeline/oit_");}
     public static boolean binds(RenderPipeline pipeline,String uniform){
         return pipeline.getBindGroupLayouts().stream().anyMatch(layout->layout.uniforms().stream().anyMatch(description->description.name().equals(uniform)));
     }

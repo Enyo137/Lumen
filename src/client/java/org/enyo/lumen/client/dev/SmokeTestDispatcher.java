@@ -6,7 +6,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 /** One Fabric test phase per launch avoids racing through unrelated empty test entrypoints. */
 public final class SmokeTestDispatcher implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context){
-        if(Boolean.getBoolean("lumen.shaderLoadingSmokeTest"))new ShaderLoadingSmokeTest().runTest(context);
+        if(Boolean.getBoolean("lumen.droppedItemSmokeTest"))new DroppedItemSmokeTest().runTest(context);
+        else if(Boolean.getBoolean("lumen.vegetationSmokeTest"))new VegetationSmokeTest().runTest(context);
+        else if(Boolean.getBoolean("lumen.shaderLoadingSmokeTest"))new ShaderLoadingSmokeTest().runTest(context);
         else if(Boolean.getBoolean("lumen.keyBindingsSmokeTest"))new KeyBindingsSmokeTest().runTest(context);
         else if(Boolean.getBoolean("lumen.packMatrixSmokeTest"))new PackMatrixSmokeTest().runTest(context);
         else if(Boolean.getBoolean("lumen.distantHorizonsSmokeTest"))new DistantHorizonsSmokeTest().runTest(context);

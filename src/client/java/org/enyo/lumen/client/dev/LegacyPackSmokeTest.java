@@ -12,6 +12,35 @@ import org.joml.Vector4f;
 /** Uses original GLSL 130 source and reads every rendered pixel back from Vulkan. */
 final class LegacyPackSmokeTest {
     static void run(Minecraft client){
+        verifyCoverage(client,()->runOriginal(client));
+    }
+    private static void verifyCoverage(Minecraft client,Runnable next){
+        try{
+            Path directory=client.gameDirectory.toPath().resolve("shaderpacks"),root=directory.resolve("Legacy-Coverage-Proof/shaders");Files.createDirectories(root);
+            String vertex="#version 130\nvarying vec2 uv;void main(){uv=gl_MultiTexCoord0.xy;gl_Position=ftransform();}";
+            Files.writeString(root.resolve("composite.vsh"),vertex.replace("gl_Position=ftransform();","gl_Position=ftransform();gl_Position.x=gl_Position.x*0.5-0.5;"));
+            Files.writeString(root.resolve("composite.fsh"),"#version 130\n/* DRAWBUFFERS:0 */\nconst bool colortex0MipmapEnabled=true;void main(){gl_FragData[0]=vec4(1,0,0,1);}");
+            Files.writeString(root.resolve("composite1.vsh"),vertex);
+            Files.writeString(root.resolve("composite1.fsh"),"#version 130\n/* DRAWBUFFERS:1 */\nuniform sampler2D colortex0;void main(){gl_FragData[0]=texelFetch(colortex0,ivec2(gl_FragCoord.xy)/2,1);}");
+            Files.writeString(root.resolve("composite2.csh"),"#version 430\nlayout(local_size_x=8,local_size_y=8) in;layout(rgba8) uniform writeonly image2D colorimg0;void main(){ivec2 p=ivec2(gl_GlobalInvocationID.xy);if(all(lessThan(p,imageSize(colorimg0))))imageStore(colorimg0,p,vec4(0,0,1,1));}");
+            Files.writeString(root.resolve("final.vsh"),vertex);
+            Files.writeString(root.resolve("final.fsh"),"#version 130\nuniform sampler2D colortex0,colortex1;void main(){vec4 c=texelFetch(colortex1,ivec2(gl_FragCoord.xy),0);if(any(greaterThan(abs(texelFetch(colortex0,ivec2(gl_FragCoord.xy)/2,1)-vec4(0,0,1,1)),vec4(.001))))c=vec4(0);gl_FragColor=c;}");
+            var renderer=new VulkanPackRenderer(new ShaderPackRepository(directory).load("Legacy-Coverage-Proof"));
+            verifyCoverageFrame(client,renderer,32,()->verifyCoverageFrame(client,renderer,64,()->verifyCoverageFrame(client,renderer,64,()->{
+                renderer.close();LumenClient.LOGGER.info("LUMEN_COVERAGE_MIPS: PASS (partial vertex coverage preserves untouched pixels, compute invalidates sampled mips, repeated frame and resize)");next.run();
+            })));
+        }catch(Exception e){VulkanSmokeTest.fail(client,e);}
+    }
+    private static void verifyCoverageFrame(Minecraft client,VulkanPackRenderer renderer,int width,Runnable next){
+        var scene=new TextureTarget("Partial coverage and mip proof",width,24,GpuFormat.RGBA8_UNORM,GpuFormat.D32_FLOAT);
+        var encoder=RenderSystem.getDevice().createCommandEncoder();encoder.clearColorAndDepthTextures(scene.getColorTexture(),new Vector4f(0,1,0,1),scene.getDepthTexture(),.75);
+        var context=org.enyo.lumen.client.render.FrameContext.empty();renderer.prepareFrame(scene,context);renderer.render(scene,context);
+        VulkanSmokeTest.read(client,scene,data->{for(int y=0;y<24;y++)for(int x=0;x<width;x++){
+            int offset=(y*width+x)*4;VulkanSmokeTest.check(data.get(offset)&255,x<width/2?255:0);
+            VulkanSmokeTest.check(data.get(offset+1)&255,x<width/2?0:255);VulkanSmokeTest.check(data.get(offset+2)&255,0);VulkanSmokeTest.check(data.get(offset+3)&255,255);
+        }},next);
+    }
+    private static void runOriginal(Minecraft client){
         try{
             org.enyo.lumen.client.render.LegacyMeshProof.verifySourceEncoder();
             verifyMixedAttachmentExtents();
@@ -127,7 +156,22 @@ final class LegacyPackSmokeTest {
         var scene=new TextureTarget("Legacy shaderpack proof",width,24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(scene.getColorTexture(),new Vector4f(.25f,.5f,.75f,1),scene.getDepthTexture(),.75);
         var context=org.enyo.lumen.client.render.FrameContext.empty();context.nativeEffects().set(.25f,.5f,.75f,128);
-        renderer.prepareFrame(scene,context);renderer.captureOpaque(scene);renderer.captureOpaque(scene);renderer.render(scene,context);
+        renderer.prepareFrame(scene,context);renderer.captureOpaque(scene);renderer.captureOpaque(scene);
+        renderer.captureWorld(scene);
+        for(float hand:new float[]{0,.5f}){
+            RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(scene.getDepthTexture(),hand);
+            renderer.captureHand(scene);
+            var image=renderer.originalDepthTexture("LegacyDepth");
+            var read=RenderSystem.getDevice().createBuffer(()->"Merged legacy depth proof",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,(long)width*24*4);
+            RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(image,read,0,()->{
+                try(var mapped=read.map(true,false)){
+                    var data=mapped.data().order(java.nio.ByteOrder.nativeOrder());float expected=hand>0?1-hand:.25f;
+                    for(int i=0;i<width*24;i++){float value=data.getFloat(i*4);if(!Float.isFinite(value)||Math.abs(value-expected)>1e-6)throw new AssertionError("Merged world/hand legacy depth mismatch");}
+                }catch(Throwable failure){VulkanSmokeTest.fail(client,new Exception(failure));}finally{read.close();}
+            },0);
+        }
+        RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(scene.getDepthTexture(),.75);
+        renderer.render(scene,context);
         VulkanSmokeTest.read(client,scene,data->{for(int i=0;i<width*24;i++){
             VulkanSmokeTest.check(data.get(i*4)&255,191);VulkanSmokeTest.check(data.get(i*4+1)&255,128);
             VulkanSmokeTest.check(data.get(i*4+2)&255,64+width);VulkanSmokeTest.check(data.get(i*4+3)&255,255);

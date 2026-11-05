@@ -15,7 +15,7 @@ public abstract class SodiumTerrainStampMixin {
     @WrapMethod(method="lambda$getEncoder$0")
     private static long lumen$sourceState(long pointer,int material,ChunkVertexEncoder.Vertex[] vertices,int section,Operation<Long> original){
         // The encoder advances its pointer argument. Keep the original quad start in this wrapper.
-        long end=original.call(pointer,material,vertices,section);
+        long end=original.call(pointer,material|org.enyo.lumen.client.render.PlantMaterialScope.bits(),vertices,section);
         int stamp=LegacyTerrainStamp.state();if(stamp==0)return end;
         for(int i=0;i<4;i++){
             long address=pointer+i*20L;

@@ -45,7 +45,13 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             world.getConnection().waitForClientboundPackets();world.getConnection().waitForChunksRender();
             context.runOnClient(c->{c.player.setYRot(0);c.player.setXRot(35);try{LumenShaderManager.INSTANCE.select("Lumen-Engine");}catch(Exception e){throw new AssertionError(e);}});
             context.waitTicks(15);var baseline=read(context);verify(baseline,true,0);
-            verifyTarget(context,"particleData",1);verifyTarget(context,"weatherData",20);verifyTarget(context,"entityData",20);
+            try{verifyTarget(context,"particleData",1);verifyTarget(context,"weatherData",20);verifyTarget(context,"entityData",20);}
+            catch(AssertionError stageFailure){
+                // Still run the independent animation diagnostic when a transient
+                // particle fixture fails; retain the original stage assertion.
+                try{verifyAnimation(context);}catch(Throwable animationFailure){stageFailure.addSuppressed(animationFailure);}
+                throw stageFailure;
+            }
             context.runOnClient(c->{try{
                 var source=c.gameDirectory.toPath().resolve("shaderpacks/Lumen-Engine");var target=c.gameDirectory.toPath().resolve("shaderpacks/Lumen-Engine-Large");
                 try(var paths=java.nio.file.Files.walk(source)){for(var path:paths.toList()){var out=target.resolve(source.relativize(path));if(java.nio.file.Files.isDirectory(path))java.nio.file.Files.createDirectories(out);else java.nio.file.Files.copy(path,out,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}}
@@ -59,13 +65,7 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             context.waitFor(c->LumenShaderManager.INSTANCE.activeRenderer().compute().scannedBlocks()==0,100);
             if(large.cachedSections()==0)throw new AssertionError("Large volume did not populate its section cache");
             context.runOnClient(c->{try{LumenShaderManager.INSTANCE.select("Lumen-Engine");}catch(Exception e){throw new AssertionError(e);}});context.waitTicks(5);baseline=read(context);
-            var animationFrames=new HashSet<PbrAnimationClock.Frame>();
-            for(int sample=0;sample<12;sample++){
-                var done=new AtomicBoolean();var failure=new AtomicReference<Throwable>();
-                context.runOnClient(c->LumenShaderManager.INSTANCE.activeRenderer().materials().readAnimatedSample(net.minecraft.resources.Identifier.withDefaultNamespace("block/oak_log"),(frame,error)->{animationFrames.add(frame);failure.set(error);done.set(true);}));
-                context.waitFor(c->done.get(),400);if(failure.get()!=null)throw new AssertionError(failure.get());context.waitTicks(1);
-            }
-            if(animationFrames.size()<2||animationFrames.stream().noneMatch(f->f.fraction()>0))throw new AssertionError("Native companion animation/interpolation did not advance: "+animationFrames);
+            verifyAnimation(context);
             if(baseline.get("environmentProbe").getFloat(16+8)<1||baseline.get("environmentProbe").getFloat(32)<1)throw new AssertionError("Held light or potion flags missing");
             var firstJitter=baseline.get("environmentProbe").getFloat(8*16);boolean advanced=false;Map<String,ByteBuffer> next=baseline;
             for(int attempt=0;attempt<8&&!advanced;attempt++){context.waitTicks(1);next=read(context);advanced=firstJitter!=next.get("environmentProbe").getFloat(8*16)||baseline.get("environmentProbe").getFloat(8*16+4)!=next.get("environmentProbe").getFloat(8*16+4);}
@@ -142,6 +142,16 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             if(org.enyo.lumen.client.render.WorldGeometryChanges.tracking())throw new AssertionError("World cache tracking remains active with shaders Off");
         }finally{context.runOnClient(c->{c.getWindow().setWindowed(window[0],window[1]);c.framebufferSizeChanged();c.options.resourcePacks.remove("file/Lumen-Animation-Fixture");});}
             LumenClient.LOGGER.info("LUMEN_ENGINE_SMOKE: PASS (32/64-cubed cached off-camera voxelization, retained unloaded cells/terrain, distant provider meshes, blockstate IDs, baked surface matching, animated PBR mip uploads, dirty seed/flood fill, environment inputs, particles/clouds/weather, glint/eyes/beacon/crumbling/lightning stages, jitter, reload, dimensions and physical window resize)");
+    }
+    private static void verifyAnimation(ClientGameTestContext context){
+        var animationFrames=new HashSet<PbrAnimationClock.Frame>();
+        for(int sample=0;sample<12;sample++){
+            var done=new AtomicBoolean();var failure=new AtomicReference<Throwable>();
+            context.runOnClient(c->LumenShaderManager.INSTANCE.activeRenderer().materials().readAnimatedSample(net.minecraft.resources.Identifier.withDefaultNamespace("block/oak_log"),(frame,error)->{animationFrames.add(frame);failure.set(error);done.set(true);}));
+            context.waitFor(c->done.get(),400);if(failure.get()!=null)throw new AssertionError(failure.get());context.waitTicks(1);
+        }
+        if(animationFrames.size()<2||animationFrames.stream().noneMatch(f->f.fraction()>0))throw new AssertionError("Native companion animation/interpolation did not advance: "+animationFrames);
+        LumenClient.LOGGER.info("LUMEN_ANIMATED_PBR: PASS (discrete frames, interpolation and every uploaded mip)");
     }
     private static Map<String,ByteBuffer> read(ClientGameTestContext context) {
         var data=new HashMap<String,ByteBuffer>();var done=new AtomicInteger();

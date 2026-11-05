@@ -23,9 +23,13 @@ public final class PbrMipmaps {
     }
     public static NativeImage downsample(NativeImage source,boolean labSpecular) {
         int width=Math.max(1,source.getWidth()/2),height=Math.max(1,source.getHeight()/2);var image=new NativeImage(width,height,false);
+        downsample(source,image,labSpecular);return image;
+    }
+    static void downsample(NativeImage source,NativeImage image,boolean labSpecular) {
+        int width=image.getWidth(),height=image.getHeight();
         for(int y=0;y<height;y++)for(int x=0;x<width;x++){
             int x0=Math.min(source.getWidth()-1,x*2),x1=Math.min(source.getWidth()-1,x*2+1),y0=Math.min(source.getHeight()-1,y*2),y1=Math.min(source.getHeight()-1,y*2+1);
             image.setPixel(x,y,blend(source.getPixel(x0,y0),source.getPixel(x1,y0),source.getPixel(x0,y1),source.getPixel(x1,y1),labSpecular));
-        }return image;
+        }
     }
 }

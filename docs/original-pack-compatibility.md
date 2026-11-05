@@ -227,7 +227,7 @@ submenu alongside installed Iris and Sodium.
 ## Standard macros and extensions
 
 Iris's environment macros are detected at load time instead of being fixed:
-`MC_VERSION` comes from the running game (26.2 is `260200`), the OS macro from the
+`MC_VERSION` comes from the running game (26.3 is `260300`), the OS macro from the
 platform (`MC_OS_MAC_VK` on macOS, as Iris uses on Vulkan), and `MC_GL_VENDOR_*` /
 `MC_GL_RENDERER_*` from the Vulkan device. The renderer is matched on the device name;
 Iris matches Vulkan's driver string, which begins with a version number and never
@@ -450,7 +450,7 @@ option-selected source and shader stage. GLSL changes invalidate those entries a
 changes to the translator itself require a cache-version bump.
 
 Native graphics modules and terrain-interface reflection share a persistent SPIR-V cache
-under `cache/lumen/spirv-mc26.2-v1`. Cached bytes are copied into a new module before native
+under `cache/lumen/spirv-mc26.3-v1`. Cached bytes are copied into a new module before native
 rebinding; storage reflection and explicit fragment output locations are restored on hits.
 Changed source/defines/stage cause misses. Both caches validate checksums, use atomic writes,
 fall back to normal compilation on damaged/unwritable entries, and prune old data. Generated

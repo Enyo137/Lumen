@@ -25,6 +25,8 @@ public final class ComputeCompiler {
         try {
             result=Shaderc.shaderc_compile_into_spv(instance.compiler(),text,Shaderc.shaderc_compute_shader,file,entry,instance.options());
             if (result==0) throw new IllegalStateException("shaderc returned no result for " + name);
+            if (Shaderc.shaderc_result_get_compilation_status(result)!=Shaderc.shaderc_compilation_status_success&&Boolean.getBoolean("lumen.backgroundTest"))
+                try{java.nio.file.Files.createDirectories(java.nio.file.Path.of(".work"));java.nio.file.Files.writeString(java.nio.file.Path.of(".work/failed-compute-"+name.replaceAll("[^A-Za-z0-9_.-]","_")+".glsl"),source);}catch(java.io.IOException ignored){}
             if (Shaderc.shaderc_result_get_compilation_status(result)!=Shaderc.shaderc_compilation_status_success)
                 throw new IllegalArgumentException("Compute shader " + name + ": " + Shaderc.shaderc_result_get_error_message(result));
             var bytes=Shaderc.shaderc_result_get_bytes(result);

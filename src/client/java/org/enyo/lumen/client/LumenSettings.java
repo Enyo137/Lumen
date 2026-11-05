@@ -22,6 +22,14 @@ public final class LumenSettings {
         }
     }
 
+    public boolean vegetationCoverage(){return Boolean.parseBoolean(values.getProperty("vegetationCoverage","true"));}
+    public int smallPlantDistance(){
+        try{int distance=Integer.parseInt(values.getProperty("smallPlantDistance","0"));return distance==0?0:Math.clamp(distance,48,256);}catch(NumberFormatException ignored){return 0;}
+    }
+    public void setVegetation(boolean coverage,int distance)throws IOException {
+        Properties properties=copy();properties.setProperty("vegetationCoverage",Boolean.toString(coverage));
+        properties.setProperty("smallPlantDistance",Integer.toString(distance==0?0:Math.clamp(distance,48,256)));save(properties);
+    }
     public String selectedPack() { return selectedPack; }
     public String lastSelectedPack() { return values.getProperty("lastShaderPack", selectedPack); }
 

@@ -158,6 +158,7 @@ public final class LegacyShaderCompiler {
         source=source.replaceAll("\\buniform\\s+(layout\\s*\\([^)]*\\))\\s*","$1 uniform ");
         for(String function:List.of("fma","tanh","round","packSnorm4x8","unpackSnorm4x8","packUnorm4x8","unpackUnorm4x8","packSnorm2x16","unpackSnorm2x16","packUnorm2x16","unpackUnorm2x16"))if(Pattern.compile("\\b(?:float|uint|int|vec[234]|uvec[234]|ivec[234])\\s+"+function+"\\s*\\([^)]*\\)\\s*\\{").matcher(source).find())source=source.replaceAll("\\b"+function+"\\b","lumen_legacy_"+function);
         var directives=new TreeMap<String,String>();
+        if(stage==Stage.VERTEX&&LegacyFullscreenCoverage.provesUnitQuad(source))directives.put("lumen.fullscreenUnitQuad","true");
         var extras=Pattern.compile("const\\s+(?:int|float|bool|vec4)\\s+(?:lumen_metadata_)?("+extraConfig+")\\s*=\\s*([^;]+);").matcher(source);
         while(extras.find())directives.put(extras.group(1),extras.group(2).strip());
         source=source.replaceAll("const\\s+(?:int|float|bool|vec4)\\s+lumen_metadata_"+extraConfig+"\\s*=\\s*[^;]+;","").replaceAll("const\\s+int\\s+shadowcolor[0-7]Format\\s*=\\s*\\w+\\s*;","");
@@ -281,7 +282,12 @@ public final class LegacyShaderCompiler {
             for(int index:indices)header.append("layout(location=").append(index).append(") out ").append(directives.getOrDefault("outputType."+index,"vec4")).append(" lumen_legacyOutput").append(index).append(";\n");
             source=outputs.replaceAll("lumen_legacyOutput$1").replace("gl_FragColor","lumen_legacyOutput0");
             // Partial RGB writes, especially final, must still produce opaque alpha.
+            boolean initializesOutputs=Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{").matcher(source).find();
             source=source.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{","void main(){"+indices.stream().map(i->"lumen_legacyOutput"+i+"="+directives.getOrDefault("outputType."+i,"vec4")+"(0,0,0,1);").reduce("",String::concat));
+            // Translation owns these initializers; consumers need not reverse-engineer
+            // their spelling. Typed wrapper outputs can overwrite them with undefined data.
+            if(initializesOutputs&&!Pattern.compile("\\b(?:discard|demote|gl_SampleMask)\\b").matcher(source).find())
+                for(int index:indices)if(!typedLocations.containsValue(index))directives.put("lumen.initializedOutput."+index,"true");
             if(!typed.isEmpty()){
                 source=source.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)","void lumen_typedOutputMain()");
                 var finish=new StringBuilder("\nvoid main(){lumen_typedOutputMain();");
