@@ -41,6 +41,11 @@ public final class LumenSettings {
         properties.setProperty("playerNameTagCache",Boolean.toString(attributeCache));
         save(properties);
     }
+    /** Instanced players hide the see-through name tags behind them; default on. */
+    public boolean playerNameTagOcclusion(){return Boolean.parseBoolean(values.getProperty("playerNameTagOcclusion","true"));}
+    public void setPlayerNameTagOcclusion(boolean occlusion)throws IOException {
+        Properties properties=copy();properties.setProperty("playerNameTagOcclusion",Boolean.toString(occlusion));save(properties);
+    }
     public String selectedPack() { return selectedPack; }
     public String lastSelectedPack() { return values.getProperty("lastShaderPack", selectedPack); }
 

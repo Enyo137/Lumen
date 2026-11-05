@@ -451,6 +451,16 @@ public final class InstancedPlayers {
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRANSLUCENT) draw(frame, batch, pass);
     }
 
+    /** True when the frame instanced any player body or armour (items alone don't count). */
+    public static boolean hasPlayers(Frame frame) {
+        return frame.poses != null;
+    }
+
+    /** Every batch of a frame, in its own pass (used for the name-tag player depth). */
+    public static void drawAll(Frame frame, RenderPass pass) {
+        for (Batch batch : frame.batches.values()) draw(frame, batch, pass);
+    }
+
     private static void draw(Frame frame, Batch batch, RenderPass pass) {
         PreparedRenderType prepared = batch.prepared;
         if (prepared == null || batch.buffer == null || batch.count == 0) return;

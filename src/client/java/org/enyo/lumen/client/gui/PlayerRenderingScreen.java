@@ -28,6 +28,12 @@ public final class PlayerRenderingScreen extends LumenScreen {
         toggle("Name tag attribute cache", cache, CrowdOptions.ATTRIBUTE_CACHE_FORCED_OFF, left, 107,
                 "Remembers each player's attributes for name tags instead of looking them up every frame. No visual effect.",
                 () -> m.setPlayerRendering(instancing, glDedup, !cache));
+        boolean occlusion = m.playerNameTagOcclusion();
+        toggle("Players hide name tags", occlusion, CrowdOptions.NAME_TAG_OCCLUSION_FORCED_OFF, left, 133,
+                "A name tag behind a player is hidden by that player's body instead of showing through it. "
+                        + "Tags still show through walls and blocks as in vanilla. Needs Fast player rendering, "
+                        + "and only applies to players it draws (not with a shader pack).",
+                () -> m.setPlayerNameTagOcclusion(!occlusion));
 
         if (message.isBlank()) message = "Changes apply immediately. Hover an option for details.";
     }

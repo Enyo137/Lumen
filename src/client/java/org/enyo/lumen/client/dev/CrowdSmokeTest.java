@@ -234,6 +234,7 @@ final class CrowdSmokeTest {
 
     void spawnScene(ClientGameTestContext context, TestSingleplayerContext world) {
         double y = context.computeOnClient(client -> client.player.getY());
+        groundY = y;
         world.getServer().runCommand("gamemode spectator @a");
         for (String command : new String[]{"gamerule advance_time false", "gamerule doDaylightCycle false",
                 "gamerule advance_weather false", "gamerule doWeatherCycle false", "time set 6000", "weather clear"}) {
@@ -250,6 +251,8 @@ final class CrowdSmokeTest {
     /** Vanilla twice (control) and optimised once, on a frozen scene; all three must match exactly. */
     void assertPixelIdentical(ClientGameTestContext context, TestSingleplayerContext world) {
         world.getServer().runCommand("tick freeze");
+        // Name-tag occlusion changes the picture on purpose; equivalence is checked without it.
+        context.runOnClient(client -> CrowdOptions.configureNameTags(false));
         for (String scene : System.getProperty("lumen.crowd.pixelScenes", "plain,kit,mixed").split(",")) {
             context.runOnClient(client -> {
                 equip(scene);
@@ -284,9 +287,38 @@ final class CrowdSmokeTest {
                 throw new AssertionError(scene + ": too many visibly different pixels: " + stats[1]);
             }
         }
+        checkNameTagOcclusion(context, world);
         context.runOnClient(client -> CrowdBenchPlayer.frozen = false);
         world.getServer().runCommand("tick unfreeze");
         context.runOnClient(client -> CrowdOptions.setAll(true));
+    }
+
+    /**
+     * Frozen plain scene, optimised, name-tag occlusion off then on. Rows of bots stand behind each
+     * other, so tags of farther bots sit behind nearer bodies: some pixels must change. Both frames
+     * and their difference image are written (lumen.crowd.out) for inspection.
+     */
+    private double groundY;
+
+    private void checkNameTagOcclusion(ClientGameTestContext context, TestSingleplayerContext world) {
+        // Camera at chest height, level: near bodies then cover the tags of bots several rows behind.
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 0", groundY + 1.0 - 1.62)); // tp sets the feet; eye 1.62 above
+        context.waitTicks(20);
+        context.runOnClient(client -> equip("plain"));
+        context.waitTicks(10);
+        context.runOnClient(client -> CrowdOptions.configureNameTags(false));
+        Path off = shot(context, true, "nametags-off");
+        long before = context.computeOnClient(client -> org.enyo.lumen.client.crowd.NameTagOcclusion.framesApplied);
+        context.runOnClient(client -> CrowdOptions.configureNameTags(true));
+        Path on = shot(context, true, "nametags-on");
+        long applied = context.computeOnClient(client -> org.enyo.lumen.client.crowd.NameTagOcclusion.framesApplied) - before;
+        // Back to the benchmark camera.
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 22", groundY + 3));
+        long[] stats = pixelStats(off, on, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-nametags.png"));
+        LOG.info("NAMETAGS occlusion on vs off: {} of {} pixels differ ({} by more than 8/255), applied on {} frames",
+                stats[0], stats[3], stats[1], applied);
+        if (applied == 0) throw new AssertionError("Name-tag occlusion never ran");
+        if (stats[0] == 0) throw new AssertionError("Name-tag occlusion changed nothing (expected tags behind bots to be hidden)");
     }
 
     private Path shot(ClientGameTestContext context, boolean optimised, String name) {
@@ -352,8 +384,15 @@ final class CrowdSmokeTest {
             double[] sums = new double[2];
             for (int round = 0; round < ROUNDS * 2; round++) {
                 String only = System.getProperty("lumen.crowd.mode");
-                boolean on = only != null ? only.equals("optimised") : (round & 1) == 1;
+                // -Dlumen.crowd.abNameTags=true: optimised every round, name-tag occlusion alternating off/on.
+                boolean abTags = Boolean.getBoolean("lumen.crowd.abNameTags");
+                boolean tagsOn = (round & 1) == 1;
+                boolean on = abTags || (only != null ? only.equals("optimised") : (round & 1) == 1);
                 context.runOnClient(client -> CrowdOptions.setAll(on));
+                if (abTags) {
+                    context.runOnClient(client -> CrowdOptions.configureNameTags(tagsOn));
+                    LOG.info("BENCH   name-tag occlusion {}", tagsOn ? "on" : "off");
+                }
                 context.waitTicks(20);
                 context.runOnClient(client -> CrowdFrameTimer.begin());
                 context.waitTicks(ROUND_TICKS);

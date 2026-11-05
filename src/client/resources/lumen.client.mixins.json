@@ -29,7 +29,8 @@
     "PbrTextureSourceMixin", "VegetationMipMixin", "VegetationShaderSourceMixin", "VegetationTimingsMixin",
     "PbrRenderPassMixin", "VulkanRawTextureMixin", "VulkanRawTextureViewMixin",
     "CrowdModelPartAccess",
-    "CrowdPlayerModelAccess", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
+    "CrowdPlayerModelAccess",
+    "CrowdNameTagOcclusionMixin", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
     "CrowdFrameTimerMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin"

@@ -124,11 +124,35 @@ hash map, which was ~4% of a frame from cache misses. `AttributeMap` never remov
 instances and `LivingEntity.attributes` is final, so the instances are cached per entity. Values are
 still read live.
 
+### 4. Players hide name tags behind them (`NameTagOcclusion`, `CrowdNameTagOcclusionMixin`)
+A deliberate visual change the owner asked for (2026-11-06). Vanilla submits a non-sneaking player's tag
+twice: an opaque, depth-tested text copy, and a faint copy with a dark background in the *see-through*
+phase. That phase is drawn last, in its own pass, with no depth test, so a tag shows through any player
+in front of it. Just moving the see-through phase earlier doesn't work: players *behind* a tag would then
+be drawn over its background.
+
+What it does instead: in `LevelRenderer.executeSeeThrough`, before its pass, every instanced batch is
+drawn again into a private `D32_FLOAT` target. The see-through pass is then wrapped (`RenderPass` is an
+interface), and `TEXT_SEE_THROUGH`/`TEXT_GRAYSCALE_SEE_THROUGH` are swapped for copies with
+`core/text_player_occluded.fsh`. That shader drops a tag pixel only where a player is nearer than the tag
+*and* the player is what the scene shows there (its depth equals the main depth). Tags still show
+through walls, water and glass as in vanilla, and tags in front of a player still draw over it.
+**26.3 depth is reversed** (near = 1, far = 0, clear 0, `GREATER_THAN_OR_EQUAL`). The first try cleared
+to 1.0 and nothing was drawn.
+
+Limits: only instanced players occlude (needs instancing on; not with a Lumen pack drawing entities, and
+not players that fall back to vanilla). The pixel-equivalence test runs with it off. `checkNameTagOcclusion`
+puts the camera at chest height and checks that on vs off differ (14,322 px). Images of both are in
+`lumen.crowd.out`, and inspection confirmed front-row faces are cleared while tags over sky stay. Cost:
+kit, alternating rounds in one run (`-Dlumen.crowd.abNameTags=true`): off 57.7 / 47.5 / 83.7 / 44.7 ms,
+on 55.2 / 53.0 / 49.1 / 47.5 ms. No difference shows above the noise (the owner's own game was running).
+
 ### Switches
 In game: Lumen settings → **Player Rendering** (Sodium's Video Settings sidebar, the "Players"
-button on the shader pack screen, or the button on the OpenGL "switch to Vulkan" screen). Three
+button on the shader pack screen, or the button on the OpenGL "switch to Vulkan" screen). Four
 toggles, all on by default, saved in `lumen.properties` (`playerInstancing`, `playerGlStateDedup`,
-`playerNameTagCache`) and live from the next frame.
+`playerNameTagCache`, `playerNameTagOcclusion`) and live from the next frame. Name-tag occlusion can be
+forced off with `-Dlumen.crowd.disableNameTagOcclusion=true`; parallel posing with `-Dlumen.crowd.disableParallelPoses=true`.
 
 `-Dlumen.crowd.disable=true` forces everything off regardless of the saved settings. Individual
 switches: `-Dlumen.crowd.disableInstancing`, `-Dlumen.crowd.disableGlDedup`,

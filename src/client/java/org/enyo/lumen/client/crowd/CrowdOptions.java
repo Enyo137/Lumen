@@ -25,6 +25,12 @@ public final class CrowdOptions {
      * copy. -Dlumen.crowd.disableParallelPoses=true keeps it on the render thread (e.g. if another
      * mod's setupAnim hook isn't thread-safe). Part of instancing; not a separate saved setting.
      */
+    /**
+     * Instanced player bodies hide the see-through copy of name tags behind them (a visual change
+     * from vanilla, which shows tags through players). Saved as playerNameTagOcclusion.
+     */
+    public static final boolean NAME_TAG_OCCLUSION_FORCED_OFF = ALL_OFF || Boolean.getBoolean("lumen.crowd.disableNameTagOcclusion");
+    public static boolean NAME_TAG_OCCLUSION = !NAME_TAG_OCCLUSION_FORCED_OFF;
     public static boolean PARALLEL_POSES = !ALL_OFF && !Boolean.getBoolean("lumen.crowd.disableParallelPoses");
 
     /** Applies the saved settings; a feature forced off by a system property stays off. */
@@ -34,6 +40,11 @@ public final class CrowdOptions {
         ATTRIBUTE_CACHE = attributeCache && !ATTRIBUTE_CACHE_FORCED_OFF;
     }
 
+    public static void configureNameTags(boolean occlusion) {
+        NAME_TAG_OCCLUSION = occlusion && !NAME_TAG_OCCLUSION_FORCED_OFF;
+    }
+
+    /** The no-visual-change switches only; name-tag occlusion is a deliberate visual change and stays as it is. */
     public static void setAll(boolean enabled) {
         INSTANCING = enabled;
         GL_DEDUP = enabled;

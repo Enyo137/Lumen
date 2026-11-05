@@ -40,6 +40,12 @@ public final class LumenShaderManager implements AutoCloseable {
         org.enyo.lumen.client.render.VegetationOptions.coverage=settings.vegetationCoverage();
         org.enyo.lumen.client.render.VegetationOptions.distance=settings.smallPlantDistance();
         org.enyo.lumen.client.crowd.CrowdOptions.configure(settings.playerInstancing(),settings.playerGlDedup(),settings.playerAttributeCache());
+        org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(settings.playerNameTagOcclusion());
+    }
+    public boolean playerNameTagOcclusion(){return settings.playerNameTagOcclusion();}
+    public void setPlayerNameTagOcclusion(boolean occlusion)throws IOException {
+        settings.setPlayerNameTagOcclusion(occlusion);
+        org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(occlusion);
     }
     public boolean playerInstancing(){return settings.playerInstancing();}
     public boolean playerGlDedup(){return settings.playerGlDedup();}
