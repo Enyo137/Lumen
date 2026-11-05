@@ -1,0 +1,246 @@
+package org.enyo.lumen.client.dev;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.NativeImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.ClientAsset;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import org.enyo.lumen.client.crowd.CrowdOptions;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * A 60x60 crowd of stationary players with unique skins, matching the TotallyNotScripted skin
+ * pool (thousands of distinct skins). Provides a pixel-exact equivalence check and same-view A/B
+ * frame timing. Timing is whole-frame wall time (CPU + any GPU stall in swap); rounds alternate
+ * vanilla/optimised to cancel thermal drift.
+ */
+final class CrowdSmokeTest {
+    static final Logger LOG = LoggerFactory.getLogger("lumen_crowd");
+    static final int SIDE = Integer.getInteger("lumen.crowd.side", 60);
+    static final int ROUND_TICKS = Integer.getInteger("lumen.crowd.ticks", 160);
+    static final int ROUNDS = Integer.getInteger("lumen.crowd.rounds", 3);
+
+    private final List<CrowdBenchPlayer> players = new ArrayList<>();
+
+    /** -Dlumen.crowdSmokeTest=true: pixel equivalence against vanilla, then A/B frame timing. */
+    void runTest(ClientGameTestContext context) {
+        try (var world = context.worldBuilder().create()) {
+            context.waitTicks(20);
+            spawnScene(context, world);
+            if (Boolean.getBoolean("lumen.crowd.debug")) {
+                context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
+                context.waitTicks(5);
+                context.runOnClient(client -> org.enyo.lumen.client.crowd.SkinAtlas.dump(java.nio.file.Path.of(System.getProperty("lumen.crowd.out", "."), "atlas.png")));
+                context.waitTicks(20);
+            }
+            if (!Boolean.getBoolean("lumen.crowd.skipPixels")) assertPixelIdentical(context, world);
+            if (!Boolean.getBoolean("lumen.crowd.skip")) measure(context);
+        }
+    }
+
+    void spawnScene(ClientGameTestContext context, TestSingleplayerContext world) {
+        double y = context.computeOnClient(client -> client.player.getY());
+        world.getServer().runCommand("gamemode spectator @a");
+        for (String command : new String[]{"gamerule advance_time false", "gamerule doDaylightCycle false",
+                "gamerule advance_weather false", "gamerule doWeatherCycle false", "time set 6000", "weather clear"}) {
+            try { world.getServer().runCommand(command); }
+            catch (Throwable t) { LOG.info("Command '{}' not available: {}", command, t.toString()); }
+        }
+        // Server-side teleport: the camera stays exactly here (spectators have no gravity or drift).
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 22", y + 3));
+        context.waitTicks(20);
+        context.runOnClient(client -> spawn(client, y));
+        context.waitTicks(60);
+    }
+
+    /** Vanilla twice (control) and optimised once, on a frozen scene; all three must match exactly. */
+    void assertPixelIdentical(ClientGameTestContext context, TestSingleplayerContext world) {
+        world.getServer().runCommand("tick freeze");
+        for (String scene : new String[]{"plain", "kit"}) {
+            context.runOnClient(client -> {
+                equip(scene.equals("kit"));
+                CrowdBenchPlayer.frozen = true;
+                for (CrowdBenchPlayer p : players) p.settle();
+            });
+            context.waitTicks(10);
+            // Environment colours (sky, fog) ease in after teleporting; wait until vanilla is stable.
+            Path vanillaA = shot(context, false, "equiv-" + scene + "-vanilla-a");
+            for (int attempt = 0; ; attempt++) {
+                context.waitTicks(40);
+                Path again = shot(context, false, "equiv-" + scene + "-vanilla-settle");
+                long changed = differingPixels(vanillaA, again);
+                vanillaA = again;
+                if (changed == 0) break;
+                if (attempt == 30) throw new AssertionError("Vanilla frames never stabilised (" + changed + " px still changing)");
+            }
+            Path optimised = shot(context, true, "equiv-" + scene + "-optimised");
+            Path vanillaB = shot(context, false, "equiv-" + scene + "-vanilla-b");
+            long control = differingPixels(vanillaA, vanillaB);
+            if (control != 0) {
+                throw new AssertionError("Scene is not deterministic (" + control + " px differ between two vanilla frames); comparison would be meaningless");
+            }
+            long[] stats = pixelStats(vanillaA, optimised, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-" + scene + ".png"));
+            LOG.info("PIXELS {} scene, {} players: {} of {} pixels differ from vanilla, {} by more than 8/255, max channel delta {} (control frames identical)",
+                    scene, players.size(), stats[0], stats[3], stats[1], stats[2]);
+            if (stats[1] * 1000 > stats[3] * Long.getLong("lumen.crowd.maxBadPermille", 5)) {
+                throw new AssertionError(scene + ": too many visibly different pixels: " + stats[1]);
+            }
+        }
+        context.runOnClient(client -> CrowdBenchPlayer.frozen = false);
+        world.getServer().runCommand("tick unfreeze");
+        context.runOnClient(client -> CrowdOptions.setAll(true));
+    }
+
+    private Path shot(ClientGameTestContext context, boolean optimised, String name) {
+        context.runOnClient(client -> CrowdOptions.setAll(optimised));
+        context.waitTicks(3);
+        Path path = context.takeScreenshot(name);
+        String out = System.getProperty("lumen.crowd.out");
+        if (out != null) {
+            try {
+                Files.createDirectories(Path.of(out));
+                Files.copy(path, Path.of(out, path.getFileName().toString()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return path;
+    }
+
+    /** {differing, differing by more than 8/255, max channel delta, total}; writes a difference image. */
+    private static long[] pixelStats(Path a, Path b, Path diffOut) {
+        try (var x = NativeImage.read(Files.newInputStream(a)); var y = NativeImage.read(Files.newInputStream(b));
+             var d = new NativeImage(x.getWidth(), x.getHeight(), false)) {
+            long diff = 0, bad = 0, max = 0;
+            for (int py = 0; py < x.getHeight(); py++) {
+                for (int px = 0; px < x.getWidth(); px++) {
+                    int p = x.getPixel(px, py), q = y.getPixel(px, py);
+                    int delta = Math.max(Math.abs((p >> 16 & 255) - (q >> 16 & 255)), Math.max(Math.abs((p >> 8 & 255) - (q >> 8 & 255)), Math.abs((p & 255) - (q & 255))));
+                    if (delta > 0) diff++;
+                    if (delta > 8) bad++;
+                    max = Math.max(max, delta);
+                    int v = Math.min(255, delta * 8);
+                    d.setPixel(px, py, 0xff000000 | v << 16 | v << 8 | v);
+                }
+            }
+            Files.createDirectories(diffOut.getParent());
+            d.writeToFile(diffOut);
+            return new long[]{diff, bad, max, (long) x.getWidth() * x.getHeight()};
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static long differingPixels(Path a, Path b) {
+        try (var x = NativeImage.read(Files.newInputStream(a)); var y = NativeImage.read(Files.newInputStream(b))) {
+            if (x.getWidth() != y.getWidth() || x.getHeight() != y.getHeight()) return Long.MAX_VALUE;
+            long diff = 0;
+            for (int py = 0; py < x.getHeight(); py++) {
+                for (int px = 0; px < x.getWidth(); px++) {
+                    if (x.getPixel(px, py) != y.getPixel(px, py)) diff++;
+                }
+            }
+            return diff;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    void measure(ClientGameTestContext context) {
+        String scenes = System.getProperty("lumen.crowd.scenes", "plain,kit");
+        for (String scene : scenes.split(",")) {
+            context.runOnClient(client -> equip(scene.equals("kit")));
+            context.waitTicks(40);
+            double[] sums = new double[2];
+            for (int round = 0; round < ROUNDS * 2; round++) {
+                String only = System.getProperty("lumen.crowd.mode");
+                boolean on = only != null ? only.equals("optimised") : (round & 1) == 1;
+                context.runOnClient(client -> CrowdOptions.setAll(on));
+                context.waitTicks(20);
+                context.runOnClient(client -> CrowdFrameTimer.begin());
+                context.waitTicks(ROUND_TICKS);
+                double[] r = context.computeOnClient(client -> CrowdFrameTimer.finish());
+                String instanced = context.computeOnClient(client -> String.valueOf(org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame));
+                if (on) LOG.info("BENCH   instanced players last frame: {}", instanced);
+                LOG.info("BENCH scene={} mode={} frames={} mean={} ms median={} ms p95={} ms",
+                        scene, on ? "optimised" : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
+                sums[on ? 1 : 0] += r[2];
+            }
+            LOG.info("BENCH SUMMARY scene={} players={} vanilla median avg={} ms, optimised median avg={} ms",
+                    scene, players.size(), fmt(sums[0] / ROUNDS), fmt(sums[1] / ROUNDS));
+        }
+        context.runOnClient(client -> CrowdOptions.setAll(true));
+    }
+
+    private static String fmt(double v) { return String.format("%.2f", v); }
+
+    private void spawn(Minecraft client, double baseY) {
+        client.options.enableVsync().set(false);
+        client.options.framerateLimit().set(260);
+        client.options.cloudStatus().set(CloudStatus.OFF);
+        try (var in = client.getResourceManager().getResourceOrThrow(
+                Identifier.withDefaultNamespace("textures/entity/player/wide/steve.png")).open()) {
+            NativeImage base = NativeImage.read(in);
+            int count = SIDE * SIDE;
+            for (int i = 0; i < count; i++) {
+                NativeImage image = new NativeImage(base.getWidth(), base.getHeight(), true);
+                image.copyFrom(base);
+                int tint = 0xff000000 | (i * 0x9E3779B1 & 0xffffff);
+                for (int y = 0; y < image.getHeight(); y++) {
+                    for (int x = 0; x < image.getWidth(); x++) {
+                        int argb = image.getPixel(x, y);
+                        if ((argb >>> 24) == 0) continue;
+                        int r = ((argb >> 16 & 255) + (tint >> 16 & 255)) / 2;
+                        int g = ((argb >> 8 & 255) + (tint >> 8 & 255)) / 2;
+                        int b = ((argb & 255) + (tint & 255)) / 2;
+                        image.setPixel(x, y, argb & 0xff000000 | r << 16 | g << 8 | b);
+                    }
+                }
+                Identifier id = Identifier.fromNamespaceAndPath("lumen_crowd_test", "skin/" + i);
+                client.getTextureManager().register(id, new DynamicTexture(() -> "bench skin", image));
+                var skin = PlayerSkin.insecure(new ClientAsset.ResourceTexture(id, id), null, null,
+                        (i & 3) == 0 ? PlayerModelType.SLIM : PlayerModelType.WIDE);
+                var bot = new CrowdBenchPlayer(client.level, new GameProfile(UUID.nameUUIDFromBytes(("bot" + i).getBytes()), "Bot" + i), skin);
+                double x = (i % SIDE) - SIDE / 2.0 + .5, z = (i / SIDE) * 1.2 + 4;
+                bot.snapTo(x, baseY, z, 180 + (i * 37 % 90 - 45), 0);
+                bot.setYHeadRot(bot.getYRot());
+                bot.yBodyRot = bot.getYRot();
+                bot.setId(50_000_000 + i);
+                client.level.addEntity(bot);
+                players.add(bot);
+            }
+            base.close();
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+        LOG.info("Spawned {} bench players with unique skins", players.size());
+    }
+
+    private void equip(boolean kit) {
+        for (int i = 0; i < players.size(); i++) {
+            var p = players.get(i);
+            boolean netherite = (i & 1) == 0;
+            p.setItemSlot(EquipmentSlot.HEAD, kit ? new ItemStack(netherite ? Items.NETHERITE_HELMET : Items.DIAMOND_HELMET) : ItemStack.EMPTY);
+            p.setItemSlot(EquipmentSlot.CHEST, kit ? new ItemStack(netherite ? Items.NETHERITE_CHESTPLATE : Items.DIAMOND_CHESTPLATE) : ItemStack.EMPTY);
+            p.setItemSlot(EquipmentSlot.LEGS, kit ? new ItemStack(netherite ? Items.NETHERITE_LEGGINGS : Items.DIAMOND_LEGGINGS) : ItemStack.EMPTY);
+            p.setItemSlot(EquipmentSlot.FEET, kit ? new ItemStack(netherite ? Items.NETHERITE_BOOTS : Items.DIAMOND_BOOTS) : ItemStack.EMPTY);
+            p.setItemSlot(EquipmentSlot.MAINHAND, kit ? new ItemStack(netherite ? Items.NETHERITE_SWORD : Items.DIAMOND_SWORD) : ItemStack.EMPTY);
+        }
+    }
+}

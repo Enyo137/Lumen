@@ -42,3 +42,6 @@ run-pbr-smoke/
 /run-solas-reference/
 /logs/
 /run-dropped-item-smoke/
+
+run-crowd-smoke/
+run-vegetation-smoke/

@@ -22,6 +22,16 @@ loom {
     }
 
     runs {
+        crowdSmoke {
+            client()
+            runDir 'run-crowd-smoke'
+            vmArg '-Dfabric.client.gametest=true'
+            vmArg '-Dfabric.client.gametest.modid=lumen'
+            vmArg '-Dlumen.crowdSmokeTest=true'
+            vmArg "-Dlumen.crowd.out=${project.layout.buildDirectory.get().asFile}/crowd-screens"
+            // -PcrowdArgs="-Dlumen.crowd.rounds=2 -Dlumen.crowd.skipPixels=true" passes extra options
+            if (project.hasProperty('crowdArgs')) project.property('crowdArgs').toString().split(' ').each { vmArg it }
+        }
         droppedItemSmoke {
             client()
             runDir 'run-dropped-item-smoke'

@@ -21,5 +21,6 @@ public final class SmokeTestDispatcher implements FabricClientGameTest {
         else if(Boolean.getBoolean("lumen.shadowSmokeTest")){new ShadowWorldSmokeTest().runTest(context);new AdvancedShadowSmokeTest().runTest(context);}
         else if(Boolean.getBoolean("lumen.guiSmokeTest"))new GuiSmokeTest().runTest(context);
         else if(Boolean.getBoolean("lumen.terrainSmokeTest"))new TerrainWorldSmokeTest().runTest(context);
+        else if(Boolean.getBoolean("lumen.crowdSmokeTest"))new CrowdSmokeTest().runTest(context);
     }
 }
