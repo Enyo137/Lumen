@@ -77,6 +77,26 @@ All new code lives in `org.enyo.lumen.client.crowd` and `mixin/client/Crowd*`. T
   `CrowdModelFeatureRendererMixin` removes accepted submits from the group; the rest go through
   `prepareModel` in their original order (it runs inside `FeatureStageMixin`'s per-stage split).
 
+### 1b. Instanced armour and held items (`InstanceMesh`, `ItemMesh`, `CrowdItemFeatureRendererMixin`)
+- **Armour.** In 26.3 player armour models are themselves `PlayerModel`s (`ArmorModelSet.bake(...,
+  part -> new PlayerModel(...))`), one per slot with fixed part visibility, so they reuse `PlayerMesh`.
+  Accepted pipelines: `ARMOR_CUTOUT_NO_CULL` and `ARMOR_CUTOUT_NO_CULL_GLINT`. In 26.3 glint is fused into
+  the armour draw (entity shader with `GLINT`), so enchanted armour is one draw too. Armour textures are
+  shared, so they are bound directly (header origin 0, scale 1, no atlas), one batch per render type.
+  - Trims are a coplanar decal (`ARMOR_DECAL_CUTOUT_NO_CULL`, depth EQUAL, with a UV mapping) and stay
+    vanilla. A state with **any** trimmed piece keeps all its armour vanilla, because otherwise the
+    armour would be drawn after its trim. This is conservative and could be narrowed per slot.
+  - Batches are kept in submit order (`LinkedHashMap`), so dyed leather's base and overlay layers
+    (coplanar, LEQUAL) are drawn in vanilla's order.
+- **Held items.** `ItemFeatureRenderer` submits in `THIRD_PERSON_{RIGHT,LEFT}_HAND` whose baked quad
+  list uses one cutout item render type (`ITEM_CUTOUT` or `ITEM_CUTOUT_GLINT`), with no light emission
+  and foil `NONE`/`STANDARD`. Each such list becomes an `ItemMesh` (cached by list identity: the baked
+  `ItemQuads.solid()` lists are stable). Per instance: pose and normal matrix, light, overlay, tint
+  colours. Shader: `crowd_instanced_item.vsh` (mirrors `item.vsh`). Translucent, special-foil,
+  outline, emissive, multi-render-type, GUI and first-person items stay vanilla.
+- Instance arrays are pooled per batch key across frames (they were regrown from zero every frame,
+  which was ~4% of the frame), and opaque batches upload with one bulk copy.
+
 ### 2. GL redundant-state filter (`CrowdGlRenderPassMixin`)
 Within one render pass, re-setting the same pipeline, index buffer or uniform no longer re-dirties
 state. Vanilla re-issues ~10 identical GL binds per draw. This measured **−7 ms/frame** (30 → 23 ms) with
@@ -105,16 +125,36 @@ fixed camera.
   0.5% of pixels differ by more than 8/255 (`-Dlumen.crowd.maxBadPermille`).
 - **A/B timing:** alternating vanilla/optimised rounds; `CrowdFrameTimerMixin` times `Minecraft.renderFrame`.
 - Options via `-PcrowdArgs="-Dlumen.crowd.rounds=2 -Dlumen.crowd.skipPixels=true ..."`:
-  `scenes=plain,kit`, `side`, `ticks`, `mode=optimised` (profile one mode), `skip`, `debug` (dumps the
+  `scenes=plain,kit` (benchmark), `pixelScenes=plain,kit,mixed` (pixel test), `side`, `ticks`, `mode=optimised` (profile one mode), `skip`, `debug` (dumps the
   atlas and the first instance's data).
-- JFR is the profiler of choice (`-XX:StartFlightRecording=...`). On 26.3 the render thread is named `main`.
+- Scenes: `plain` (no gear), `kit` (diamond/netherite full set + sword), `mixed` (rotating per bot:
+  enchanted diamond, dyed leather + axe, netherite with a trimmed chestplate, partial gold + bow,
+  turtle helmet + chainmail + trident, iron with an enchanted helmet; some shields and totems in the
+  off-hand). The test sets glint speed to 0 so glint frames are deterministic.
+- JFR is the profiler of choice (`-XX:StartFlightRecording=...`). On 26.3 the render thread is named `main`
+  in the owner's client and `Render thread` under `runCrowdSmoke`.
   **Also read native samples** (`jdk.NativeMethodSample`): GPU/driver stalls only show up there. The
   first `DynamicGpuDataStorageMapped.writeData` map of a frame blocks when the GPU is behind.
 - Loading the owner's real mods: `-Dfabric.addMods=<jar>;<jar>`. Copy `.disabled` jars somewhere first.
 
 ## Measured results (3,600 bots, 854×480, RTX 3080, Ryzen 7 5800XT)
-Pixel equivalence for instancing: **plain scene, 15 of 409,920 pixels differ, 4 by more than 8/255**
-(float rounding at a few edges). **Kit scene, 0 differ.** The same holds with Sodium loaded.
+Pixel equivalence with bodies, armour and held items instanced (2026-11-05, no Sodium): **plain
+15 of 409,920 differ (4 by more than 8/255), kit 1 (1), mixed 4 (2)**: float rounding at a few edges.
+Bodies-only instancing earlier: plain 15 (4), kit 0; the same held with Sodium loaded. The new
+armour/item path has **not** yet been pixel-tested with Sodium or the full mod set.
+
+Bodies + armour + items (`runCrowdSmoke`, medians averaged over 3 alternating rounds, same run):
+
+| Scene | Vanilla | Optimised | Instances/frame |
+|---|---|---|---|
+| kit | 124.0 ms | **55.3 ms** | 20,940 |
+| mixed | 158.2 ms | **72.4 ms** | 19,691 |
+
+Intermediate step, armour only (separate run): kit 105.7 → 76.1 ms, mixed 141.4 → 115.1 ms. Vanilla
+itself varied between runs (kit 105.7 vs 124.0 ms with no vanilla-path change), so compare within a
+row, not across runs.
+
+Earlier measurements:
 
 | Setup | Scene | Vanilla | Optimised |
 |---|---|---|---|
@@ -143,11 +183,12 @@ Notes:
   model for future equivalence checks.
 
 ## Next steps, in priority order
-1. **Instance armour and held items.** These are what's left in the kit scene. Armour uses
-   `HumanoidArmorModel`-style models through `HumanoidArmorLayer`/`EquipmentLayerRenderer` with
-   *shared* textures (no atlas needed; batch per texture). Trims and glint are extra layers. Swords are
-   static `BakedQuad` lists from `ItemFeatureRenderer`, so instance per quad list with a per-instance
-   pose. The same eligibility discipline applies: anything unusual stays vanilla.
+1. **Full mod-set test of the armour/item path** (see 3 below) before the owner field-tests it. Also
+   profile the optimised kit frame again. Before items were instanced, the remaining costs were
+   `tryAccept` (setupAnim + part matrices, ~25%) and a per-vertex Lumen hook,
+   `BufferBuilder.localvar$...$lumen$sourceState` (~8% self), which costs on every vanilla vertex.
+   Possible follow-ups: instance trims (decal pipeline with depth EQUAL, drawn after their armour
+   batch), shields and other special-renderer items, and narrow the trim rule per slot.
 2. **Shader-pack-aware instancing.** Right now instancing switches off whenever a Lumen pack draws
    entities. To keep it on, clone **Lumen's pack entity pipeline** (what `RenderTypeStageMixin.lumen$prepared`
    swaps in) with a pack-compatible instanced vertex stage, including material IDs and the shadow

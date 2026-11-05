@@ -72,9 +72,9 @@ final class CrowdSmokeTest {
     /** Vanilla twice (control) and optimised once, on a frozen scene; all three must match exactly. */
     void assertPixelIdentical(ClientGameTestContext context, TestSingleplayerContext world) {
         world.getServer().runCommand("tick freeze");
-        for (String scene : new String[]{"plain", "kit"}) {
+        for (String scene : System.getProperty("lumen.crowd.pixelScenes", "plain,kit,mixed").split(",")) {
             context.runOnClient(client -> {
-                equip(scene.equals("kit"));
+                equip(scene);
                 CrowdBenchPlayer.frozen = true;
                 for (CrowdBenchPlayer p : players) p.settle();
             });
@@ -165,7 +165,7 @@ final class CrowdSmokeTest {
     void measure(ClientGameTestContext context) {
         String scenes = System.getProperty("lumen.crowd.scenes", "plain,kit");
         for (String scene : scenes.split(",")) {
-            context.runOnClient(client -> equip(scene.equals("kit")));
+            context.runOnClient(client -> equip(scene));
             context.waitTicks(40);
             double[] sums = new double[2];
             for (int round = 0; round < ROUNDS * 2; round++) {
@@ -194,6 +194,7 @@ final class CrowdSmokeTest {
         client.options.enableVsync().set(false);
         client.options.framerateLimit().set(260);
         client.options.cloudStatus().set(CloudStatus.OFF);
+        client.options.glintSpeed().set(0.0); // glint scrolls with wall time; frozen for pixel comparisons
         try (var in = client.getResourceManager().getResourceOrThrow(
                 Identifier.withDefaultNamespace("textures/entity/player/wide/steve.png")).open()) {
             NativeImage base = NativeImage.read(in);
@@ -232,7 +233,12 @@ final class CrowdSmokeTest {
         LOG.info("Spawned {} bench players with unique skins", players.size());
     }
 
-    private void equip(boolean kit) {
+    private void equip(String scene) {
+        if (scene.equals("mixed")) {
+            equipMixed();
+            return;
+        }
+        boolean kit = scene.equals("kit");
         for (int i = 0; i < players.size(); i++) {
             var p = players.get(i);
             boolean netherite = (i & 1) == 0;
@@ -241,6 +247,41 @@ final class CrowdSmokeTest {
             p.setItemSlot(EquipmentSlot.LEGS, kit ? new ItemStack(netherite ? Items.NETHERITE_LEGGINGS : Items.DIAMOND_LEGGINGS) : ItemStack.EMPTY);
             p.setItemSlot(EquipmentSlot.FEET, kit ? new ItemStack(netherite ? Items.NETHERITE_BOOTS : Items.DIAMOND_BOOTS) : ItemStack.EMPTY);
             p.setItemSlot(EquipmentSlot.MAINHAND, kit ? new ItemStack(netherite ? Items.NETHERITE_SWORD : Items.DIAMOND_SWORD) : ItemStack.EMPTY);
+        }
+    }
+
+    /**
+     * The cases plain kit leaves out: enchantment glint, dyed two-layer leather, trims, other
+     * armour materials, partial sets and off-hand items, rotating through the crowd.
+     */
+    private void equipMixed() {
+        var registries = Minecraft.getInstance().level.registryAccess();
+        var trim = new net.minecraft.world.item.equipment.trim.ArmorTrim(
+                registries.lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_MATERIAL)
+                        .getOrThrow(net.minecraft.world.item.equipment.trim.TrimMaterials.GOLD),
+                registries.lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_PATTERN)
+                        .getOrThrow(net.minecraft.world.item.equipment.trim.TrimPatterns.SENTRY));
+        for (int i = 0; i < players.size(); i++) {
+            var p = players.get(i);
+            int variant = i % 6;
+            var set = switch (variant) {
+                case 0 -> new net.minecraft.world.item.Item[]{Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, Items.DIAMOND_SWORD};
+                case 1 -> new net.minecraft.world.item.Item[]{Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS, Items.IRON_AXE};
+                case 2 -> new net.minecraft.world.item.Item[]{Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, Items.NETHERITE_SWORD};
+                case 3 -> new net.minecraft.world.item.Item[]{Items.GOLDEN_HELMET, Items.GOLDEN_CHESTPLATE, null, Items.GOLDEN_BOOTS, Items.BOW};
+                case 4 -> new net.minecraft.world.item.Item[]{Items.TURTLE_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, null, Items.TRIDENT};
+                default -> new net.minecraft.world.item.Item[]{Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, Items.STONE_SWORD};
+            };
+            EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND};
+            for (int s = 0; s < slots.length; s++) {
+                ItemStack stack = set[s] == null ? ItemStack.EMPTY : new ItemStack(set[s]);
+                if (variant == 0 || (variant == 5 && s == 0)) stack.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+                if (variant == 1 && s < 4) stack.set(net.minecraft.core.component.DataComponents.DYED_COLOR,
+                        new net.minecraft.world.item.component.DyedItemColor(i * 0x9E3779B1 & 0xffffff));
+                if (variant == 2 && s == 1) stack.set(net.minecraft.core.component.DataComponents.TRIM, trim);
+                p.setItemSlot(slots[s], stack);
+            }
+            p.setItemSlot(EquipmentSlot.OFFHAND, (i % 7) == 0 ? new ItemStack(Items.SHIELD) : (i % 7) == 3 ? new ItemStack(Items.TOTEM_OF_UNDYING) : ItemStack.EMPTY);
         }
     }
 }

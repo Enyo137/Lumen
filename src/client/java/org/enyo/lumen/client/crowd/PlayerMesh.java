@@ -23,8 +23,10 @@ import org.joml.Matrix4f;
  * A model's geometry uploaded once in part-local space. Each vertex carries its part index (in
  * the UV2 slot); per frame only one model and one normal matrix per part are sent per instance.
  */
-final class PlayerMesh implements AutoCloseable {
+final class PlayerMesh implements InstanceMesh, AutoCloseable {
     private static final Map<Model<?>, PlayerMesh> CACHE = new WeakHashMap<>();
+    private static final net.minecraft.resources.Identifier SHADER =
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_player");
     /** Texels per instance before the part data: atlas, light/overlay, tint. */
     static final int HEADER = 3;
     static final int PER_PART = 6;
@@ -107,6 +109,11 @@ final class PlayerMesh implements AutoCloseable {
         for (ModelPart child : children.values()) walk(child, stack, out, offset);
         stack.popPose();
     }
+
+    @Override public GpuBuffer vertices() { return vertices; }
+    @Override public int indexCount() { return indexCount; }
+    @Override public int stride() { return stride; }
+    @Override public net.minecraft.resources.Identifier vertexShader() { return SHADER; }
 
     @Override
     public void close() { vertices.close(); }
