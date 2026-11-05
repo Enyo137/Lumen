@@ -34,6 +34,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 
+import org.enyo.lumen.mixin.client.CrowdPoseAccess;
 import org.enyo.lumen.mixin.client.CrowdRenderSetupAccess;
 import org.enyo.lumen.mixin.client.CrowdRenderTypeStateAccess;
 import org.enyo.lumen.mixin.client.CrowdTextureBindingAccess;
@@ -55,7 +56,13 @@ public final class InstancedPlayers {
      */
     private record BatchKey(RenderPipeline pipeline, InstanceMesh mesh, @Nullable RenderType direct) {}
 
-    private record PipelineKey(RenderPipeline original, Identifier shader, int stride) {}
+    private record PipelineKey(RenderPipeline original, Identifier shader, int stride, boolean poses) {}
+
+    /** One pose record to compute: a player model posed from a render state under a submit pose. */
+    private record PoseJob(PlayerModel model, Object state, PoseStack.Pose pose, PlayerMesh mesh) {}
+
+    /** An instance whose pose record is chosen at the end of preparation. */
+    private record PendingPose(Batch batch, int at, PoseJob own) {}
 
     /** CPU-side instance arrays, kept per batch key across frames so they are not regrown each frame. */
     private static final class Scratch {
@@ -106,8 +113,20 @@ public final class InstancedPlayers {
         // Insertion order follows vanilla's submit order, so coplanar layers (dyed leather base,
         // then overlay) are drawn in the same order and the later one wins the LEQUAL depth tie.
         private final Map<BatchKey, Batch> batches = new java.util.LinkedHashMap<>();
+        private final List<PoseJob> jobs = new ArrayList<>();
+        /** Body pose records by render state, for armour posed from the same state to share. */
+        private final Map<Object, Integer> bodyPoses = new IdentityHashMap<>();
+        private final List<PendingPose> pending = new ArrayList<>();
+        private @Nullable MappableRingBuffer poses;
         private boolean solidDrawn, translucentDrawn;
     }
+
+    /** Pose records shared by every player batch of a frame. */
+    private static @Nullable MappableRingBuffer POSES;
+    private static float[] poseData = new float[0];
+    /** -Dlumen.crowd.verifyPoses=true: pose every shared armour piece itself too and compare bit for bit. */
+    private static final boolean VERIFY_POSES = Boolean.getBoolean("lumen.crowd.verifyPoses");
+    public static long sharedPosesLastFrame, ownPosesLastFrame, poseMismatchesTotal;
 
     private static final Map<BatchKey, MappableRingBuffer> BUFFERS = new HashMap<>();
     private static final Map<BatchKey, Scratch> SCRATCHES = new HashMap<>();
@@ -193,15 +212,24 @@ public final class InstancedPlayers {
         }
 
         PlayerMesh mesh = PlayerMesh.of(model);
+        if (mesh == null) return false;
         Batch batch = batch(frame, new BatchKey(vanillaPipeline, mesh, armour ? type : null), kind, mesh, type, !armour);
-        setupAnim(submit);
         int at = batch.reserve(submit.distanceToCameraSq());
+        // Posing is deferred to finishPrepare: armour then shares its body's record whatever order the groups come in.
+        PoseJob job = new PoseJob((PlayerModel) model, submit.state(), submit.pose(), mesh);
+        if (armour) {
+            frame.pending.add(new PendingPose(batch, at, job));
+        } else {
+            int index = frame.jobs.size();
+            frame.jobs.add(job);
+            frame.bodyPoses.putIfAbsent(submit.state(), index);
+            batch.data[at + 3] = index;
+        }
         float[] out = batch.data;
         // Shared textures are sampled directly: origin 0, scale 1.
         out[at] = armour ? 0f : SkinAtlas.u(slot);
         out[at + 1] = armour ? 0f : SkinAtlas.v(slot);
         out[at + 2] = armour ? 1f : SkinAtlas.scale();
-        out[at + 3] = 0;
         int light = submit.lightCoords(), overlay = submit.overlayCoords();
         out[at + 4] = (short) (light & 0xFFFF);
         out[at + 5] = (short) (light >> 16 & 0xFFFF);
@@ -212,13 +240,109 @@ public final class InstancedPlayers {
         out[at + 9] = (color >> 8 & 255) / 255f;
         out[at + 10] = (color & 255) / 255f;
         out[at + 11] = (color >>> 24) / 255f;
-        mesh.writeParts(submit.pose(), out, at, SCRATCH);
         return true;
     }
 
-    private static <S> void setupAnim(ModelFeatureRenderer.Submit<S> submit) {
-        Model<? super S> model = submit.model();
-        model.setupAnim(submit.state());
+    @SuppressWarnings("unchecked")
+    private static void setupAnim(PlayerModel model, Object state) {
+        ((Model<Object>) (Model<?>) model).setupAnim(state);
+    }
+
+    private static boolean samePose(PoseStack.Pose a, PoseStack.Pose b) {
+        // JOML equals compares floatToIntBits: bit-exact.
+        return a == b || a.pose().equals(b.pose()) && a.normal().equals(b.normal())
+                && ((CrowdPoseAccess) (Object) a).lumenCrowd$trustedNormals() == ((CrowdPoseAccess) (Object) b).lumenCrowd$trustedNormals();
+    }
+
+    /**
+     * Gives every pending armour instance a pose record: its body's when the body was posed from
+     * the same render state under the same submit pose and the meshes share poses, its own otherwise.
+     * Then computes all records into {@link #poseData}. Returns the number of records.
+     */
+    private static int resolvePoses(Frame frame) {
+        long shared = 0;
+        for (PendingPose p : frame.pending) {
+            PoseJob own = p.own();
+            Integer body = frame.bodyPoses.get(own.state());
+            int index;
+            if (body != null && samePose(frame.jobs.get(body).pose(), own.pose()) && own.mesh().sharesPoseWith(frame.jobs.get(body).mesh())) {
+                index = body;
+                shared++;
+            } else {
+                index = frame.jobs.size();
+                frame.jobs.add(own);
+            }
+            p.batch().data[p.at() + 3] = index;
+        }
+        int count = frame.jobs.size();
+        int floats = PlayerMesh.POSE_STRIDE * 4;
+        if (poseData.length < count * floats) poseData = new float[Math.max(count * floats, poseData.length * 2)];
+        float[] data = poseData;
+        List<PoseJob> jobs = frame.jobs;
+        PoseWorkers.run(count, (i, stack, onRenderThread) -> {
+            PoseJob job = jobs.get(i);
+            if (onRenderThread) {
+                setupAnim(job.model(), job.state());
+                job.mesh().writePose(job.pose(), data, i * floats, stack);
+            } else {
+                PoseWorkers.Copy copy = PoseWorkers.copyOf(job.model(), job.mesh());
+                copy.syncFlags();
+                setupAnim(copy.model(), job.state());
+                PlayerMesh.writePose(job.pose(), data, i * floats, stack, copy.root(), copy.slots());
+            }
+        });
+        if (VERIFY_POSES) {
+            if (PoseWorkers.parallel(count)) verifySerial(frame, floats);
+            verifyShared(frame, floats);
+        }
+        sharedPosesLastFrame = shared;
+        ownPosesLastFrame = count;
+        return count;
+    }
+
+    /** Recomputes every record on the render thread with the original models and compares bit for bit. */
+    private static void verifySerial(Frame frame, int floats) {
+        float[] own = new float[floats];
+        long mismatches = 0;
+        for (int i = 0; i < frame.jobs.size(); i++) {
+            PoseJob job = frame.jobs.get(i);
+            setupAnim(job.model(), job.state());
+            job.mesh().writePose(job.pose(), own, 0, SCRATCH);
+            for (int k = 0; k < floats; k++) {
+                if (Float.floatToRawIntBits(own[k]) != Float.floatToRawIntBits(poseData[i * floats + k])) { mismatches++; break; }
+            }
+        }
+        if (mismatches > 0) {
+            poseMismatchesTotal += mismatches;
+            org.slf4j.LoggerFactory.getLogger("lumen").warn("[lumen_players] {} parallel pose records differ from serial", mismatches);
+        }
+    }
+
+    /** Poses each shared armour piece with its own model and compares it with the record it reads. */
+    private static void verifyShared(Frame frame, int floats) {
+        float[] own = new float[floats];
+        long mismatches = 0;
+        for (PendingPose p : frame.pending) {
+            int index = (int) p.batch().data[p.at() + 3];
+            PoseJob job = p.own();
+            if (frame.jobs.get(index) == job) continue; // not shared
+            setupAnim(job.model(), job.state());
+            job.mesh().writePose(job.pose(), own, 0, SCRATCH);
+            // Compare only the slots the armour mesh draws; the body's other slots are not read.
+            outer:
+            for (int s : job.mesh().drawnSlots()) {
+                for (int i = s * PlayerMesh.PER_PART * 4, end = i + PlayerMesh.PER_PART * 4; i < end; i++) {
+                    if (Float.floatToRawIntBits(own[i]) != Float.floatToRawIntBits(poseData[index * floats + i])) {
+                        mismatches++;
+                        break outer;
+                    }
+                }
+            }
+        }
+        if (mismatches > 0) {
+            poseMismatchesTotal += mismatches;
+            org.slf4j.LoggerFactory.getLogger("lumen").warn("[lumen_players] {} shared armour poses differ from their own", mismatches);
+        }
     }
 
     private static boolean hasTrim(Object state) {
@@ -243,6 +367,22 @@ public final class InstancedPlayers {
         // Several preparations run per frame (world, then passes with no players): only "disabled" resets the count.
         if (frame == null) { instancesLastFrame = 0; return null; }
         if (frame.batches.isEmpty()) return null;
+        int poseCount = resolvePoses(frame);
+        if (poseCount > 0) {
+            int bytes = poseCount * PlayerMesh.POSE_STRIDE * 16;
+            MappableRingBuffer ring = POSES;
+            if (ring == null || ring.size() < bytes) {
+                if (ring != null) ring.close();
+                int size = Math.max(1 << 16, Integer.highestOneBit(Math.max(1, bytes - 1)) << 1);
+                POSES = ring = new MappableRingBuffer(() -> "Lumen crowd player poses", 256 | 2, size);
+            } else {
+                ring.rotate();
+            }
+            try (GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true)) {
+                view.data().order(ByteOrder.nativeOrder()).asFloatBuffer().put(poseData, 0, bytes / 4);
+            }
+            frame.poses = ring;
+        }
         long total = 0;
         for (Map.Entry<BatchKey, Batch> entry : frame.batches.entrySet()) {
             Batch batch = entry.getValue();
@@ -301,19 +441,21 @@ public final class InstancedPlayers {
     public static void drawSolid(@Nullable Frame frame, RenderPass pass) {
         if (frame == null || frame.solidDrawn) return;
         frame.solidDrawn = true;
-        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRANSLUCENT) draw(batch, pass);
+        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRANSLUCENT) draw(frame, batch, pass);
     }
 
     /** With translucent models of a prepared frame. */
     public static void drawTranslucent(@Nullable Frame frame, RenderPass pass) {
         if (frame == null || frame.translucentDrawn) return;
         frame.translucentDrawn = true;
-        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRANSLUCENT) draw(batch, pass);
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRANSLUCENT) draw(frame, batch, pass);
     }
 
-    private static void draw(Batch batch, RenderPass pass) {
+    private static void draw(Frame frame, Batch batch, RenderPass pass) {
         PreparedRenderType prepared = batch.prepared;
         if (prepared == null || batch.buffer == null || batch.count == 0) return;
+        boolean poses = batch.mesh.usesPoses();
+        if (poses && frame.poses == null) return;
         pass.pushDebugGroup(() -> "Lumen crowd instanced " + batch.kind);
         pass.setPipeline(RenderSystem.getCompiledPipeline(pipelineFor(batch.pipeline, batch.mesh)));
         if (prepared.scissorState().enabled()) {
@@ -325,6 +467,7 @@ public final class InstancedPlayers {
             pass.setUniform(texture.name(), batch.atlas && "Sampler0".equals(texture.name()) ? SkinAtlas.view() : texture.textureView(), texture.sampler());
         }
         pass.setUniform("ActorbotInstances", batch.buffer.currentBuffer());
+        if (poses) pass.setUniform("ActorbotPoses", frame.poses.currentBuffer());
         pass.setVertexBuffer(0, batch.mesh.vertices().slice());
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         pass.setIndexBuffer(indices.getBuffer(), indices.type());
@@ -334,7 +477,7 @@ public final class InstancedPlayers {
 
     /** The vanilla pipeline with only the vertex shader swapped and the instance buffer added. */
     private static RenderPipeline pipelineFor(RenderPipeline original, InstanceMesh mesh) {
-        return PIPELINES.computeIfAbsent(new PipelineKey(original, mesh.vertexShader(), mesh.stride()), key -> {
+        return PIPELINES.computeIfAbsent(new PipelineKey(original, mesh.vertexShader(), mesh.stride(), mesh.usesPoses()), key -> {
             RenderPipeline o = key.original();
             // Unique per key: some vanilla pipelines share a location (item_cutout and its glint variant).
             RenderPipeline.Builder builder = RenderPipeline.builder()
@@ -355,6 +498,10 @@ public final class InstancedPlayers {
             }
             for (BindGroupLayout layout : o.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
             builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotInstances", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
+            if (key.poses()) {
+                builder.withShaderDefine("ACTORBOT_POSE_STRIDE", PlayerMesh.POSE_STRIDE);
+                builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotPoses", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
+            }
             List<ColorTargetState> targets = o.getColorTargetStates();
             for (int i = 0; i < targets.size(); i++) {
                 if (targets.get(i) != null) builder.withColorTargetState(i, targets.get(i));

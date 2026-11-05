@@ -46,14 +46,29 @@ All new code lives in `org.enyo.lumen.client.crowd` and `mixin/client/Crowd*`. T
 
 ### 1. GPU-instanced player bodies (`InstancedPlayers`, `PlayerMesh`, `SkinAtlas`)
 - **Static mesh per model** (`PlayerMesh`): every cube of a `PlayerModel` is uploaded once in
-  part-local space (the same `Vertex.worldX/Y/Z`, UV and face normal that `Cube.compile` uses). The part
-  index is stored in the `UV2` slot. Wide and slim are separate meshes (keyed by model instance).
-- **Per bot per frame**: vanilla `setupAnim` runs as normal. `PlayerMesh.writeParts` then walks the part
+  part-local space (the same `Vertex.worldX/Y/Z`, UV and face normal that `Cube.compile` uses). The part's
+  **pose slot** is stored in the `UV2` slot. Slots are assigned by part path (`left_arm/left_sleeve`) and
+  shared by every player model, 12 slots max (a model with more parts stays vanilla). Wide and slim are
+  separate meshes (keyed by model instance).
+- **Per bot per frame**: vanilla `setupAnim` runs as normal. `PlayerMesh.writePose` then walks the part
   tree exactly like `ModelPart.render` (visible, has content, `translateAndRotate`, `skipDraw`) and
-  writes each part's 3×4 model matrix, normal matrix and the `trustedNormals` flag. A per-instance header
-  holds atlas slot, light, overlay and tint. Layout: `HEADER = 3` texels + `6` per part, stride 81 for
-  players. Hidden parts get zero matrices, which makes them degenerate, so nothing is drawn, just as in
-  vanilla.
+  writes each part's 3×4 model matrix, normal matrix and the `trustedNormals` flag into a **pose record**
+  (`POSE_STRIDE = 72` texels) in a per-frame pose table (`ActorbotPoses` texel buffer). The instance is
+  only a 3-texel header: atlas origin/scale + pose index (`.w`), light/overlay, tint. Hidden parts get zero
+  matrices, which makes them degenerate, so nothing is drawn, just as in vanilla.
+- **Shared poses** (2026-11-05): an armour piece is a `PlayerModel` posed by the same `setupAnim` from the
+  same render state, on identical initial part poses (checked once per mesh pair, `sharesPoseWith`), so it
+  reads its body's record instead of posing itself. That also needs the same state object and a bit-equal
+  submit pose, otherwise it gets its own record. Posing is deferred to `finishPrepare`
+  (`resolvePoses`), so group order doesn't matter. In the kit scene all 13,960 armour pieces share
+  (3,490 records instead of 17,450). `-Dlumen.crowd.verifyPoses=true` re-poses every shared piece with its
+  own model and compares bit for bit (the pixel test fails on any mismatch).
+- **Parallel posing** (`PoseWorkers`): with 256+ records, `setupAnim` + `writePose` run on up to 6 worker
+  threads plus the render thread. Each worker poses its own copy of each model (same cubes and initial
+  poses; `visible`/`skipDraw` re-synced from the original before each job). `ModelPart.render` is never
+  called, so Sodium's shared scratch buffers aren't involved. `verifyPoses` also recomputes everything
+  serially and compares. `-Dlumen.crowd.disableParallelPoses=true` turns it off (for a mod whose
+  `setupAnim` hook isn't thread-safe).
 - **Upload**: one `MappableRingBuffer` (usage `TEXEL | MAP_WRITE`, format `RGBA32_FLOAT`) per batch,
   written during preparation (never inside a render pass). Translucent instances are sorted
   back-to-front (stable).
@@ -163,6 +178,24 @@ fixed camera.
 - Loading the owner's real mods: `-Dfabric.addMods=<jar>;<jar>`. Copy `.disabled` jars somewhere first.
 
 ## Measured results (3,600 bots, 854×480, RTX 3080, Ryzen 7 5800XT)
+
+### Shared poses + parallel posing (2026-11-05, no Sodium)
+Pixel test with `verifyPoses`: plain 15 (4), kit 1 (1), mixed 4 (2), identical to before, and 0 pose
+mismatches (shared vs own, parallel vs serial). Optimised mode only, median per round.
+
+**The second scene of a session is consistently slower in every build**, e.g. parallel kit was 29 ms first
+and 44 ms second, and parallel mixed was 56 ms first and 95–110 ms second. Not investigated (GC, driver, or
+the test's equip step). So each scene is compared only when it runs first:
+
+| Scene (run first) | Old build | Shared poses, serial | Shared + parallel |
+|---|---|---|---|
+| kit, 3 rounds | 43.6 / 45.6 / 85.4 (avg 58.2) | 42.8 / 47.8 / 37.1 (avg 42.6) | **27.9 / 30.5 / 29.8 (avg 29.4)** |
+| mixed, 6–8 rounds | avg 71.1 (63.1–82.6) | avg 67.3 (58.4–80.0) | **avg 57.2 (53.8–61.6)** |
+
+Mixed gains less because its trimmed armour, shields and totems stay vanilla. Not yet tested with
+Sodium / ImmediatelyFast / EntityCulling loaded.
+
+### Earlier
 Pixel equivalence with bodies, armour and held items instanced (2026-11-05, no Sodium): **plain
 15 of 409,920 differ (4 by more than 8/255), kit 1 (1), mixed 4 (2)**: float rounding at a few edges.
 Bodies-only instancing earlier: plain 15 (4), kit 0; the same held with Sodium loaded. The new

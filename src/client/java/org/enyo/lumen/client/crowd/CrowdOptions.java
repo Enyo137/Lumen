@@ -20,6 +20,12 @@ public final class CrowdOptions {
     public static boolean GL_DEDUP = !GL_DEDUP_FORCED_OFF;
     /** Cache name-tag attribute instances per entity instead of a hash lookup per frame. */
     public static boolean ATTRIBUTE_CACHE = !ATTRIBUTE_CACHE_FORCED_OFF;
+    /**
+     * Pose instanced players (setupAnim + part matrices) on worker threads, each with its own model
+     * copy. -Dlumen.crowd.disableParallelPoses=true keeps it on the render thread (e.g. if another
+     * mod's setupAnim hook isn't thread-safe). Part of instancing; not a separate saved setting.
+     */
+    public static boolean PARALLEL_POSES = !ALL_OFF && !Boolean.getBoolean("lumen.crowd.disableParallelPoses");
 
     /** Applies the saved settings; a feature forced off by a system property stays off. */
     public static void configure(boolean instancing, boolean glDedup, boolean attributeCache) {

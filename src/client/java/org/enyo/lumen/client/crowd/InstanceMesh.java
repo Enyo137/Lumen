@@ -14,4 +14,7 @@ interface InstanceMesh {
 
     /** Instanced replacement for the vanilla pipeline's vertex shader. */
     Identifier vertexShader();
+
+    /** Instances index the frame's pose table (ActorbotPoses) for their part matrices. */
+    default boolean usesPoses() { return false; }
 }

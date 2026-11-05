@@ -276,6 +276,10 @@ final class CrowdSmokeTest {
             long[] stats = pixelStats(vanillaA, optimised, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-" + scene + ".png"));
             LOG.info("PIXELS {} scene, {} players: {} of {} pixels differ from vanilla, {} by more than 8/255, max channel delta {} (control frames identical)",
                     scene, players.size(), stats[0], stats[3], stats[1], stats[2]);
+            long[] poses = poseCounts(context);
+            LOG.info("POSES {} scene: {} records, {} armour pieces sharing their body's, {} mismatches so far (verify={})",
+                    scene, poses[0], poses[1], poses[2], Boolean.getBoolean("lumen.crowd.verifyPoses"));
+            if (poses[2] != 0) throw new AssertionError(scene + ": shared armour poses differ from their own: " + poses[2]);
             if (stats[1] * 1000 > stats[3] * Long.getLong("lumen.crowd.maxBadPermille", 5)) {
                 throw new AssertionError(scene + ": too many visibly different pixels: " + stats[1]);
             }
@@ -355,7 +359,10 @@ final class CrowdSmokeTest {
                 context.waitTicks(ROUND_TICKS);
                 double[] r = context.computeOnClient(client -> CrowdFrameTimer.finish());
                 String instanced = context.computeOnClient(client -> String.valueOf(org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame));
-                if (on) LOG.info("BENCH   instanced players last frame: {}", instanced);
+                if (on) {
+                    long[] poses = poseCounts(context);
+                    LOG.info("BENCH   instanced players last frame: {}, pose records {}, shared armour poses {}", instanced, poses[0], poses[1]);
+                }
                 LOG.info("BENCH scene={} mode={} frames={} mean={} ms median={} ms p95={} ms",
                         scene, on ? "optimised" : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
                 sums[on ? 1 : 0] += r[2];
@@ -364,6 +371,13 @@ final class CrowdSmokeTest {
                     scene, players.size(), fmt(sums[0] / ROUNDS), fmt(sums[1] / ROUNDS));
         }
         context.runOnClient(client -> CrowdOptions.setAll(true));
+    }
+
+    private static long[] poseCounts(ClientGameTestContext context) {
+        return context.computeOnClient(client -> new long[] {
+                org.enyo.lumen.client.crowd.InstancedPlayers.ownPosesLastFrame,
+                org.enyo.lumen.client.crowd.InstancedPlayers.sharedPosesLastFrame,
+                org.enyo.lumen.client.crowd.InstancedPlayers.poseMismatchesTotal});
     }
 
     private static String fmt(double v) { return String.format("%.2f", v); }

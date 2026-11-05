@@ -21,10 +21,13 @@ layout(location = 4) in ivec2 UV2;       // x = part index
 layout(location = 5) in vec3 Normal;     // part-local face normal
 
 // Per instance, ACTORBOT_STRIDE texels:
-//   0: atlas origin (xy) and scale (z)       1: light uv (xy), overlay uv (zw)
-//   2: tint RGBA                              3 + 6p: part p model rows 0..2, normal rows 0..2
+//   0: atlas origin (xy), scale (z), pose record index (w)
+//   1: light uv (xy), overlay uv (zw)         2: tint RGBA
+// Per pose record, ACTORBOT_POSE_STRIDE texels (shared by a body and the armour posed with it):
+//   6s: slot s model rows 0..2, normal rows 0..2
 //   normal row 0 .w = 1 when the normal matrix is trusted (no renormalisation, like PoseStack)
 uniform samplerBuffer ActorbotInstances;
+uniform samplerBuffer ActorbotPoses;
 
 #if !defined(NO_OVERLAY) && !defined(OIT_ALPHA_ONLY)
 uniform sampler2D Sampler1;
@@ -62,16 +65,16 @@ void main() {
     vec4 atlas = texelFetch(ActorbotInstances, base);
     vec4 lightOverlay = texelFetch(ActorbotInstances, base + 1);
     vec4 tint = texelFetch(ActorbotInstances, base + 2);
-    int part = base + 3 + UV2.x * 6;
+    int part = int(atlas.w) * ACTORBOT_POSE_STRIDE + UV2.x * 6;
 
     vec4 local = vec4(Position, 1.0);
-    vec3 position = vec3(dot(texelFetch(ActorbotInstances, part), local),
-                         dot(texelFetch(ActorbotInstances, part + 1), local),
-                         dot(texelFetch(ActorbotInstances, part + 2), local));
-    vec4 n0 = texelFetch(ActorbotInstances, part + 3);
+    vec3 position = vec3(dot(texelFetch(ActorbotPoses, part), local),
+                         dot(texelFetch(ActorbotPoses, part + 1), local),
+                         dot(texelFetch(ActorbotPoses, part + 2), local));
+    vec4 n0 = texelFetch(ActorbotPoses, part + 3);
     vec3 normal = vec3(dot(n0.xyz, Normal),
-                       dot(texelFetch(ActorbotInstances, part + 4).xyz, Normal),
-                       dot(texelFetch(ActorbotInstances, part + 5).xyz, Normal));
+                       dot(texelFetch(ActorbotPoses, part + 4).xyz, Normal),
+                       dot(texelFetch(ActorbotPoses, part + 5).xyz, Normal));
     if (n0.w < 0.5 && dot(normal, normal) > 0.0) normal = normalize(normal);
     // BufferBuilder stores normals as (int)(clamp(c, -1, 1) * 127) signed bytes.
     normal = trunc(clamp(normal, -1.0, 1.0) * 127.0) / 127.0;
