@@ -192,8 +192,11 @@ the test's equip step). So each scene is compared only when it runs first:
 | kit, 3 rounds | 43.6 / 45.6 / 85.4 (avg 58.2) | 42.8 / 47.8 / 37.1 (avg 42.6) | **27.9 / 30.5 / 29.8 (avg 29.4)** |
 | mixed, 6–8 rounds | avg 71.1 (63.1–82.6) | avg 67.3 (58.4–80.0) | **avg 57.2 (53.8–61.6)** |
 
-Mixed gains less because its trimmed armour, shields and totems stay vanilla. Not yet tested with
-Sodium / ImmediatelyFast / EntityCulling loaded.
+Mixed gains less because its trimmed armour, shields and totems stay vanilla.
+
+With **Sodium 0.9.3, ImmediatelyFast 1.17.1 and EntityCulling 1.11.3**: pixels plain 15 (5), kit 4 (0),
+mixed 7 (2), identical to the earlier mod-set run, 0 pose mismatches. Kit (first, 3 alternating rounds):
+vanilla 257.0 ms, optimised **39.4 ms** (44 / 41 / 33), down from 54.4 ms (earlier session, 2 rounds).
 
 ### Earlier
 Pixel equivalence with bodies, armour and held items instanced (2026-11-05, no Sodium): **plain
