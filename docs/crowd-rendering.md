@@ -141,7 +141,7 @@ fixed camera.
 Pixel equivalence with bodies, armour and held items instanced (2026-11-05, no Sodium): **plain
 15 of 409,920 differ (4 by more than 8/255), kit 1 (1), mixed 4 (2)**: float rounding at a few edges.
 Bodies-only instancing earlier: plain 15 (4), kit 0; the same held with Sodium loaded. The new
-armour/item path has **not** yet been pixel-tested with Sodium or the full mod set.
+armour/item path has also been pixel-tested with Sodium, ImmediatelyFast and EntityCulling (below).
 
 Bodies + armour + items (`runCrowdSmoke`, medians averaged over 3 alternating rounds, same run):
 
@@ -149,6 +149,21 @@ Bodies + armour + items (`runCrowdSmoke`, medians averaged over 3 alternating ro
 |---|---|---|---|
 | kit | 124.0 ms | **55.3 ms** | 20,940 |
 | mixed | 158.2 ms | **72.4 ms** | 19,691 |
+
+With **Sodium 0.9.3, ImmediatelyFast 1.17.1 and EntityCulling 1.11.3** loaded (`-Dfabric.addMods`, jars
+copied from the owner's profile), 2 rounds:
+
+| Scene | Instancing off | Instancing on | Pixels differing (visible) |
+|---|---|---|---|
+| plain | not timed | not timed | 15 (5) |
+| kit | 231.6 ms | **54.4 ms** | 4 (0) |
+| mixed | 256.3 ms | **72.2 ms** | 7 (2) |
+
+The instancing-off frame is much slower with these mods than without (kit 231.6 vs 124.0 ms) and has
+not been investigated. Instancing bypasses that path, so the optimised time barely changes.
+**Sodium Extra 0.9.6 could not be loaded**: it needs Fabric Loader ≥ 0.20.1 and the dev environment
+uses 0.19.5. Iris is not in the owner's profile. Flashback was not loaded. Still untested: Lumen with
+a shader pack, and Vulkan.
 
 Intermediate step, armour only (separate run): kit 105.7 → 76.1 ms, mixed 141.4 → 115.1 ms. Vanilla
 itself varied between runs (kit 105.7 vs 124.0 ms with no vanilla-path change), so compare within a
@@ -183,8 +198,9 @@ Notes:
   model for future equivalence checks.
 
 ## Next steps, in priority order
-1. **Full mod-set test of the armour/item path** (see 3 below) before the owner field-tests it. Also
-   profile the optimised kit frame again. Before items were instanced, the remaining costs were
+1. **Finish the mod-set test**: Sodium + ImmediatelyFast + EntityCulling pass (see results). Sodium
+   Extra needs a Fabric Loader bump in `gradle.properties` (0.19.5 → ≥ 0.20.1); ask the owner first.
+   Then try Flashback, and a real-world test on the owner's server. Also profile the optimised kit frame again. Before items were instanced, the remaining costs were
    `tryAccept` (setupAnim + part matrices, ~25%) and a per-vertex Lumen hook,
    `BufferBuilder.localvar$...$lumen$sourceState` (~8% self), which costs on every vanilla vertex.
    Possible follow-ups: instance trims (decal pipeline with depth EQUAL, drawn after their armour
