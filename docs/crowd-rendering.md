@@ -120,6 +120,21 @@ switches: `-Dlumen.crowd.disableInstancing`, `-Dlumen.crowd.disableGlDedup`,
 `-Dlumen.crowd.disableAttributeCache` (`CrowdOptions`, mutable at runtime for A/B tests). A forced-off
 toggle shows "OFF (launch option)" and can't be changed in the page.
 
+Distance check: `./gradlew runCrowdSmoke -PcrowdArgs="-Dlumen.crowd.distanceCheck=true -Dlumen.crowd.side=4"`
+puts one player at each of 16 distances from 16 to 810 blocks with render distance 32 and entity
+distance 500%, waits for terrain out to 32 chunks, and checks that instancing draws exactly the
+players vanilla's rule (`Entity.shouldRender` plus a drawn section) accepts, and that the frame
+matches vanilla's. Measured 2026-11-05: 13 of 16 drawn (out to 520 blocks; 600+ is beyond 32
+chunks) in both modes, 0 of 409,920 pixels different, without mods and with Sodium +
+ImmediatelyFast + EntityCulling. The test must call `options.broadcastOptions()` after setting the
+render distance, or the integrated server keeps sending only the old radius.
+
+Players removed by a server (out of its entity tracking range, or logging off) are logged to
+`latest.log` as `[lumen_players] Server removed player <name> at <d> blocks ...`. If they always
+vanish at the same distance, that's the server's player tracking range (Spigot/Paper
+`entity-tracking-range.players` in `spigot.yml`, also capped by the server view distance), not the
+client.
+
 Settings check: `./gradlew runCrowdSmoke -PcrowdArgs="-Dlumen.crowd.settingsCheck=true -Dlumen.crowd.side=12"`
 presses the toggle, checks `lumen.properties`, and checks the instance count drops to 0 and returns.
 With Sodium loaded it also checks the sidebar page opens it.

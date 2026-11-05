@@ -44,6 +44,7 @@ final class CrowdSmokeTest {
             context.waitTicks(20);
             spawnScene(context, world);
             if (Boolean.getBoolean("lumen.crowd.settingsCheck")) { checkSettingsScreen(context); return; }
+            if (Boolean.getBoolean("lumen.crowd.distanceCheck")) { checkDistances(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.debug")) {
                 context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
                 context.waitTicks(5);
@@ -114,6 +115,99 @@ final class CrowdSmokeTest {
             LOG.info("SETTINGS Sodium sidebar opens the Player Rendering page");
         }
         LOG.info("SETTINGS PASS: Player Rendering toggle saves and switches instancing live ({} players)", players.size());
+    }
+
+    /** Horizontal distances from the camera, chosen around the limits that matter (Spigot 128, 320, 512 render distance, 800 entity limit). */
+    static final double[] DISTANCES = {16, 48, 96, 127, 129, 200, 300, 319, 321, 400, 480, 505, 520, 600, 790, 810};
+
+    /**
+     * -Dlumen.crowd.distanceCheck=true -Dlumen.crowd.side=4: one player at each of {@link #DISTANCES},
+     * fanned out across the view, with render distance 32 and entity distance 500%. Instancing must
+     * draw exactly the players vanilla's own visibility rule accepts (distance and drawn section),
+     * and the frame must match vanilla's pixel for pixel.
+     */
+    void checkDistances(ClientGameTestContext context, TestSingleplayerContext world) {
+        if (players.size() != DISTANCES.length) throw new AssertionError("Run with -Dlumen.crowd.side=4");
+        double eyeY = context.computeOnClient(client -> client.player.getY());
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 4", eyeY));
+        context.runOnClient(client -> {
+            client.options.renderDistance().set(32);
+            client.options.entityDistanceScaling().set(5.0);
+            client.options.broadcastOptions(); // as the settings screen does: the server sends chunks out to the client's requested distance
+            double camX = 0.5, camZ = -6.0, groundY = players.get(0).getY();
+            for (int i = 0; i < players.size(); i++) {
+                double angle = Math.toRadians(-28 + 56.0 * i / (players.size() - 1));
+                CrowdBenchPlayer bot = players.get(i);
+                bot.snapTo(camX + DISTANCES[i] * Math.sin(-angle), groundY, camZ + DISTANCES[i] * Math.cos(angle), 180, 0);
+                bot.setYHeadRot(180); bot.yBodyRot = 180;
+                bot.settle();
+            }
+            LOG.info("DISTANCE options: renderDistance={} effective={} entityDistance={}", client.options.renderDistance().get(),
+                    client.options.getEffectiveRenderDistance(), client.options.entityDistanceScaling().get());
+        });
+        // Wait for terrain sections out to the render distance to be built (vanilla's rule needs them drawn).
+        int previous = -1, stable = 0;
+        for (int attempt = 0; attempt < 300 && stable < 8; attempt++) {
+            context.waitTicks(40);
+            int now = expectedVisible(context).size();
+            int effective = context.computeOnClient(client -> client.options.getEffectiveRenderDistance());
+            boolean built = context.computeOnClient(client -> client.levelRenderer.hasRenderedAllSections());
+            stable = now == previous && effective == 32 && built ? stable + 1 : 0;
+            if (now != previous || attempt % 15 == 0) LOG.info("DISTANCE loading: {} players in drawn sections (effective render distance {}, all sections built {})", now, effective, built);
+            previous = now;
+        }
+        world.getServer().runCommand("tick freeze");
+        context.runOnClient(client -> { CrowdBenchPlayer.frozen = true; for (CrowdBenchPlayer p : players) p.settle(); });
+        context.waitTicks(20);
+
+        var expected = expectedVisible(context);
+        context.runOnClient(client -> CrowdOptions.setAll(true));
+        context.waitTicks(5);
+        long instanced = instanced(context);
+        context.runOnClient(client -> {
+            var camera = client.gameRenderer.mainCamera().position();
+            long fade = net.minecraft.util.Util.toMillis(client.options.chunkSectionFadeInTime().get());
+            for (int i = 0; i < players.size(); i++) {
+                CrowdBenchPlayer bot = players.get(i);
+                LOG.info("DISTANCE bot at {} blocks ({}): distance rule={} section drawn={} viewScale={} removed={} in level={}",
+                        DISTANCES[i], bot.position(), bot.shouldRender(camera.x, camera.y, camera.z),
+                        client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition(), fade),
+                        net.minecraft.world.entity.Entity.getViewScale(), bot.isRemoved(), client.level.getEntity(bot.getId()) == bot);
+                var section = ((org.enyo.lumen.mixin.client.LevelShadowAccessor) client.levelRenderer).lumen$viewArea().getRenderSectionAt(bot.blockPosition());
+                LOG.info("DISTANCE   chunk loaded={} section={} compiled={} visibility={}", client.level.hasChunk(bot.getBlockX() >> 4, bot.getBlockZ() >> 4),
+                        section != null, section != null && section.sectionMesh.get() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.UNCOMPILED,
+                        section == null ? -1 : section.getVisibility(net.minecraft.util.Util.getMillis(), fade));
+            }
+        });
+        LOG.info("DISTANCE vanilla draws {} of {} players, instancing drew {}", expected.size(), players.size(), instanced);
+        if (instanced != expected.size()) throw new AssertionError("Instanced " + instanced + " players, vanilla's rule accepts " + expected.size());
+
+        Path vanillaA = shot(context, false, "distance-vanilla-a");
+        Path optimised = shot(context, true, "distance-optimised");
+        Path vanillaB = shot(context, false, "distance-vanilla-b");
+        long control = differingPixels(vanillaA, vanillaB);
+        long[] stats = pixelStats(vanillaA, optimised, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-distance.png"));
+        LOG.info("DISTANCE PIXELS {} of {} differ from vanilla, {} by more than 8/255 (control frames differ by {})", stats[0], stats[3], stats[1], control);
+        if (control != 0) throw new AssertionError("Scene not deterministic: " + control + " px differ between vanilla frames");
+        if (stats[1] * 1000 > stats[3] * Long.getLong("lumen.crowd.maxBadPermille", 5)) throw new AssertionError("Too many visibly different pixels: " + stats[1]);
+        // The removal log line, as a server's remove-entities packet would trigger it.
+        context.runOnClient(client -> client.level.removeEntity(players.get(5).getId(), net.minecraft.world.entity.Entity.RemovalReason.DISCARDED));
+        LOG.info("DISTANCE PASS: instancing draws exactly the players vanilla draws, out to {} blocks",
+                expected.stream().mapToDouble(i -> DISTANCES[i]).max().orElse(0));
+    }
+
+    /** Indices of the bots vanilla's LevelExtractor would draw: Entity.shouldRender (distance) and a drawn section. */
+    private java.util.Set<Integer> expectedVisible(ClientGameTestContext context) {
+        return context.computeOnClient(client -> {
+            var camera = client.gameRenderer.mainCamera().position();
+            long fade = net.minecraft.util.Util.toMillis(client.options.chunkSectionFadeInTime().get());
+            java.util.Set<Integer> visible = new java.util.TreeSet<>();
+            for (int i = 0; i < players.size(); i++) {
+                CrowdBenchPlayer bot = players.get(i);
+                if (bot.shouldRender(camera.x, camera.y, camera.z) && client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition(), fade)) visible.add(i);
+            }
+            return visible;
+        });
     }
 
     private static long instanced(ClientGameTestContext context) {

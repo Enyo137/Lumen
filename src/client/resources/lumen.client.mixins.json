@@ -31,7 +31,7 @@
     "CrowdModelPartAccess", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
-    "CrowdFrameTimerMixin", "CrowdFreezeAnimationMixin"
+    "CrowdFrameTimerMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin"
   ],
   "injectors": {
     "defaultRequire": 1
