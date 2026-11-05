@@ -30,6 +30,17 @@ public final class LumenSettings {
         Properties properties=copy();properties.setProperty("vegetationCoverage",Boolean.toString(coverage));
         properties.setProperty("smallPlantDistance",Integer.toString(distance==0?0:Math.clamp(distance,48,256)));save(properties);
     }
+    /** Player rendering (crowd optimisations); all default to on. */
+    public boolean playerInstancing(){return Boolean.parseBoolean(values.getProperty("playerInstancing","true"));}
+    public boolean playerGlDedup(){return Boolean.parseBoolean(values.getProperty("playerGlStateDedup","true"));}
+    public boolean playerAttributeCache(){return Boolean.parseBoolean(values.getProperty("playerNameTagCache","true"));}
+    public void setPlayerRendering(boolean instancing,boolean glDedup,boolean attributeCache)throws IOException {
+        Properties properties=copy();
+        properties.setProperty("playerInstancing",Boolean.toString(instancing));
+        properties.setProperty("playerGlStateDedup",Boolean.toString(glDedup));
+        properties.setProperty("playerNameTagCache",Boolean.toString(attributeCache));
+        save(properties);
+    }
     public String selectedPack() { return selectedPack; }
     public String lastSelectedPack() { return values.getProperty("lastShaderPack", selectedPack); }
 

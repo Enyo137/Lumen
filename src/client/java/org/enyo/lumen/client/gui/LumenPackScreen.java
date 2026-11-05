@@ -17,6 +17,7 @@ public final class LumenPackScreen extends LumenScreen {
         try{packs=manager().packs().list();}catch(Exception e){message=e.getMessage();failed=true;}
         int panelWidth=Math.min(310,width-24),left=(width-panelWidth)/2;
         button("Vegetation",width-106,5,100,()->minecraft.gui.setScreen(new VegetationScreen(this)));
+        button("Players",6,5,100,()->minecraft.gui.setScreen(new PlayerRenderingScreen(this)));
         button("Shaders: "+(enabled?"ON":"OFF"),left,37,panelWidth,()->{enabled=!enabled;rebuildWidgets();});
         scroll=Math.clamp(scroll,0,Math.max(0,packs.size()-visibleRows()));
         for(int i=scroll;i<Math.min(packs.size(),scroll+visibleRows());i++){

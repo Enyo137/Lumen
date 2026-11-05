@@ -240,7 +240,9 @@ public final class InstancedPlayers {
     public static @Nullable Frame finishPrepare() {
         Frame frame = preparing;
         preparing = null;
-        if (frame == null || frame.batches.isEmpty()) return null;
+        // Several preparations run per frame (world, then passes with no players): only "disabled" resets the count.
+        if (frame == null) { instancesLastFrame = 0; return null; }
+        if (frame.batches.isEmpty()) return null;
         long total = 0;
         for (Map.Entry<BatchKey, Batch> entry : frame.batches.entrySet()) {
             Batch batch = entry.getValue();

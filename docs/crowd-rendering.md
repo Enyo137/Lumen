@@ -110,9 +110,19 @@ instances and `LivingEntity.attributes` is final, so the instances are cached pe
 still read live.
 
 ### Switches
-`-Dlumen.crowd.disable=true` disables everything. Individual switches:
-`-Dlumen.crowd.disableInstancing`, `-Dlumen.crowd.disableGlDedup`, `-Dlumen.crowd.disableAttributeCache`
-(`CrowdOptions`, mutable at runtime for A/B tests).
+In game: Lumen settings → **Player Rendering** (Sodium's Video Settings sidebar, the "Players"
+button on the shader pack screen, or the button on the OpenGL "switch to Vulkan" screen). Three
+toggles, all on by default, saved in `lumen.properties` (`playerInstancing`, `playerGlStateDedup`,
+`playerNameTagCache`) and live from the next frame.
+
+`-Dlumen.crowd.disable=true` forces everything off regardless of the saved settings. Individual
+switches: `-Dlumen.crowd.disableInstancing`, `-Dlumen.crowd.disableGlDedup`,
+`-Dlumen.crowd.disableAttributeCache` (`CrowdOptions`, mutable at runtime for A/B tests). A forced-off
+toggle shows "OFF (launch option)" and can't be changed in the page.
+
+Settings check: `./gradlew runCrowdSmoke -PcrowdArgs="-Dlumen.crowd.settingsCheck=true -Dlumen.crowd.side=12"`
+presses the toggle, checks `lumen.properties`, and checks the instance count drops to 0 and returns.
+With Sodium loaded it also checks the sidebar page opens it.
 
 ## Test harness: `./gradlew runCrowdSmoke`
 `client/dev/CrowdSmokeTest` spawns a 60×60 grid of client-side `CrowdBenchPlayer`s (`RemotePlayer`

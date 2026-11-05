@@ -13,6 +13,8 @@ public final class LumenSodiumConfig implements ConfigEntryPoint {
                 .addPage(builder.createExternalPage().setName(Component.literal("Shader Packs"))
                         .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(LumenGui.shaderPacks(parent))))
                 .addPage(builder.createExternalPage().setName(Component.literal("Vegetation"))
-                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(new VegetationScreen(parent))));
+                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(new VegetationScreen(parent))))
+                .addPage(builder.createExternalPage().setName(Component.literal("Player Rendering"))
+                        .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(new PlayerRenderingScreen(parent))));
     }
 }

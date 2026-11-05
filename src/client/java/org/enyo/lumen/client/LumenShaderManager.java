@@ -39,6 +39,15 @@ public final class LumenShaderManager implements AutoCloseable {
         org.enyo.lumen.client.render.VegetationOptions.packCoverage=org.enyo.lumen.client.render.VegetationPackPolicy.supports(directory,settings.selectedPack());
         org.enyo.lumen.client.render.VegetationOptions.coverage=settings.vegetationCoverage();
         org.enyo.lumen.client.render.VegetationOptions.distance=settings.smallPlantDistance();
+        org.enyo.lumen.client.crowd.CrowdOptions.configure(settings.playerInstancing(),settings.playerGlDedup(),settings.playerAttributeCache());
+    }
+    public boolean playerInstancing(){return settings.playerInstancing();}
+    public boolean playerGlDedup(){return settings.playerGlDedup();}
+    public boolean playerAttributeCache(){return settings.playerAttributeCache();}
+    /** Saved, and live from the next frame. */
+    public void setPlayerRendering(boolean instancing,boolean glDedup,boolean attributeCache)throws IOException {
+        settings.setPlayerRendering(instancing,glDedup,attributeCache);
+        org.enyo.lumen.client.crowd.CrowdOptions.configure(instancing,glDedup,attributeCache);
     }
     public void setVegetation(boolean coverage,int distance)throws IOException {
         settings.setVegetation(coverage,distance);

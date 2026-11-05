@@ -43,6 +43,7 @@ final class CrowdSmokeTest {
         try (var world = context.worldBuilder().create()) {
             context.waitTicks(20);
             spawnScene(context, world);
+            if (Boolean.getBoolean("lumen.crowd.settingsCheck")) { checkSettingsScreen(context); return; }
             if (Boolean.getBoolean("lumen.crowd.debug")) {
                 context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
                 context.waitTicks(5);
@@ -52,6 +53,89 @@ final class CrowdSmokeTest {
             if (!Boolean.getBoolean("lumen.crowd.skipPixels")) assertPixelIdentical(context, world);
             if (!Boolean.getBoolean("lumen.crowd.skip")) measure(context);
         }
+    }
+
+    /**
+     * -Dlumen.crowd.settingsCheck=true: the Player Rendering page's toggle, pressed like a player
+     * would, must save to lumen.properties and switch instancing for the crowd on the next frame.
+     */
+    void checkSettingsScreen(ClientGameTestContext context) {
+        Path config = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("lumen.properties");
+        context.runOnClient(client -> {
+            try { org.enyo.lumen.client.LumenShaderManager.INSTANCE.setPlayerRendering(true, true, true); }
+            catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        });
+        long before = 0;
+        for (int tick = 0; tick < 100 && before == 0; tick += 5) {
+            context.waitTicks(5);
+            before = instanced(context);
+            LOG.info("SETTINGS tick {}: {} instances, INSTANCING={}", tick, before, context.computeOnClient(client -> CrowdOptions.INSTANCING));
+        }
+        if (before == 0) throw new AssertionError("Instancing is on but no players were instanced");
+        for (boolean expectOn : new boolean[]{false, true}) {
+            context.setScreen(() -> new org.enyo.lumen.client.gui.PlayerRenderingScreen(null));
+            context.waitTicks(3);
+            if (!expectOn) copyOut(context.takeScreenshot("player-rendering-screen"));
+            press(context, "Fast player rendering: " + (expectOn ? "OFF" : "ON"));
+            if (!context.computeOnClient(client -> client.gui.screen().children().stream().anyMatch(w ->
+                    w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("Fast player rendering: " + (expectOn ? "ON" : "OFF"))))) {
+                throw new AssertionError("Toggle label did not update");
+            }
+            if (context.computeOnClient(client -> CrowdOptions.INSTANCING) != expectOn) throw new AssertionError("CrowdOptions.INSTANCING not " + expectOn);
+            String saved;
+            try { saved = Files.readString(config); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            if (!saved.contains("playerInstancing=" + expectOn)) throw new AssertionError("lumen.properties does not hold playerInstancing=" + expectOn);
+            context.setScreen(() -> null);
+            context.waitTicks(5);
+            long count = instanced(context);
+            if (expectOn ? count == 0 : count != 0) throw new AssertionError("Instances with setting " + expectOn + ": " + count);
+            LOG.info("SETTINGS playerInstancing={} saved, {} instances drawn per frame", expectOn, count);
+        }
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium")) {
+            // Sodium's Video Settings sidebar: one of Lumen's pages must open the Player Rendering screen.
+            int opened = context.computeOnClient(client -> {
+                try {
+                    Object sodium = Class.forName("net.caffeinemc.mods.sodium.client.config.ConfigManager").getField("CONFIG").get(null);
+                    int found = 0;
+                    for (Object mod : (java.util.List<?>) sodium.getClass().getMethod("getModOptions").invoke(sodium)) {
+                        if (!mod.getClass().getMethod("configId").invoke(mod).equals("lumen")) continue;
+                        for (Object page : (java.util.List<?>) mod.getClass().getMethod("pages").invoke(mod)) {
+                            @SuppressWarnings("unchecked") var open = (java.util.function.Consumer<net.minecraft.client.gui.screens.Screen>)
+                                    page.getClass().getMethod("currentScreenConsumer").invoke(page);
+                            open.accept(null);
+                            if (client.gui.screen() instanceof org.enyo.lumen.client.gui.PlayerRenderingScreen) found++;
+                            client.gui.setScreen(null);
+                        }
+                    }
+                    return found;
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            if (opened != 1) throw new AssertionError("Sodium sidebar pages opening Player Rendering: " + opened);
+            LOG.info("SETTINGS Sodium sidebar opens the Player Rendering page");
+        }
+        LOG.info("SETTINGS PASS: Player Rendering toggle saves and switches instancing live ({} players)", players.size());
+    }
+
+    private static long instanced(ClientGameTestContext context) {
+        return context.computeOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame);
+    }
+
+    private static void press(ClientGameTestContext context, String label) {
+        context.runOnClient(client -> client.gui.screen().children().stream()
+                .filter(w -> w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals(label))
+                .map(w -> (net.minecraft.client.gui.components.Button) w).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing button: " + label))
+                .onPress(new net.minecraft.client.input.KeyEvent(40, 13, 0) /* 26.3 SDL Return */));
+        context.waitTicks(2);
+    }
+
+    private static void copyOut(Path path) {
+        String out = System.getProperty("lumen.crowd.out");
+        if (out == null) return;
+        try {
+            Files.createDirectories(Path.of(out));
+            Files.copy(path, Path.of(out, path.getFileName().toString()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 
     void spawnScene(ClientGameTestContext context, TestSingleplayerContext world) {
