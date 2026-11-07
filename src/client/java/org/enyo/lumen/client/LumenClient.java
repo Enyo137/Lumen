@@ -11,6 +11,7 @@ public class LumenClient implements ClientModInitializer {
     public void onInitializeClient() {
         try {
             LumenShaderManager.INSTANCE = new LumenShaderManager();
+            net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->org.enyo.lumen.client.render.TerrainOcclusion.unload());
             net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> org.enyo.lumen.client.gui.ShaderLoadingScreen.runPendingJoin());
             if (org.enyo.lumen.client.compat.DistantHorizonsCompat.loaded()) net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> LumenShaderManager.INSTANCE.checkDistantHorizons());
             LumenCommands.register();

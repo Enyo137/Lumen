@@ -37,6 +37,11 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
             settings.getSettings().worldgenLoadContext().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET).getOrThrow(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL))));
         try(var world=builder.create()) {
             world.getConnection().waitForChunksRender(false);
+            if(org.enyo.lumen.client.render.TerrainOptions.OCCLUSION){
+                context.runOnClient(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.start());
+                context.waitFor(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.complete(),1200);
+                LumenClient.LOGGER.info("LUMEN_TERRAIN_QUERY_PROOF: PASS (visible/hidden boxes, unchanged color and depth)");
+            }
             var origin=new net.minecraft.core.BlockPos(0,100,0);
             context.runOnClient(client->{client.options.renderDistance().set(renderDistance);client.options.broadcastOptions();});
             world.getServer().runOnServer(server->{
@@ -83,7 +88,32 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
                     context.runOnClient(client->LumenClient.LOGGER.info("LUMEN_BENCHMARK_SCENE {}: loadedChunks={}, effectiveDistance={}, framebuffer={}x{}, renderer={}",name,
                         client.level.getChunkSource().getLoadedChunksCount(),client.options.getEffectiveRenderDistance(),client.gameRenderer.mainRenderTarget().width,client.gameRenderer.mainRenderTarget().height,
                         com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName()));
+                    if(pack.isBlank()){
+                        boolean testOcclusion=org.enyo.lumen.client.render.TerrainOptions.OCCLUSION;
+                        // Compare full-detail world depth; clouds have no depth, and mobs are removed.
+                        world.getServer().runOnServer(server->{var commands=server.getCommands();var source=server.createCommandSourceStack();commands.performPrefixedCommand(source,"kill @e[type=!minecraft:player]");commands.performPrefixedCommand(source,"gamerule minecraft:spawn_mobs false");});
+                        world.getConnection().waitForClientboundPackets();context.waitTicks(10);
+                        context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=false;org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=false;});context.waitTicks(5);
+                        var baseline=context.computeOnClient(client->TerrainDepthParity.capture());context.waitFor(client->baseline.isDone(),600);
+                        context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=testOcclusion;org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=true;});context.waitTicks(30);
+                        var optimized=context.computeOnClient(client->TerrainDepthParity.capture());context.waitFor(client->optimized.isDone(),600);
+                        TerrainDepthParity.compare(baseline.join(),optimized.join());
+                        LumenClient.LOGGER.info("LUMEN_TERRAIN_DEPTH_PARITY: PASS ({} pixels)",baseline.join().length);
+                    }
                     context.runOnClient(client->VegetationFrameTimings.reset(name+"-still"));context.waitTicks(sampleTicks);context.runOnClient(client->VegetationFrameTimings.report());
+                    context.runOnClient(client->LumenClient.LOGGER.info("LUMEN_TERRAIN_QUERIES issued={}, results={}, rejectedDraws={}",org.enyo.lumen.client.render.TerrainOcclusion.queries,org.enyo.lumen.client.render.TerrainOcclusion.results,org.enyo.lumen.client.render.TerrainOcclusion.rejected));
+                    if(Boolean.getBoolean("lumen.benchmark.compareTerrain")&&pack.isBlank()){
+                        boolean occlusion=org.enyo.lumen.client.render.TerrainOptions.OCCLUSION;
+                        boolean lists=org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS;
+                        for(int round=0;round<2;round++)for(int index=0;index<3;index++){
+                            int mode=round==0?index:2-index;
+                            context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=mode>0;org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=mode==2;});
+                            context.waitTicks(40);
+                            String label=name+"-"+new String[]{"native-lists","cached-lists","cached-occlusion"}[mode]+"-"+round;
+                            context.runOnClient(client->VegetationFrameTimings.reset(label));context.waitTicks(sampleTicks);context.runOnClient(client->VegetationFrameTimings.report());
+                        }
+                        context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=lists;org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=occlusion;});
+                    }
                     // Same path in every variant; camera movement has no frame-dependent culling noise.
                     context.runOnClient(client->VegetationFrameTimings.reset(name+"-moving"));
                     for(int step=0;step<sampleTicks;step++) {

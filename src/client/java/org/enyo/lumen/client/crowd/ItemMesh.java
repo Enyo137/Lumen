@@ -69,7 +69,11 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         if (CACHE.size() >= CACHE_LIMIT) clear();
     }
 
+    /** Bumped whenever cached meshes are closed: crowd LOD snapshots from before then must not be drawn. */
+    static int generation;
+
     private static void clear() {
+        generation++;
         for (Object[] byFoil : CACHE.values()) {
             for (Object mesh : byFoil) if (mesh instanceof ItemMesh m) m.close();
         }

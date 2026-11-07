@@ -25,6 +25,11 @@ public abstract class TerrainRenderPassMixin {
     @Shadow @Final private RenderPassBackend backend;
     @ModifyVariable(method="setPipeline",at=@At("HEAD"),argsOnly=true)
     private CompiledRenderPipeline lumen$terrainPipeline(CompiledRenderPipeline compiled){
+        if(!TerrainPassHooks.interceptsPipelines()&&NativePipelines.logical(compiled)==null){
+            // Always clear the backend binding on native draws, including after disabling shaders.
+            if(backend instanceof LogicalPipelineAccess access)access.lumen$logical(null);
+            return compiled;
+        }
         var original=NativePipelines.source(compiled);
         if(original!=null){
             var replacement=TerrainPassHooks.pipeline((RenderPass)(Object)this,original);

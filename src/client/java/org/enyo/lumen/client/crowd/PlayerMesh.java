@@ -35,8 +35,8 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
     /** Texels per instance: atlas origin/scale + pose index, light/overlay, tint. */
     static final int HEADER = 3;
     static final int PER_PART = 6;
-    /** Pose slots per record. A vanilla player model has 12 parts with cubes. */
-    static final int POSE_PARTS = 12;
+    /** Pose slots per record. A vanilla player model has 12 parts with cubes; the cape model adds body/cape, the shield model plate and handle. */
+    static final int POSE_PARTS = 15;
     /** Texels per pose record. */
     static final int POSE_STRIDE = POSE_PARTS * PER_PART;
     private static final Map<String, Integer> SLOTS = new HashMap<>();
@@ -159,6 +159,12 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
         walk(root, slots, scratch, out, offset);
     }
 
+    /** The shared pose slot of a part path ("body", "head", "right_leg"), -1 if no mesh has it yet. */
+    static int slotFor(String path) {
+        Integer s = SLOTS.get(path);
+        return s == null ? -1 : s;
+    }
+
     int slotOf(ModelPart part) {
         Integer s = slot.get(part);
         return s == null ? -1 : s;
@@ -198,6 +204,13 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
     @Override public int stride() { return HEADER; }
     @Override public net.minecraft.resources.Identifier vertexShader() { return SHADER; }
     @Override public boolean usesPoses() { return true; }
+
+    private final LayerMesh[] layers = new LayerMesh[LayerMesh.Type.values().length];
+    /** This mesh drawn as a layer: sprite-mapped (trims, shields, patterns), or with the glint stage. */
+    LayerMesh layer(LayerMesh.Type type) {
+        LayerMesh m = layers[type.ordinal()];
+        return m != null ? m : (layers[type.ordinal()] = new LayerMesh(this, type));
+    }
 
     @Override
     public void close() { vertices.close(); }

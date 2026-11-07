@@ -31,6 +31,8 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.UvMapping;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 
@@ -48,18 +50,28 @@ import org.jspecify.annotations.Nullable;
  * entity solid/cutout/translucent pipelines stays on the vanilla path.
  */
 public final class InstancedPlayers {
-    enum Kind { SOLID, CUTOUT, ARMOUR, ITEM, TRANSLUCENT }
+    /** TRIM and TRIM_GLINT are layers over armour: drawn after every other solid batch, in that order, like vanilla's submit order. */
+    enum Kind {
+        SOLID, CUTOUT, ARMOUR, ITEM, TRANSLUCENT, TRIM, TRIM_GLINT,
+        /** A held shield's base (solid, sprite-mapped), its banner pattern layers (translucent, ordered) and the glint over a patterned shield. */
+        SHIELD, PATTERN, SHIELD_GLINT;
+        /** Instances drawn back to front within the batch. */
+        boolean sorted() { return this == TRANSLUCENT || this == PATTERN; }
+    }
 
     /**
      * Skins share one batch per pipeline and mesh through the atlas ({@code direct == null}).
      * Shared textures (armour) are bound as they are, one batch per render type.
      */
-    private record BatchKey(RenderPipeline pipeline, InstanceMesh mesh, @Nullable RenderType direct) {}
+    private record BatchKey(RenderPipeline pipeline, InstanceMesh mesh, @Nullable RenderType direct, int layer) {}
 
-    private record PipelineKey(RenderPipeline original, Identifier shader, int stride, boolean poses) {}
+    private record PipelineKey(RenderPipeline original, Identifier shader, int stride, boolean poses, boolean separateV, boolean entityFormat) {}
 
     /** One pose record to compute: a player model posed from a render state under a submit pose. */
-    private record PoseJob(PlayerModel model, Object state, PoseStack.Pose pose, PlayerMesh mesh) {}
+    private record PoseJob(Model<?> model, Object state, PoseStack.Pose pose, PlayerMesh mesh) {}
+
+    /** A non-player layer's mesh and exact pose (JOML equals and hashCode compare float bits). */
+    private record LayerPose(PlayerMesh mesh, org.joml.Matrix4f pose, org.joml.Matrix3f normal, boolean trusted) {}
 
     /** An instance whose pose record is chosen at the end of preparation. */
     private record PendingPose(Batch batch, int at, PoseJob own) {}
@@ -72,6 +84,9 @@ public final class InstancedPlayers {
     }
 
     private static final class Batch {
+        int keyId;
+        /** Banner pattern layer (0 for everything else). */
+        int layer;
         final Kind kind;
         final InstanceMesh mesh;
         final RenderType renderType;
@@ -100,12 +115,79 @@ public final class InstancedPlayers {
             if ((count + 1) * floats > data.length) {
                 scratch.data = data = java.util.Arrays.copyOf(data, Math.max(floats * 64, data.length * 2));
             }
-            if (kind == Kind.TRANSLUCENT) {
+            if (kind.sorted()) {
                 if (count >= scratch.distance.length) scratch.distance = java.util.Arrays.copyOf(scratch.distance, Math.max(64, scratch.distance.length * 2));
                 scratch.distance[count] = distanceSq;
             }
             return count++ * floats;
         }
+
+        /** Room for {@code instances} instances (data, and distances when translucent), keeping what is there. */
+        void ensure(int instances) {
+            int floats = mesh.stride() * 4;
+            if (instances * floats > data.length) scratch.data = data = java.util.Arrays.copyOf(data, Math.max(instances * floats, data.length * 2));
+            if (kind.sorted() && instances > scratch.distance.length)
+                scratch.distance = java.util.Arrays.copyOf(scratch.distance, Math.max(instances, scratch.distance.length * 2));
+        }
+    }
+
+    /** A batch key and what is needed to open its batch, numbered once so replays skip the hash lookup. */
+    private record KeyInfo(BatchKey key, Kind kind, InstanceMesh mesh, RenderType type, boolean atlas) {}
+    private static final List<KeyInfo> KEYS = new ArrayList<>();
+    private static final Map<BatchKey, Integer> KEY_IDS = new HashMap<>();
+    private static int keysGeneration;
+
+    /**
+     * A LOD bot's instances and pose records from its last update (see {@link CrowdLod}), stored
+     * flat: entry i is {@code entryFloats[i]} floats at {@code entryOffset[i]} in {@code data}, for
+     * batch key {@code entryKey[i]}, reading pose record {@code entryRecord[i]} (-1 for an item,
+     * whose matrix is in the instance).
+     */
+    static final class Snapshot {
+        CrowdLod.Marker marker;
+        /** The render state of the last update when it had a name tag (drawn again on replayed frames), else null. */
+        net.minecraft.client.renderer.entity.state.@Nullable EntityRenderState tagState;
+        final Owner owner = new Owner(this);
+        boolean valid;
+        int frame, lastUsed, generation, epoch;
+        /** Camera-relative position at the last update, and on the frame being replayed. */
+        double capX, capY, capZ, nowX, nowY, nowZ;
+        float[] records = new float[0];
+        int recordCount;
+        float[] data = new float[0];
+        int[] entryKey = new int[8], entryOffset = new int[8], entryFloats = new int[8], entryRecord = new int[8];
+        int entryCount;
+        /** The record of the skin body drawn at full tint alpha, -1 if none: what occludes others. */
+        int bodyRecord = -1;
+        /** On a replayed frame: where its records start in the frame's pose table, and the move applied to them. */
+        int replayBase;
+        /** Slot index of each entry in its batch on the frame being replayed. */
+        int[] replayAt = new int[8];
+        float replayDx, replayDy, replayDz;
+
+        boolean drawable() { return valid && generation == ItemMesh.generation; }
+    }
+
+    /** What a LOD bot submitted while being updated this frame. */
+    static final class Owner {
+        final Snapshot snapshot;
+        int submitted;
+        boolean foreign;
+        double relX, relY, relZ;
+        final ArrayList<Batch> batches = new ArrayList<>();
+        final it.unimi.dsi.fastutil.ints.IntArrayList at = new it.unimi.dsi.fastutil.ints.IntArrayList();
+
+        Owner(Snapshot snapshot) { this.snapshot = snapshot; }
+
+        Owner reset() {
+            submitted = 0;
+            foreign = false;
+            batches.clear();
+            at.clear();
+            return this;
+        }
+
+        void note(Batch batch, int offset) { batches.add(batch); at.add(offset); }
     }
 
     /** One prepared frame's batches; drawn by that frame's execute calls. */
@@ -113,13 +195,20 @@ public final class InstancedPlayers {
         // Insertion order follows vanilla's submit order, so coplanar layers (dyed leather base,
         // then overlay) are drawn in the same order and the later one wins the LEQUAL depth tie.
         private final Map<BatchKey, Batch> batches = new java.util.LinkedHashMap<>();
-        private final List<PoseJob> jobs = new ArrayList<>();
+        /** The same batches by key id (see {@link #KEYS}). */
+        private Batch[] byId = new Batch[16];
+        private final List<PoseJob> jobs = new ArrayList<>(jobsHint);
         /** Body pose records by render state, for armour posed from the same state to share. */
-        private final Map<Object, Integer> bodyPoses = new IdentityHashMap<>();
-        private final List<PendingPose> pending = new ArrayList<>();
+        private final Map<Object, Integer> bodyPoses = new IdentityHashMap<>(jobsHint);
+        private final List<PendingPose> pending = new ArrayList<>(pendingHint);
+        /** Records of shield layers by model and exact pose (see resolvePoses). */
+        private final Map<LayerPose, Integer> layerPoses = new HashMap<>();
         private @Nullable MappableRingBuffer poses;
         private boolean solidDrawn, translucentDrawn;
     }
+
+    /** Last frame's list sizes, so a frame's lists don't regrow from empty. */
+    private static int jobsHint = 16, pendingHint = 16;
 
     /** Pose records shared by every player batch of a frame. */
     private static @Nullable MappableRingBuffer POSES;
@@ -136,12 +225,22 @@ public final class InstancedPlayers {
     public static long instancesLastFrame;
     public static boolean DEBUG_ONCE;
 
+    /** The glint vanilla draws over enchanted trimmed armour (one shared render type). */
+    private static final RenderType TRIMMED_GLINT = RenderTypes.trimmedArmorGlint();
+
     public static boolean enabled() { return CrowdOptions.INSTANCING; }
+
+    /** Set while LevelRenderer.render runs: only the world's preparation is instanced (see CrowdLevelRenderMixin). */
+    public static boolean inLevelRender;
 
     /** FeatureRenderDispatcher.prepareFrame start. */
     public static void beginPrepare() {
-        preparing = enabled() ? new Frame() : null;
-        if (preparing != null) ItemMesh.trim();
+        preparing = enabled() && inLevelRender ? new Frame() : null;
+        if (preparing != null) {
+            ItemMesh.trim();
+            // Item meshes were freed: their batch keys go too (snapshots from before are no longer drawable).
+            if (keysGeneration != ItemMesh.generation) { KEYS.clear(); KEY_IDS.clear(); keysGeneration = ItemMesh.generation; }
+        }
     }
 
     private static Batch batch(Frame frame, BatchKey key, Kind kind, InstanceMesh mesh, RenderType type, boolean atlas) {
@@ -149,11 +248,28 @@ public final class InstancedPlayers {
         if (batch == null) {
             Scratch scratch = SCRATCHES.computeIfAbsent(key, k -> new Scratch());
             frame.batches.put(key, batch = new Batch(kind, mesh, type, key.pipeline(), atlas, scratch));
+            batch.layer = key.layer();
+            Integer id = KEY_IDS.get(key);
+            if (id == null) {
+                id = KEYS.size();
+                KEYS.add(new KeyInfo(key, kind, mesh, type, atlas));
+                KEY_IDS.put(key, id);
+            }
+            batch.keyId = id;
+            if (frame.byId.length <= id) frame.byId = java.util.Arrays.copyOf(frame.byId, Math.max(id + 1, frame.byId.length * 2));
+            frame.byId[id] = batch;
         }
         return batch;
     }
 
-    private static boolean lumenPackDrawsEntities() {
+    private static Batch batchById(Frame frame, int id) {
+        Batch batch = id < frame.byId.length ? frame.byId[id] : null;
+        if (batch != null) return batch;
+        KeyInfo info = KEYS.get(id);
+        return batch(frame, info.key(), info.kind(), info.mesh(), info.type(), info.atlas());
+    }
+
+    static boolean lumenPackDrawsEntities() {
         // A Lumen pack (or the shadow pass) draws entities with its own programs: leave those vanilla.
         return org.enyo.lumen.client.render.GeometryHooks.active(org.enyo.lumen.client.render.GeometryStage.ENTITY)
                 || org.enyo.lumen.client.render.GeometryHooks.active(org.enyo.lumen.client.render.GeometryStage.ENTITY_TRANSLUCENT);
@@ -172,9 +288,11 @@ public final class InstancedPlayers {
                 && context != net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_LEFT_HAND) return false;
         ItemMesh mesh = ItemMesh.of(submit.quads(), submit.foilType());
         if (mesh == null) return false;
-        Batch batch = batch(frame, new BatchKey(mesh.pipeline, mesh, mesh.renderType), Kind.ITEM, mesh, mesh.renderType, false);
+        Batch batch = batch(frame, new BatchKey(mesh.pipeline, mesh, mesh.renderType, 0), Kind.ITEM, mesh, mesh.renderType, false);
         int at = batch.reserve(0f);
         mesh.write(submit.pose(), submit.lightCoords(), submit.overlayCoords(), submit.tintLayers(), batch.data, at);
+        Owner owner = CrowdLod.ownerOfItem(submit);
+        if (owner != null) owner.note(batch, at);
         return true;
     }
 
@@ -184,25 +302,58 @@ public final class InstancedPlayers {
      */
     public static boolean tryAccept(ModelFeatureRenderer.Submit<?> submit) {
         Frame frame = preparing;
-        if (frame == null || submit.sheetedDecalPose() != null || submit.uvMapping() != null) return false;
+        if (frame == null || submit.sheetedDecalPose() != null) return false;
         if (lumenPackDrawsEntities()) return false;
         Model<?> model = submit.model();
-        if (model.getClass() != PlayerModel.class) return false;
+        // A player body, its armour, its cape (PlayerCapeModel: the player skeleton plus body/cape),
+        // or a held shield (ShieldModel: plate and handle, with its banner pattern layers and glint).
+        Class<?> modelClass = model.getClass();
+        boolean cape = modelClass == net.minecraft.client.model.player.PlayerCapeModel.class;
+        boolean shield = modelClass == net.minecraft.client.model.object.equipment.ShieldModel.class;
+        if (modelClass != PlayerModel.class && !cape && !shield) return false;
+        if (cape && !CrowdOptions.CAPES || shield && !CrowdOptions.SHIELDS) return false;
+        // Only shields a player entity submitted in the world: never GUI icons or the first-person hand.
+        if (shield && !CrowdLod.isPlayerShield(submit)) return false;
         RenderType type = submit.renderType();
         CrowdRenderSetupAccess setup = (CrowdRenderSetupAccess) (Object) ((CrowdRenderTypeStateAccess) type).lumenCrowd$state();
-        Kind kind = kindOf(setup.lumenCrowd$pipeline());
+        RenderPipeline vanillaPipeline = setup.lumenCrowd$pipeline();
+        UvMapping mapping = submit.uvMapping();
+        Kind kind;
+        if (shield) {
+            // Every shield layer samples a sprite: the base (solid, or solid with fused glint), each
+            // banner pattern layer (translucent, in order), and the glint over a patterned shield.
+            if (mapping == null) return false;
+            if (vanillaPipeline == RenderPipelines.ENTITY_SOLID || vanillaPipeline == RenderPipelines.ENTITY_SOLID_GLINT) kind = Kind.SHIELD;
+            else if (vanillaPipeline == RenderPipelines.BANNER_PATTERN) kind = Kind.PATTERN;
+            else if (vanillaPipeline == RenderPipelines.GLINT) kind = Kind.SHIELD_GLINT;
+            else return false;
+        } else if (mapping != null) {
+            // An armour trim: the piece's model again, on the trim's paletted texture through a sprite
+            // mapping, with the armour pipeline (or its depth-EQUAL decal variant for decal patterns).
+            if (vanillaPipeline != RenderPipelines.ARMOR_CUTOUT_NO_CULL && vanillaPipeline != RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL) return false;
+            kind = Kind.TRIM;
+        } else if (type == TRIMMED_GLINT) {
+            kind = Kind.TRIM_GLINT; // the glint vanilla draws over enchanted trimmed armour, after its trim
+        } else {
+            kind = kindOf(vanillaPipeline);
+        }
         if (kind == null) return false;
-        if (kind == Kind.TRANSLUCENT && Minecraft.getInstance().gameRenderer.useImprovedTransparency()) return false;
+        if (!CrowdOptions.TRIMS && (kind == Kind.TRIM || kind == Kind.TRIM_GLINT || kind == Kind.ARMOUR && hasTrim(submit.state()))) return false;
+        if ((kind == Kind.TRANSLUCENT || kind == Kind.PATTERN) && Minecraft.getInstance().gameRenderer.useImprovedTransparency()) return false;
         Map<String, ?> textures = setup.lumenCrowd$textures();
         if (!(textures.get("Sampler0") instanceof CrowdTextureBindingAccess binding)) return false;
-        RenderPipeline vanillaPipeline = setup.lumenCrowd$pipeline();
-        boolean armour = kind == Kind.ARMOUR;
+        // Armour, capes and shields bind their own textures; bodies sample the skin atlas.
+        // A cape texture is 64x32, not a skin, so it is bound as it is (and posed as its own record).
+        boolean armour = kind == Kind.ARMOUR || kind == Kind.TRIM || kind == Kind.TRIM_GLINT || cape || shield;
+        float u0 = 0f, v0 = 0f, su = 1f, sv = 1f;
+        if (mapping != null) {
+            u0 = mapping.getU(0f); su = mapping.getU(1f) - u0;
+            v0 = mapping.getV(0f); sv = mapping.getV(1f) - v0;
+            // Only an affine mapping (a sprite's min + span * uv) can be done per instance.
+            if (Math.abs(mapping.getU(.5f) - (u0 + .5f * su)) > 1e-6f || Math.abs(mapping.getV(.5f) - (v0 + .5f * sv)) > 1e-6f) return false;
+        }
         int slot = -1;
-        if (armour) {
-            // Trims are a coplanar decal (depth EQUAL) with a UV mapping, so they stay vanilla. The
-            // armour under a trim must then stay vanilla too, or it would be drawn after its trim.
-            if (hasTrim(submit.state())) return false;
-        } else {
+        if (!armour) {
             if (textures.size() != 1) return false;
             AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(binding.lumenCrowd$location());
             GpuTexture gpu = texture.getTexture();
@@ -213,10 +364,20 @@ public final class InstancedPlayers {
 
         PlayerMesh mesh = PlayerMesh.of(model);
         if (mesh == null) return false;
-        Batch batch = batch(frame, new BatchKey(vanillaPipeline, mesh, armour ? type : null), kind, mesh, type, !armour);
+        InstanceMesh drawn = switch (kind) {
+            case TRIM, SHIELD, PATTERN -> mesh.layer(LayerMesh.Type.TRIM);
+            case TRIM_GLINT -> mesh.layer(LayerMesh.Type.GLINT);
+            case SHIELD_GLINT -> mesh.layer(LayerMesh.Type.MAPPED_GLINT);
+            default -> mesh;
+        };
+        // Banner pattern layers blend in order: one batch per layer, drawn layer by layer (vanilla draws them in increasing order groups).
+        int layer = kind == Kind.PATTERN ? CrowdLod.patternLayer(submit) : 0;
+        Batch batch = batch(frame, new BatchKey(vanillaPipeline, drawn, armour ? type : null, layer), kind, drawn, type, !armour);
         int at = batch.reserve(submit.distanceToCameraSq());
+        Owner owner = CrowdLod.ownerOfModel(submit);
+        if (owner != null) owner.note(batch, at);
         // Posing is deferred to finishPrepare: armour then shares its body's record whatever order the groups come in.
-        PoseJob job = new PoseJob((PlayerModel) model, submit.state(), submit.pose(), mesh);
+        PoseJob job = new PoseJob(model, submit.state(), submit.pose(), mesh);
         if (armour) {
             frame.pending.add(new PendingPose(batch, at, job));
         } else {
@@ -226,10 +387,11 @@ public final class InstancedPlayers {
             batch.data[at + 3] = index;
         }
         float[] out = batch.data;
-        // Shared textures are sampled directly: origin 0, scale 1.
-        out[at] = armour ? 0f : SkinAtlas.u(slot);
-        out[at + 1] = armour ? 0f : SkinAtlas.v(slot);
-        out[at + 2] = armour ? 1f : SkinAtlas.scale();
+        // Shared textures are sampled directly (origin 0, scale 1); a trim through its sprite mapping.
+        out[at] = armour ? u0 : SkinAtlas.u(slot);
+        out[at + 1] = armour ? v0 : SkinAtlas.v(slot);
+        out[at + 2] = armour ? su : SkinAtlas.scale();
+        if (drawn.separateVScale()) out[at + 12] = sv;
         int light = submit.lightCoords(), overlay = submit.overlayCoords();
         out[at + 4] = (short) (light & 0xFFFF);
         out[at + 5] = (short) (light >> 16 & 0xFFFF);
@@ -244,8 +406,8 @@ public final class InstancedPlayers {
     }
 
     @SuppressWarnings("unchecked")
-    private static void setupAnim(PlayerModel model, Object state) {
-        ((Model<Object>) (Model<?>) model).setupAnim(state);
+    private static void setupAnim(Model<?> model, Object state) {
+        ((Model<Object>) model).setupAnim(state);
     }
 
     private static boolean samePose(PoseStack.Pose a, PoseStack.Pose b) {
@@ -263,8 +425,18 @@ public final class InstancedPlayers {
         long shared = 0;
         for (PendingPose p : frame.pending) {
             PoseJob own = p.own();
-            Integer body = frame.bodyPoses.get(own.state());
             int index;
+            if (!(own.state() instanceof net.minecraft.client.renderer.entity.state.EntityRenderState)) {
+                // A shield layer (state Unit, shared by every shield): its layers share one record when
+                // posed by the same model under a bit-identical pose, as they are within one shield.
+                LayerPose key = new LayerPose(own.mesh(), own.pose().pose(), own.pose().normal(), ((CrowdPoseAccess) (Object) own.pose()).lumenCrowd$trustedNormals());
+                Integer first = frame.layerPoses.get(key);
+                if (first != null) { index = first; shared++; }
+                else { index = frame.jobs.size(); frame.jobs.add(own); frame.layerPoses.put(key, index); }
+                p.batch().data[p.at() + 3] = index;
+                continue;
+            }
+            Integer body = frame.bodyPoses.get(own.state());
             if (body != null && samePose(frame.jobs.get(body).pose(), own.pose()) && own.mesh().sharesPoseWith(frame.jobs.get(body).mesh())) {
                 index = body;
                 shared++;
@@ -297,7 +469,166 @@ public final class InstancedPlayers {
         }
         sharedPosesLastFrame = shared;
         ownPosesLastFrame = count;
+        jobsHint = Math.max(16, count);
+        pendingHint = Math.max(16, frame.pending.size());
         return count;
+    }
+
+    /** Snapshots replayed this frame, in pose-table order (see captureAndReplay). */
+    private static final List<Snapshot> REPLAYED = new ArrayList<>();
+    private static int[] recordScratch = new int[8];
+    /** Per batch key: the next free slot while replays are being placed, -1 if untouched. */
+    private static int[] replayCursor = new int[64];
+    /** Instance upload scratch (render thread only, reused every frame). */
+    private static final int UPLOAD_CHUNK = 1024;
+    private static final List<Batch> UPLOADS = new ArrayList<>();
+    private static final List<GpuBufferSlice.MappedView> VIEWS = new ArrayList<>();
+    private static final List<FloatBuffer> TARGETS = new ArrayList<>();
+    private static final it.unimi.dsi.fastutil.ints.IntArrayList CHUNK_BATCH = new it.unimi.dsi.fastutil.ints.IntArrayList(), CHUNK_FROM = new it.unimi.dsi.fastutil.ints.IntArrayList();
+    /** Time spent in captureAndReplay, for the benchmark. */
+    public static long lodNanos, lodFrames;
+
+    /**
+     * Crowd LOD, after this frame's own pose records are computed: stores what each LOD bot updated
+     * this frame contributed (instances and the pose records they read), then appends the stored
+     * contributions of the bots replayed this frame, moved by how far each bot moved relative to the
+     * camera since its update. Pose matrices are camera-relative with no view rotation (that is in
+     * ModelViewMat), so the move is a translation. Returns the new pose record count.
+     */
+    private static int captureAndReplay(Frame frame, int poseCount) {
+        int pf = PlayerMesh.POSE_STRIDE * 4;
+        for (Owner owner : CrowdLod.OWNERS.values()) {
+            Snapshot s = owner.snapshot;
+            int n = owner.batches.size();
+            s.valid = n > 0 && n == owner.submitted && !owner.foreign;
+            if (!s.valid) { if (CrowdDiagnostics.on) CrowdDiagnostics.invalidSnapshot(); continue; }
+            s.frame = CrowdLod.frame;
+            s.generation = ItemMesh.generation;
+            s.capX = owner.relX; s.capY = owner.relY; s.capZ = owner.relZ;
+            s.recordCount = 0;
+            s.bodyRecord = -1;
+            if (s.entryKey.length < n) {
+                int size = Math.max(n, s.entryKey.length * 2);
+                s.entryKey = new int[size]; s.entryOffset = new int[size]; s.entryFloats = new int[size]; s.entryRecord = new int[size];
+            }
+            s.entryCount = n;
+            int length = 0;
+            for (int i = 0; i < n; i++) length += owner.batches.get(i).mesh.stride() * 4;
+            if (s.data.length < length) s.data = new float[length];
+            int offset = 0;
+            for (int i = 0; i < n; i++) {
+                Batch b = owner.batches.get(i);
+                int at = owner.at.getInt(i);
+                int floats = b.mesh.stride() * 4;
+                System.arraycopy(b.data, at, s.data, offset, floats);
+                s.entryKey[i] = b.keyId;
+                s.entryOffset[i] = offset;
+                s.entryFloats[i] = floats;
+                offset += floats;
+                int record = -1;
+                if (b.mesh.usesPoses()) {
+                    int global = (int) b.data[at + 3];
+                    for (int k = 0; k < s.recordCount; k++) if (recordScratch[k] == global) { record = k; break; }
+                    if (record < 0) {
+                        record = s.recordCount++;
+                        if (recordScratch.length < s.recordCount) recordScratch = java.util.Arrays.copyOf(recordScratch, s.recordCount * 2);
+                        recordScratch[record] = global;
+                        if (s.records.length < s.recordCount * pf) s.records = java.util.Arrays.copyOf(s.records, s.recordCount * pf);
+                        System.arraycopy(poseData, global * pf, s.records, record * pf, pf);
+                    }
+                }
+                s.entryRecord[i] = record;
+                // The skin body occludes: player bodies use entityTranslucent, but skin base layers are opaque
+                // (vanilla forces their alpha when it loads a skin), so it counts at full tint alpha.
+                if (record >= 0 && s.bodyRecord < 0 && b.atlas && b.kind != Kind.ARMOUR && b.kind != Kind.ITEM && b.data[at + 11] == 1f) s.bodyRecord = record;
+            }
+        }
+        List<Snapshot> replays = CrowdLod.REPLAYS;
+        REPLAYED.clear();
+        if (replays.isEmpty()) return poseCount;
+        int base = poseCount;
+        // Pass 1 (serial, cheap): give every replayed piece its slot, in the same order as before,
+        // counting per batch key in a compact array instead of touching each batch per piece.
+        int keys = KEYS.size();
+        if (replayCursor.length < keys) replayCursor = new int[Math.max(keys, replayCursor.length * 2)];
+        int[] cursor = replayCursor;
+        java.util.Arrays.fill(cursor, 0, keys, -1);
+        for (int r = 0, size = replays.size(); r < size; r++) {
+            Snapshot s = replays.get(r);
+            // A stale snapshot (item meshes freed since) is skipped; the bot is updated next frame.
+            if (!s.drawable()) continue;
+            // Its records go straight from the snapshot into the mapped pose buffer (writeReplayedRecords).
+            s.replayBase = base;
+            s.replayDx = (float) (s.nowX - s.capX); s.replayDy = (float) (s.nowY - s.capY); s.replayDz = (float) (s.nowZ - s.capZ);
+            REPLAYED.add(s);
+            int n = s.entryCount;
+            if (s.replayAt.length < n) s.replayAt = new int[s.entryKey.length];
+            for (int i = 0; i < n; i++) {
+                int k = s.entryKey[i];
+                if (cursor[k] < 0) cursor[k] = batchById(frame, k).count;
+                s.replayAt[i] = cursor[k]++;
+            }
+            base += s.recordCount;
+        }
+        // Each touched batch grows once to its final size.
+        for (int k = 0; k < keys; k++) {
+            if (cursor[k] < 0) continue;
+            Batch b = frame.byId[k];
+            b.ensure(cursor[k]);
+            b.count = cursor[k];
+        }
+        // Pass 2 (all cores): copy each bot's pieces into its own slots. Slots never overlap, and
+        // every value is computed exactly as before, so the batches hold the same bits.
+        List<Snapshot> replayed = REPLAYED;
+        Batch[] byId = frame.byId;
+        int total = replayed.size();
+        PoseWorkers.splitRange(total, (from, to) -> {
+            for (int r = from; r < to; r++) {
+                Snapshot s = replayed.get(r);
+                float dx = s.replayDx, dy = s.replayDy, dz = s.replayDz;
+                float distanceSq = (float) (s.nowX * s.nowX + s.nowY * s.nowY + s.nowZ * s.nowZ);
+                float[] data = s.data;
+                for (int i = 0, n = s.entryCount; i < n; i++) {
+                    Batch b = byId[s.entryKey[i]];
+                    int index = s.replayAt[i], floats = s.entryFloats[i], at = index * floats;
+                    float[] out = b.data;
+                    System.arraycopy(data, s.entryOffset[i], out, at, floats);
+                    if (b.kind.sorted()) b.scratch.distance[index] = distanceSq;
+                    int record = s.entryRecord[i];
+                    if (record >= 0) {
+                        out[at + 3] = s.replayBase + record;
+                    } else {
+                        out[at + 3] += dx; out[at + 7] += dy; out[at + 11] += dz;
+                    }
+                }
+            }
+        });
+        return base;
+    }
+
+    /**
+     * The records of the bots replayed this frame, straight from their snapshots into the mapped
+     * pose table, each moved by its replay offset. Row r of each part's model matrix keeps its
+     * translation in .w; the same float additions as on the CPU array, so the same bits.
+     */
+    private static void writeReplayedRecords(FloatBuffer target) {
+        int pf = PlayerMesh.POSE_STRIDE * 4, step = PlayerMesh.PER_PART * 4;
+        // Each bot writes only its own records (absolute puts leave the buffer position alone), so the bots are split across cores.
+        List<Snapshot> replayed = REPLAYED;
+        PoseWorkers.splitRange(replayed.size(), (from, to) -> {
+            for (int r = from; r < to; r++) {
+                Snapshot s = replayed.get(r);
+                int start = s.replayBase * pf, floats = s.recordCount * pf;
+                float[] rec = s.records;
+                float dx = s.replayDx, dy = s.replayDy, dz = s.replayDz;
+                target.put(start, rec, 0, floats);
+                for (int t = 3; t < floats; t += step) {
+                    target.put(start + t, rec[t] + dx);
+                    target.put(start + t + 4, rec[t + 4] + dy);
+                    target.put(start + t + 8, rec[t + 8] + dz);
+                }
+            }
+        });
     }
 
     /** Recomputes every record on the render thread with the original models and compares bit for bit. */
@@ -345,6 +676,7 @@ public final class InstancedPlayers {
         }
     }
 
+    /** With trim instancing off: armour under a vanilla trim must stay vanilla too, or it would be drawn after its trim. */
     private static boolean hasTrim(Object state) {
         if (!(state instanceof HumanoidRenderState h)) return true;
         return h.headEquipment.has(DataComponents.TRIM) || h.chestEquipment.has(DataComponents.TRIM)
@@ -365,9 +697,13 @@ public final class InstancedPlayers {
         Frame frame = preparing;
         preparing = null;
         // Several preparations run per frame (world, then passes with no players): only "disabled" resets the count.
-        if (frame == null) { instancesLastFrame = 0; return null; }
-        if (frame.batches.isEmpty()) return null;
-        int poseCount = resolvePoses(frame);
+        if (frame == null) { if (!enabled()) instancesLastFrame = 0; CrowdLod.endPrepare(); return null; }
+        if (frame.batches.isEmpty() && CrowdLod.REPLAYS.isEmpty()) { CrowdLod.endPrepare(); return null; }
+        int ownPoses = resolvePoses(frame);
+        long lodStart = System.nanoTime();
+        int poseCount = captureAndReplay(frame, ownPoses);
+        lodNanos += System.nanoTime() - lodStart;
+        CrowdLod.endPrepare();
         if (poseCount > 0) {
             int bytes = poseCount * PlayerMesh.POSE_STRIDE * 16;
             MappableRingBuffer ring = POSES;
@@ -379,18 +715,29 @@ public final class InstancedPlayers {
                 ring.rotate();
             }
             try (GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true)) {
-                view.data().order(ByteOrder.nativeOrder()).asFloatBuffer().put(poseData, 0, bytes / 4);
+                FloatBuffer target = view.data().order(ByteOrder.nativeOrder()).asFloatBuffer();
+                target.put(poseData, 0, ownPoses * PlayerMesh.POSE_STRIDE * 4);
+                long replayStart = System.nanoTime();
+                writeReplayedRecords(target);
+                lodNanos += System.nanoTime() - replayStart;
             }
             frame.poses = ring;
         }
+        REPLAYED.clear();
+        lodFrames++;
         long total = 0;
+        // Map every batch's buffer here (mapping stays on the render thread), fill them on all
+        // cores in chunks (absolute writes to disjoint ranges), then unmap here again.
+        List<Batch> uploads = UPLOADS;
+        List<GpuBufferSlice.MappedView> views = VIEWS;
+        List<FloatBuffer> targets = TARGETS;
+        uploads.clear(); views.clear(); targets.clear();
         for (Map.Entry<BatchKey, Batch> entry : frame.batches.entrySet()) {
             Batch batch = entry.getValue();
             total += batch.count;
             int floats = batch.mesh.stride() * 4;
             Scratch scratch = batch.scratch;
-            boolean sorted = batch.kind == Kind.TRANSLUCENT;
-            if (sorted) {
+            if (batch.kind.sorted()) {
                 // Translucent instances are drawn back to front, like vanilla's distance-sorted submits.
                 if (scratch.order.length < batch.count) scratch.order = new int[Math.max(64, batch.count * 2)];
                 int[] order = scratch.order;
@@ -411,15 +758,39 @@ public final class InstancedPlayers {
             } else {
                 ring.rotate();
             }
-            try (GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true)) {
-                FloatBuffer target = view.data().order(ByteOrder.nativeOrder()).asFloatBuffer();
-                if (sorted) {
-                    for (int i = 0; i < batch.count; i++) target.put(batch.data, scratch.order[i] * floats, floats);
-                } else {
-                    target.put(batch.data, 0, batch.count * floats);
-                }
-            }
             batch.buffer = ring;
+            if (batch.count > 0) {
+                GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true);
+                views.add(view);
+                targets.add(view.data().order(ByteOrder.nativeOrder()).asFloatBuffer());
+                uploads.add(batch);
+            }
+        }
+        try {
+            // Chunks of up to UPLOAD_CHUNK instances across all batches.
+            CHUNK_BATCH.clear(); CHUNK_FROM.clear();
+            for (int u = 0; u < uploads.size(); u++) {
+                for (int from = 0, n = uploads.get(u).count; from < n; from += UPLOAD_CHUNK) { CHUNK_BATCH.add(u); CHUNK_FROM.add(from); }
+            }
+            PoseWorkers.splitRange(CHUNK_BATCH.size(), (c0, c1) -> {
+                for (int c = c0; c < c1; c++) {
+                    int u = CHUNK_BATCH.getInt(c), from = CHUNK_FROM.getInt(c);
+                    Batch batch = uploads.get(u);
+                    FloatBuffer target = targets.get(u);
+                    int floats = batch.mesh.stride() * 4, to = Math.min(batch.count, from + UPLOAD_CHUNK);
+                    if (batch.kind.sorted()) {
+                        int[] order = batch.scratch.order;
+                        for (int i = from; i < to; i++) target.put(i * floats, batch.data, order[i] * floats, floats);
+                    } else {
+                        target.put(from * floats, batch.data, from * floats, (to - from) * floats);
+                    }
+                }
+            });
+        } finally {
+            for (GpuBufferSlice.MappedView view : views) view.close();
+            views.clear(); targets.clear(); uploads.clear();
+        }
+        for (Batch batch : frame.batches.values()) {
             batch.prepared = batch.renderType.prepare();
             RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(batch.mesh.indexCount());
         }
@@ -441,7 +812,14 @@ public final class InstancedPlayers {
     public static void drawSolid(@Nullable Frame frame, RenderPass pass) {
         if (frame == null || frame.solidDrawn) return;
         frame.solidDrawn = true;
-        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRANSLUCENT) draw(frame, batch, pass);
+        // Vanilla submits armour, then its trim, then the trimmed-armour glint in increasing order
+        // groups, so every trim follows all armour and every glint follows all trims.
+        for (Batch batch : frame.batches.values()) {
+            Kind k = batch.kind;
+            if (k != Kind.TRANSLUCENT && k != Kind.TRIM && k != Kind.TRIM_GLINT && k != Kind.PATTERN && k != Kind.SHIELD_GLINT) draw(frame, batch, pass);
+        }
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRIM) draw(frame, batch, pass);
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRIM_GLINT) draw(frame, batch, pass);
     }
 
     /** With translucent models of a prepared frame. */
@@ -449,6 +827,14 @@ public final class InstancedPlayers {
         if (frame == null || frame.translucentDrawn) return;
         frame.translucentDrawn = true;
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRANSLUCENT) draw(frame, batch, pass);
+        // Shield banner patterns, layer by layer (each layer blends over the ones below), then the glint
+        // over patterned shields, which vanilla submits in the order group after the last layer.
+        int top = -1;
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.PATTERN) top = Math.max(top, batch.layer);
+        for (int layer = 0; layer <= top; layer++) {
+            for (Batch batch : frame.batches.values()) if (batch.kind == Kind.PATTERN && batch.layer == layer) draw(frame, batch, pass);
+        }
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.SHIELD_GLINT) draw(frame, batch, pass);
     }
 
     /** True when the frame instanced any player body or armour (items alone don't count). */
@@ -458,7 +844,8 @@ public final class InstancedPlayers {
 
     /** Every batch of a frame, in its own pass (used for the name-tag player depth). */
     public static void drawAll(Frame frame, RenderPass pass) {
-        for (Batch batch : frame.batches.values()) draw(frame, batch, pass);
+        // Glint writes no depth and only adds colour: nothing to contribute here.
+        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRIM_GLINT && batch.kind != Kind.SHIELD_GLINT && batch.kind != Kind.PATTERN) draw(frame, batch, pass);
     }
 
     private static void draw(Frame frame, Batch batch, RenderPass pass) {
@@ -487,7 +874,7 @@ public final class InstancedPlayers {
 
     /** The vanilla pipeline with only the vertex shader swapped and the instance buffer added. */
     private static RenderPipeline pipelineFor(RenderPipeline original, InstanceMesh mesh) {
-        return PIPELINES.computeIfAbsent(new PipelineKey(original, mesh.vertexShader(), mesh.stride(), mesh.usesPoses()), key -> {
+        return PIPELINES.computeIfAbsent(new PipelineKey(original, mesh.vertexShader(), mesh.stride(), mesh.usesPoses(), mesh.separateVScale(), mesh.keepsEntityVertexFormat()), key -> {
             RenderPipeline o = key.original();
             // Unique per key: some vanilla pipelines share a location (item_cutout and its glint variant).
             RenderPipeline.Builder builder = RenderPipeline.builder()
@@ -510,6 +897,7 @@ public final class InstancedPlayers {
             builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotInstances", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
             if (key.poses()) {
                 builder.withShaderDefine("ACTORBOT_POSE_STRIDE", PlayerMesh.POSE_STRIDE);
+                if (key.separateV()) builder.withShaderDefine("ACTORBOT_SEPARATE_V_SCALE");
                 builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotPoses", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
             }
             List<ColorTargetState> targets = o.getColorTargetStates();
@@ -518,7 +906,8 @@ public final class InstancedPlayers {
                 else builder.withUnusedColorTargetState(i);
             }
             builder.withDepthStencilState(o.getDepthStencilState());
-            List<VertexFormat> bindings = o.getVertexFormatBindings();
+            // The glint layer keeps the armour mesh's entity layout (vanilla glint uses POSITION_TEX).
+            List<VertexFormat> bindings = key.entityFormat() ? RenderPipelines.ARMOR_CUTOUT_NO_CULL.getVertexFormatBindings() : o.getVertexFormatBindings();
             for (int i = 0; i < bindings.size(); i++) if (bindings.get(i) != null) builder.withVertexBinding(i, bindings.get(i));
             builder.withPrimitiveTopology(o.getPrimitiveTopology());
             return builder.build();

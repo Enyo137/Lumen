@@ -1,33 +1,97 @@
 package org.enyo.lumen.client.dev;
 
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
-/** Wall-clock duration of Minecraft.renderFrame, render thread only. */
+/**
+ * Wall-clock durations on the render thread: {@code Minecraft.renderFrame} (rendering only) and
+ * {@code Minecraft.runTick} (one whole loop iteration: packets, client ticks and the frame, which is
+ * what the FPS counter sees). The slowest loops are kept with a breakdown (before the frame, i.e.
+ * packets and ticks; the frame; GC time inside the loop) to tell hitches apart.
+ */
 public final class CrowdFrameTimer {
-    private static long[] samples = new long[0];
-    private static int count;
-    private static boolean recording;
-    private static long started;
+    private static final class Series {
+        long[] samples = new long[0];
+        int count;
+        long started;
 
-    public static void start() { started = System.nanoTime(); }
+        void end(long now) {
+            if (count == samples.length) samples = Arrays.copyOf(samples, Math.max(256, count * 2));
+            samples[count++] = now - started;
+        }
 
-    public static void end() {
-        if (!recording) return;
-        if (count == samples.length) samples = Arrays.copyOf(samples, Math.max(256, count * 2));
-        samples[count++] = System.nanoTime() - started;
+        /** {frames, mean ms, median ms, p95 ms, p99 ms, max ms, frames over 50 ms}. */
+        double[] stats() {
+            long[] s = Arrays.copyOf(samples, count);
+            Arrays.sort(s);
+            if (s.length == 0) return new double[7];
+            double sum = 0;
+            int slow = 0;
+            for (long v : s) { sum += v; if (v > 50_000_000L) slow++; }
+            return new double[]{s.length, sum / s.length / 1e6, s[s.length / 2] / 1e6, s[(int) (s.length * .95)] / 1e6,
+                    s[(int) (s.length * .99)] / 1e6, s[s.length - 1] / 1e6, slow};
+        }
     }
 
-    public static void begin() { count = 0; recording = true; }
+    /** One slow loop: total, before the frame (packets, ticks), the frame, GC, all in ms. */
+    public record Slow(double total, double beforeFrame, double frame, long gcMs) {}
 
-    /** Returns {frames, mean ms, median ms, p95 ms}. */
+    private static final Series FRAME = new Series(), LOOP = new Series();
+    private static final List<GarbageCollectorMXBean> GCS = ManagementFactory.getGarbageCollectorMXBeans();
+    private static final List<Slow> SLOWEST = new ArrayList<>();
+    private static boolean recording;
+    private static long frameStarted, frameNanos, gcAtLoopStart;
+
+    private static long gcMillis() {
+        long total = 0;
+        for (GarbageCollectorMXBean gc : GCS) total += Math.max(0, gc.getCollectionTime());
+        return total;
+    }
+
+    public static void start() { FRAME.started = frameStarted = System.nanoTime(); }
+    public static void end() {
+        long now = System.nanoTime();
+        frameNanos = now - frameStarted;
+        if (recording) FRAME.end(now);
+    }
+    public static void loopStart() {
+        LOOP.started = System.nanoTime();
+        frameNanos = 0;
+        if (recording) gcAtLoopStart = gcMillis();
+    }
+    public static void loopEnd() {
+        if (!recording) return;
+        long now = System.nanoTime();
+        LOOP.end(now);
+        long total = now - LOOP.started;
+        if (total > 40_000_000L) {
+            SLOWEST.add(new Slow(total / 1e6, (total - frameNanos) / 1e6, frameNanos / 1e6, gcMillis() - gcAtLoopStart));
+            SLOWEST.sort((a, b) -> Double.compare(b.total(), a.total()));
+            if (SLOWEST.size() > 6) SLOWEST.remove(SLOWEST.size() - 1);
+        }
+    }
+
+    public static void begin() { FRAME.count = 0; LOOP.count = 0; SLOWEST.clear(); recording = true; }
+
+    /** Returns renderFrame stats {frames, mean, median, p95, p99, max, frames over 50 ms}. */
     public static double[] finish() {
         recording = false;
-        long[] s = Arrays.copyOf(samples, count);
-        Arrays.sort(s);
-        double sum = 0;
-        for (long v : s) sum += v;
-        if (s.length == 0) return new double[]{0, 0, 0, 0};
-        return new double[]{s.length, sum / s.length / 1e6, s[s.length / 2] / 1e6, s[(int) (s.length * .95)] / 1e6};
+        return FRAME.stats();
+    }
+
+    /** The whole-loop stats of the last recording, same layout as {@link #finish()}. */
+    public static double[] loop() { return LOOP.stats(); }
+
+    /** The slowest loops (over 40 ms) of the last recording, slowest first. */
+    public static String slowest() {
+        StringBuilder out = new StringBuilder();
+        for (Slow s : SLOWEST) {
+            out.append(String.format(java.util.Locale.ROOT, "[%.1f = ticks %.1f + frame %.1f, gc %d] ", s.total(), s.beforeFrame(), s.frame(), s.gcMs()));
+        }
+        return out.toString();
     }
 
     private CrowdFrameTimer() {}

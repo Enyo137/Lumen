@@ -41,8 +41,47 @@ public final class LumenShaderManager implements AutoCloseable {
         org.enyo.lumen.client.render.VegetationOptions.distance=settings.smallPlantDistance();
         org.enyo.lumen.client.crowd.CrowdOptions.configure(settings.playerInstancing(),settings.playerGlDedup(),settings.playerAttributeCache());
         org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(settings.playerNameTagOcclusion());
+        org.enyo.lumen.client.crowd.CrowdOptions.configureLod(settings.playerCrowdLod());
+        org.enyo.lumen.client.crowd.CrowdOptions.configureOcclusion(settings.playerCrowdOcclusion());
+        applyTuning();
+    }
+
+    /** Saved crowd and terrain tuning (Player Rendering and Terrain pages). A -D launch option still wins. */
+    public static final String CROWD_TARGET_FPS = "playerCrowdTargetFps", CROWD_THRESHOLD = "playerCrowdThreshold",
+            PARALLEL_POSES = "playerParallelPoses", TICK_SHORTCUTS = "playerTickShortcuts", TRIMS = "playerTrims", CAPES = "playerCapes", SHIELDS = "playerShields", CROWD_TAGS = "playerCrowdTagDistance",
+            TERRAIN_UPLOAD_BUDGET = "terrainUploadBudget", TERRAIN_DRAW_LISTS = "terrainDrawLists",
+            TERRAIN_OCCLUSION = "terrainOcclusion";
+    public int crowdTargetFps() { return settings.number(CROWD_TARGET_FPS, 60, 0, 240); }
+    public int crowdThreshold() { return settings.number(CROWD_THRESHOLD, 100, 10, 2000); }
+    public int crowdTagDistance() { return settings.number(CROWD_TAGS, 0, 0, 64); }
+    public boolean flag(String key) { return settings.flag(key, !TERRAIN_OCCLUSION.equals(key)); }
+    public void setTuning(String key, Object value) throws IOException { settings.set(key, value); applyTuning(); }
+
+    private void applyTuning() {
+        if (System.getProperty("lumen.crowd.targetFps") == null) org.enyo.lumen.client.crowd.CrowdBudget.targetFps = crowdTargetFps();
+        if (System.getProperty("lumen.crowd.lodThreshold") == null) org.enyo.lumen.client.crowd.CrowdOptions.LOD_THRESHOLD = crowdThreshold();
+        if (System.getProperty("lumen.crowd.tagDistance") == null) org.enyo.lumen.client.crowd.CrowdOptions.CROWD_TAG_DISTANCE = crowdTagDistance();
+        org.enyo.lumen.client.crowd.CrowdOptions.PARALLEL_POSES = flag(PARALLEL_POSES) && !org.enyo.lumen.client.crowd.CrowdOptions.PARALLEL_POSES_FORCED_OFF;
+        org.enyo.lumen.client.crowd.CrowdOptions.TICK_SHORTCUTS = flag(TICK_SHORTCUTS) && !org.enyo.lumen.client.crowd.CrowdOptions.TICK_SHORTCUTS_FORCED_OFF;
+        org.enyo.lumen.client.crowd.CrowdOptions.TRIMS = flag(TRIMS) && !org.enyo.lumen.client.crowd.CrowdOptions.TRIMS_FORCED_OFF;
+        org.enyo.lumen.client.crowd.CrowdOptions.CAPES = flag(CAPES) && !org.enyo.lumen.client.crowd.CrowdOptions.CAPES_FORCED_OFF;
+        org.enyo.lumen.client.crowd.CrowdOptions.SHIELDS = flag(SHIELDS) && !org.enyo.lumen.client.crowd.CrowdOptions.SHIELDS_FORCED_OFF;
+        org.enyo.lumen.client.render.TerrainOptions.UPLOAD_BUDGET = flag(TERRAIN_UPLOAD_BUDGET) && !org.enyo.lumen.client.render.TerrainOptions.UPLOAD_BUDGET_FORCED_OFF;
+        org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS = flag(TERRAIN_DRAW_LISTS) && !org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS_FORCED_OFF;
+        org.enyo.lumen.client.render.TerrainOptions.OCCLUSION = Boolean.parseBoolean(
+                System.getProperty("lumen.terrain.occlusion", Boolean.toString(flag(TERRAIN_OCCLUSION))));
     }
     public boolean playerNameTagOcclusion(){return settings.playerNameTagOcclusion();}
+    public boolean playerCrowdLod(){return settings.playerCrowdLod();}
+    public boolean playerCrowdOcclusion(){return settings.playerCrowdOcclusion();}
+    public void setPlayerCrowdOcclusion(boolean occlusion)throws IOException {
+        settings.setPlayerCrowdOcclusion(occlusion);
+        org.enyo.lumen.client.crowd.CrowdOptions.configureOcclusion(occlusion);
+    }
+    public void setPlayerCrowdLod(boolean lod)throws IOException {
+        settings.setPlayerCrowdLod(lod);
+        org.enyo.lumen.client.crowd.CrowdOptions.configureLod(lod);
+    }
     public void setPlayerNameTagOcclusion(boolean occlusion)throws IOException {
         settings.setPlayerNameTagOcclusion(occlusion);
         org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(occlusion);

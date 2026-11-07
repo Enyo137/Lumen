@@ -33,7 +33,7 @@ final class PoseWorkers {
     });
 
     /** A worker's copy of a model, the pose slot of each copied part, and the original/copy part pairs. */
-    record Copy(PlayerModel model, ModelPart root, Map<ModelPart, Integer> slots, ModelPart[] originals, ModelPart[] copies) {
+    record Copy(Model<?> model, ModelPart root, Map<ModelPart, Integer> slots, ModelPart[] originals, ModelPart[] copies) {
         /** Flags setupAnim doesn't set keep whatever the original has, as on the render thread. */
         void syncFlags() {
             for (int i = 0; i < copies.length; i++) {
@@ -43,7 +43,7 @@ final class PoseWorkers {
         }
     }
 
-    private static final ThreadLocal<Map<PlayerModel, Copy>> COPIES = ThreadLocal.withInitial(WeakHashMap::new);
+    private static final ThreadLocal<Map<Model<?>, Copy>> COPIES = ThreadLocal.withInitial(WeakHashMap::new);
     private static final ThreadLocal<PoseStack> STACKS = ThreadLocal.withInitial(PoseStack::new);
 
     interface Job {
@@ -90,12 +90,60 @@ final class PoseWorkers {
         if (failure.get() != null) throw new IllegalStateException("Crowd pose worker failed", failure.get());
     }
 
+    /** Number of parts {@link #split} uses: the workers plus the render thread. */
+    static int parts() { return POOL == null || !CrowdOptions.PARALLEL_POSES ? 1 : THREADS + 1; }
+
+    /** Runs job(0..parts-1) with part 0 on the calling thread and the rest on the workers; returns when all are done. */
+    static void split(java.util.function.IntConsumer job) {
+        int parts = parts();
+        if (parts == 1) { job.accept(0); return; }
+        CountDownLatch done = new CountDownLatch(parts - 1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        for (int p = 1; p < parts; p++) {
+            int part = p;
+            POOL.execute(() -> {
+                try { job.accept(part); }
+                catch (Throwable t) { failure.compareAndSet(null, t); }
+                finally { done.countDown(); }
+            });
+        }
+        job.accept(0);
+        try {
+            done.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        if (failure.get() != null) throw new IllegalStateException("Crowd worker failed", failure.get());
+    }
+
+    /** Fewer items than this are done on the calling thread alone. */
+    private static final int MIN_SPLIT = 64;
+
+    /** A range job: items [from, to). Must only write state no other range writes. */
+    interface Range { void run(int from, int to); }
+
+    /**
+     * Runs items 0..count-1 in contiguous ranges, one per part ({@link #split}), the first on the
+     * calling thread; returns when all are done (so their writes are visible to the caller).
+     */
+    static void splitRange(int count, Range job) {
+        int parts = count < MIN_SPLIT ? 1 : Math.min(parts(), Math.max(1, count / (MIN_SPLIT / 2)));
+        if (parts == 1) { job.run(0, count); return; }
+        int p = parts;
+        split(part -> { if (part < p) job.run((int) ((long) count * part / p), (int) ((long) count * (part + 1) / p)); });
+    }
+
     /** This worker thread's copy of a model, built on first use. */
-    static Copy copyOf(PlayerModel model, PlayerMesh mesh) {
+    static Copy copyOf(Model<?> model, PlayerMesh mesh) {
         return COPIES.get().computeIfAbsent(model, m -> {
             Map<ModelPart, ModelPart> map = new IdentityHashMap<>();
             ModelPart root = copy(m.root(), map);
-            PlayerModel copy = new PlayerModel(root, ((CrowdPlayerModelAccess) (Object) m).lumenCrowd$slim());
+            Model<?> copy = m instanceof net.minecraft.client.model.player.PlayerCapeModel
+                    ? new net.minecraft.client.model.player.PlayerCapeModel(root)
+                    : m instanceof net.minecraft.client.model.object.equipment.ShieldModel
+                    ? new net.minecraft.client.model.object.equipment.ShieldModel(root)
+                    : new PlayerModel(root, ((CrowdPlayerModelAccess) (Object) m).lumenCrowd$slim());
             Map<ModelPart, Integer> slots = new IdentityHashMap<>();
             ModelPart[] originals = map.keySet().toArray(ModelPart[]::new);
             ModelPart[] copies = new ModelPart[originals.length];

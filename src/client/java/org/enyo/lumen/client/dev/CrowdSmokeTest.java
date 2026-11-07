@@ -37,14 +37,18 @@ final class CrowdSmokeTest {
     static final int ROUNDS = Integer.getInteger("lumen.crowd.rounds", 3);
 
     private final List<CrowdBenchPlayer> players = new ArrayList<>();
+    private TestSingleplayerContext benchWorld;
 
     /** -Dlumen.crowdSmokeTest=true: pixel equivalence against vanilla, then A/B frame timing. */
     void runTest(ClientGameTestContext context) {
         try (var world = context.worldBuilder().create()) {
             context.waitTicks(20);
+            benchWorld = world;
             spawnScene(context, world);
             if (Boolean.getBoolean("lumen.crowd.settingsCheck")) { checkSettingsScreen(context); return; }
             if (Boolean.getBoolean("lumen.crowd.distanceCheck")) { checkDistances(context, world); return; }
+            if (Boolean.getBoolean("lumen.crowd.lodCheck")) { checkLodReplay(context, world); return; }
+            if (Boolean.getBoolean("lumen.crowd.occlusionCheck")) { checkOcclusion(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.debug")) {
                 context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
                 context.waitTicks(5);
@@ -52,6 +56,15 @@ final class CrowdSmokeTest {
                 context.waitTicks(20);
             }
             if (!Boolean.getBoolean("lumen.crowd.skipPixels")) assertPixelIdentical(context, world);
+            // -Dlumen.crowd.window=2560x1440: benchmark at the owner's real resolution, not the 854x480 test window.
+            String window = System.getProperty("lumen.crowd.window");
+            if (window != null) {
+                int ww = Integer.parseInt(window.split("x")[0]), wh = Integer.parseInt(window.split("x")[1]);
+                context.runOnClient(c -> { c.getWindow().setWindowed(ww, wh); c.framebufferSizeChanged(); });
+                context.waitFor(c -> c.gameRenderer.mainRenderTarget().width == ww, 200);
+                context.waitTicks(5);
+                LOG.info("BENCH window {}x{}", context.computeOnClient(c -> c.gameRenderer.mainRenderTarget().width), context.computeOnClient(c -> c.gameRenderer.mainRenderTarget().height));
+            }
             if (!Boolean.getBoolean("lumen.crowd.skip")) measure(context);
         }
     }
@@ -114,6 +127,39 @@ final class CrowdSmokeTest {
             if (opened != 1) throw new AssertionError("Sodium sidebar pages opening Player Rendering: " + opened);
             LOG.info("SETTINGS Sodium sidebar opens the Player Rendering page");
         }
+        // The settings hub (Mod Menu's config button) and every page, captured for inspection.
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("modmenu")) {
+            context.runOnClient(client -> {
+                var factory = net.fabricmc.loader.api.FabricLoader.getInstance()
+                        .getEntrypointContainers("modmenu", com.terraformersmc.modmenu.api.ModMenuApi.class).stream()
+                        .filter(c -> c.getProvider().getMetadata().getId().equals("lumen")).findFirst().orElseThrow().getEntrypoint().getModConfigScreenFactory();
+                client.gui.setScreen(factory.create(null));
+            });
+        } else {
+            context.setScreen(() -> new org.enyo.lumen.client.gui.LumenSettingsScreen(null));
+        }
+        context.waitTicks(3);
+        if (!context.computeOnClient(client -> client.gui.screen() instanceof org.enyo.lumen.client.gui.LumenSettingsScreen)) throw new AssertionError("Mod Menu did not open Lumen's settings");
+        copyOut(context.takeScreenshot("settings-hub"));
+        press(context, "Terrain...");
+        context.waitTicks(3);
+        copyOut(context.takeScreenshot("settings-terrain"));
+        boolean listsBefore = context.computeOnClient(client -> org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS);
+        press(context, "Faster terrain draw lists: " + (listsBefore ? "ON" : "OFF"));
+        if (context.computeOnClient(client -> org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS) == listsBefore) throw new AssertionError("Terrain toggle did not apply");
+        press(context, "Faster terrain draw lists: " + (listsBefore ? "OFF" : "ON"));
+        context.setScreen(() -> new org.enyo.lumen.client.gui.PlayerRenderingScreen(null));
+        context.waitTicks(3);
+        int fpsBefore = context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.targetFps);
+        press(context, "Crowd target FPS: " + fpsBefore);
+        int fpsAfter = context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.targetFps);
+        if (fpsAfter == fpsBefore) throw new AssertionError("Target FPS button did not apply");
+        try { if (!Files.readString(config).contains("playerCrowdTargetFps=" + fpsAfter)) throw new AssertionError("Target FPS not saved"); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        copyOut(context.takeScreenshot("settings-players"));
+        context.runOnClient(client -> { try { org.enyo.lumen.client.LumenShaderManager.INSTANCE.setTuning(org.enyo.lumen.client.LumenShaderManager.CROWD_TARGET_FPS, fpsBefore); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); } });
+        context.setScreen(() -> null);
+        LOG.info("SETTINGS hub, Terrain and Player Rendering pages open, apply and save (target FPS {} -> {})", fpsBefore, fpsAfter);
         LOG.info("SETTINGS PASS: Player Rendering toggle saves and switches instancing live ({} players)", players.size());
     }
 
@@ -156,6 +202,8 @@ final class CrowdSmokeTest {
             if (now != previous || attempt % 15 == 0) LOG.info("DISTANCE loading: {} players in drawn sections (effective render distance {}, all sections built {})", now, effective, built);
             previous = now;
         }
+        // Pixel and distance checks compare against vanilla: crowd LOD (a deliberate visual change) stays off.
+        context.runOnClient(client -> { CrowdOptions.configureLod(false); CrowdOptions.configureOcclusion(false); });
         world.getServer().runCommand("tick freeze");
         context.runOnClient(client -> { CrowdBenchPlayer.frozen = true; for (CrowdBenchPlayer p : players) p.settle(); });
         context.waitTicks(20);
@@ -245,11 +293,20 @@ final class CrowdSmokeTest {
         world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 22", y + 3));
         context.waitTicks(20);
         context.runOnClient(client -> spawn(client, y));
+        // -Dlumen.crowd.spawners=N: N pig spawners in a ring 50 blocks behind the camera, away from the crowd (client spawner ticks test every player).
+        int spawners = Integer.getInteger("lumen.crowd.spawners", 0);
+        for (int k = 0; k < spawners; k++) {
+            double a = k * 2 * Math.PI / Math.max(1, spawners);
+            world.getServer().runCommand(String.format(java.util.Locale.ROOT, "setblock %d %d %d spawner{SpawnData:{entity:{id:\"minecraft:pig\"}}}",
+                    (int) Math.floor(Math.cos(a) * (8 + k % 5 * 2)), (int) Math.floor(y) - 1 - k / 120, (int) Math.floor(Math.sin(a) * (8 + k % 5 * 2)) - 50));
+        }
+        context.runOnClient(client -> org.enyo.lumen.client.crowd.CrowdDiagnostics.on = Boolean.getBoolean("lumen.crowd.diagnostics"));
         context.waitTicks(60);
     }
 
     /** Vanilla twice (control) and optimised once, on a frozen scene; all three must match exactly. */
     void assertPixelIdentical(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.runOnClient(client -> { CrowdOptions.configureLod(false); CrowdOptions.configureOcclusion(false); });
         world.getServer().runCommand("tick freeze");
         // Name-tag occlusion changes the picture on purpose; equivalence is checked without it.
         context.runOnClient(client -> CrowdOptions.configureNameTags(false));
@@ -321,6 +378,170 @@ final class CrowdSmokeTest {
         if (stats[0] == 0) throw new AssertionError("Name-tag occlusion changed nothing (expected tags behind bots to be hidden)");
     }
 
+    /**
+     * -Dlumen.crowd.lodCheck=true: crowd LOD replays are drawn where the bot really is. Frozen kit
+     * scene; LOD captures every LOD bot, then updates are stopped (testHold) and the camera moves and
+     * turns, so every LOD bot is drawn purely from its replay, moved by the camera's offset. That
+     * frame must match the LOD-off frame. Name tags and shadows are stripped from every player in
+     * both frames (LOD bots never draw them), so only the replay itself is compared.
+     */
+    void checkLodReplay(ClientGameTestContext context, TestSingleplayerContext world) {
+        world.getServer().runCommand("tick freeze");
+        context.runOnClient(client -> {
+            equip("kit");
+            CrowdBenchPlayer.frozen = true;
+            for (CrowdBenchPlayer p : players) p.settle();
+            CrowdOptions.setAll(true);
+            CrowdOptions.configureNameTags(false);
+            CrowdOptions.configureLod(true);
+            CrowdOptions.configureOcclusion(false); // a pure LOD replay check
+            org.enyo.lumen.client.crowd.CrowdLod.testStripAll = true;
+            org.enyo.lumen.client.crowd.CrowdBudget.targetFps = 0; // fixed LOD level: the adaptive level would change which bots are full between frames
+        });
+        context.waitTicks(30);
+        context.runOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.testHold = true);
+        context.waitTicks(5);
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 3.0 %.3f -3.5 12 26", groundY + 4));
+        context.waitTicks(20);
+        // The view settles for a while after the teleport: wait for two identical frames in each mode.
+        Path held = stableShot(context, "lod-held");
+        int[] lod = context.computeOnClient(client -> new int[] {
+                org.enyo.lumen.client.crowd.CrowdLod.active() ? 1 : 0, org.enyo.lumen.client.crowd.CrowdLod.fullLastFrame,
+                org.enyo.lumen.client.crowd.CrowdLod.updatedLastFrame, org.enyo.lumen.client.crowd.CrowdLod.replayedLastFrame});
+        context.runOnClient(client -> CrowdOptions.configureLod(false));
+        Path off = stableShot(context, "lod-off");
+        Path offAgain = shot(context, true, "lod-off-again");
+        long control = differingPixels(off, offAgain);
+        long[] stats = pixelStats(off, held, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-lod.png"));
+        LOG.info("LOD replay check: active={} full={} updated={} replayed={}; held vs LOD off: {} of {} pixels differ ({} by more than 8/255, max delta {}); control frames differ by {}",
+                lod[0] == 1, lod[1], lod[2], lod[3], stats[0], stats[3], stats[1], stats[2], control);
+        context.runOnClient(client -> {
+            org.enyo.lumen.client.crowd.CrowdLod.testHold = false;
+            org.enyo.lumen.client.crowd.CrowdLod.testStripAll = false;
+            CrowdOptions.configureLod(true);
+            CrowdOptions.configureOcclusion(true);
+            CrowdBenchPlayer.frozen = false;
+        });
+        world.getServer().runCommand("tick unfreeze");
+        if (lod[0] != 1 || lod[3] == 0) throw new AssertionError("Crowd LOD replayed nothing");
+        if (control != 0) throw new AssertionError("Control frames differ: scene not static");
+        if (stats[1] * 1000 > stats[3] * Long.getLong("lumen.crowd.maxBadPermille", 5)) throw new AssertionError("LOD replay: too many visibly different pixels: " + stats[1]);
+    }
+
+    /**
+     * -Dlumen.crowd.occlusionCheck=true -Dlumen.crowd.side=45: crowd occlusion must never leave out
+     * a bot that would show. Camera at eye height (inside the crowd, then in front of it); name tags
+     * and shadows stripped from every player in both frames (hidden bots draw none by design).
+     * <ul>
+     * <li>static: frozen kit scene, occlusion off vs on, with LOD off and on: 0 visibly different pixels
+     *     (frozen bots are drawn from their last update, which equals the current one here);</li>
+     * <li>moving: the combat scene stopped at several points mid-fight (limbs, swings and hurt tint
+     *     pinned at that instant), freezing disabled so only "not drawn" applies: any difference
+     *     would be a bot wrongly left out. 0 visibly different pixels at every stop.</li>
+     * </ul>
+     */
+    void checkOcclusion(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.runOnClient(client -> {
+            org.enyo.lumen.client.crowd.CrowdBudget.targetFps = 0; // fixed LOD level, so frames compare
+            CrowdOptions.setAll(true);
+            CrowdOptions.configureNameTags(false);
+            org.enyo.lumen.client.crowd.CrowdLod.testStripAll = true;
+        });
+        world.getServer().runCommand("tick freeze");
+        context.runOnClient(client -> {
+            equip("kit");
+            CrowdBenchPlayer.frozen = true;
+            for (CrowdBenchPlayer p : players) p.settle();
+        });
+        long bad = 0;
+        int[] acted = new int[3]; // frozen, not drawn (static), not drawn (moving)
+        for (String cameraName : new String[] {"inside", "ground"}) {
+            camera(context, cameraName);
+            for (boolean lodOn : new boolean[] {false, true}) {
+                int[] counts = new int[2];
+                bad += compareOcclusion(context, "occlusion-static-" + cameraName + (lodOn ? "-lod" : "-nolod"), lodOn, counts);
+                acted[0] += counts[0];
+                acted[1] += counts[1];
+            }
+        }
+        camera(context, "inside");
+        int stops = Integer.getInteger("lumen.crowd.occlusionStops", 6);
+        world.getServer().runCommand("tick unfreeze");
+        context.runOnClient(client -> {
+            CrowdCombat.install(players);
+            CrowdCombat.active = true;
+            CrowdBenchPlayer.frozen = false;
+            org.enyo.lumen.client.crowd.CrowdOcclusion.testNoFreeze = true;
+        });
+        for (int s = 0; s < stops; s++) {
+            context.waitTicks(9 + s * 3);
+            context.runOnClient(client -> {
+                CrowdCombat.active = false;
+                CrowdBenchPlayer.frozen = true;
+                for (CrowdBenchPlayer p : players) p.settle();
+                org.enyo.lumen.client.crowd.CrowdOcclusion.testPartialTick = 1f;
+            });
+            int[] counts = new int[2];
+            bad += compareOcclusion(context, "occlusion-moving-" + s, true, counts);
+            acted[2] += counts[1];
+            context.runOnClient(client -> {
+                org.enyo.lumen.client.crowd.CrowdOcclusion.testPartialTick = -1f;
+                CrowdBenchPlayer.frozen = false;
+                CrowdCombat.active = true;
+            });
+        }
+        context.runOnClient(client -> {
+            CrowdCombat.active = false;
+            org.enyo.lumen.client.crowd.CrowdOcclusion.testNoFreeze = false;
+            org.enyo.lumen.client.crowd.CrowdLod.testStripAll = false;
+            CrowdOptions.configureLod(true);
+            CrowdOptions.configureOcclusion(true);
+        });
+        LOG.info("OCCLUSION check: {} visibly different pixels in total; static frames froze {} and left out {} bots, moving frames left out {}",
+                bad, acted[0], acted[1], acted[2]);
+        if (acted[0] + acted[1] == 0 || acted[2] == 0) throw new AssertionError("Occlusion acted on nothing: the check proves nothing");
+        if (bad != 0) throw new AssertionError("Occlusion changed the picture: " + bad + " visibly different pixels");
+        LOG.info("OCCLUSION PASS");
+    }
+
+    /** Occlusion off vs on at the current (static) scene; returns the visibly different pixels and fills {frozen, not drawn}. */
+    private long compareOcclusion(ClientGameTestContext context, String name, boolean lodOn, int[] counts) {
+        context.runOnClient(client -> { CrowdOptions.configureLod(lodOn); CrowdOptions.configureOcclusion(false); });
+        Path off = stableShot(context, name + "-off");
+        Path offAgain = shot(context, true, name + "-off-again");
+        context.runOnClient(client -> CrowdOptions.configureOcclusion(true));
+        // Frozen bots need a snapshot first, and LOD bots refresh theirs every few frames.
+        context.waitTicks(10);
+        Path on = stableShot(context, name + "-on");
+        int[] now = context.computeOnClient(client -> new int[] {
+                org.enyo.lumen.client.crowd.CrowdLod.frozenLastFrame, org.enyo.lumen.client.crowd.CrowdLod.skippedLastFrame,
+                org.enyo.lumen.client.crowd.CrowdLod.fullLastFrame, org.enyo.lumen.client.crowd.CrowdLod.updatedLastFrame,
+                org.enyo.lumen.client.crowd.CrowdLod.replayedLastFrame});
+        // The vignette drifts by 1-2/255 for a long while after a teleport, so frames are compared by visible differences.
+        long[] controlStats = pixelStats(off, offAgain, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-" + name + "-control.png"));
+        String control = controlStats[0] + " differ (" + controlStats[1] + " by more than 8/255)";
+        long[] stats = pixelStats(off, on, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-" + name + ".png"));
+        LOG.info("OCCLUSION {}: frozen {}, not drawn {} (full {}, updated {}, replayed {}); on vs off: {} of {} pixels differ ({} by more than 8/255, max delta {}); control {}",
+                name, now[0], now[1], now[2], now[3], now[4], stats[0], stats[3], stats[1], stats[2], control);
+        logOcclusion(context, "OCCLUSION  ");
+        if (controlStats[1] != 0) throw new AssertionError(name + ": control frames differ visibly, scene not static");
+        counts[0] = now[0];
+        counts[1] = now[1];
+        return stats[1];
+    }
+
+    private Path stableShot(ClientGameTestContext context, String name) {
+        Path previous = shot(context, true, name);
+        for (int i = 0; i < 20; i++) {
+            context.waitTicks(10);
+            Path now = shot(context, true, name + "-" + i);
+            if (differingPixels(previous, now) == 0) return now;
+            previous = now;
+        }
+        LOG.warn("{}: frames never settled", name);
+        return previous;
+    }
+
     private Path shot(ClientGameTestContext context, boolean optimised, String name) {
         context.runOnClient(client -> CrowdOptions.setAll(optimised));
         context.waitTicks(3);
@@ -377,39 +598,163 @@ final class CrowdSmokeTest {
     }
 
     void measure(ClientGameTestContext context) {
+        // -Dlumen.crowd.guiShield=true: survival mode with a shield in the hotbar and off-hand, so the GUI draws shield
+        // icons each frame (they go through the same shield renderer as the crowd's shields).
+        if (Boolean.getBoolean("lumen.crowd.guiShield")) {
+            for (String c : new String[]{"gamemode survival @a", "item replace entity @a hotbar.0 with shield", "item replace entity @a weapon.offhand with shield", "effect give @a resistance infinite 255 true"}) benchWorld.getServer().runCommand(c);
+            context.waitTicks(10);
+        }
         String scenes = System.getProperty("lumen.crowd.scenes", "plain,kit");
         for (String scene : scenes.split(",")) {
-            context.runOnClient(client -> equip(scene));
+            context.runOnClient(client -> {
+                equip(scene);
+                // combat: kit, plus every bot walking, swinging and being hit each tick (see CrowdCombat).
+                CrowdBenchPlayer.frozen = false;
+                if (scene.endsWith("combat")) CrowdCombat.install(players);
+                CrowdCombat.active = scene.endsWith("combat");
+            });
             context.waitTicks(40);
+          // -Dlumen.crowd.cameras=raised,ground: the raised bench view (3 blocks up, 22 degrees down) and/or
+          // eye height looking level into the crowd from 10 blocks in front of it.
+          for (String cameraName : System.getProperty("lumen.crowd.cameras", "raised").split(",")) {
+            camera(context, cameraName);
             double[] sums = new double[2];
             for (int round = 0; round < ROUNDS * 2; round++) {
                 String only = System.getProperty("lumen.crowd.mode");
                 // -Dlumen.crowd.abNameTags=true: optimised every round, name-tag occlusion alternating off/on.
                 boolean abTags = Boolean.getBoolean("lumen.crowd.abNameTags");
                 boolean tagsOn = (round & 1) == 1;
-                boolean on = abTags || (only != null ? only.equals("optimised") : (round & 1) == 1);
+                // -Dlumen.crowd.abLod=true: optimised every round, crowd LOD alternating off/on.
+                boolean abLod = Boolean.getBoolean("lumen.crowd.abLod");
+                // -Dlumen.crowd.abOcclusion=true: optimised every round, crowd occlusion alternating off/on.
+                boolean abOcc = Boolean.getBoolean("lumen.crowd.abOcclusion");
+                // -Dlumen.crowd.abTicks=true: optimised every round, tick shortcuts alternating off/on.
+                boolean abTicks = Boolean.getBoolean("lumen.crowd.abTicks");
+                boolean on = abTags || abLod || abOcc || abTicks || (only != null ? only.equals("optimised") : (round & 1) == 1);
                 context.runOnClient(client -> CrowdOptions.setAll(on));
+                boolean lodOn = abLod ? (round & 1) == 1 : !Boolean.getBoolean("lumen.crowd.noLod");
+                context.runOnClient(client -> CrowdOptions.configureLod(lodOn));
+                if (abLod) LOG.info("BENCH   crowd LOD {}", lodOn ? "on" : "off");
+                boolean occOn = abOcc ? (round & 1) == 1 : !Boolean.getBoolean("lumen.crowd.noOcclusion");
+                context.runOnClient(client -> CrowdOptions.configureOcclusion(occOn));
+                if (abOcc) LOG.info("BENCH   crowd occlusion {}", occOn ? "on" : "off");
+                boolean ticksOn = (round & 1) == 1;
+                if (abTicks) {
+                    context.runOnClient(client -> CrowdOptions.TICK_SHORTCUTS = ticksOn);
+                    LOG.info("BENCH   tick shortcuts {}", ticksOn ? "on" : "off");
+                }
                 if (abTags) {
                     context.runOnClient(client -> CrowdOptions.configureNameTags(tagsOn));
                     LOG.info("BENCH   name-tag occlusion {}", tagsOn ? "on" : "off");
                 }
                 context.waitTicks(20);
-                context.runOnClient(client -> CrowdFrameTimer.begin());
-                context.waitTicks(ROUND_TICKS);
+                context.runOnClient(client -> { CrowdFrameTimer.begin(); org.enyo.lumen.client.crowd.InstancedPlayers.lodNanos = 0; org.enyo.lumen.client.crowd.InstancedPlayers.lodFrames = 0; });
+                // -Dlumen.crowd.flick=true: turn the camera 180 degrees every second (away from the crowd and back), like mace PvP.
+                if (Boolean.getBoolean("lumen.crowd.flick")) {
+                    for (int t = 0; t < ROUND_TICKS; t += 20) { benchWorld.getServer().runCommand("execute as @a at @s run tp @s ~ ~ ~ ~180 ~"); context.waitTicks(20); }
+                } else {
+                    context.waitTicks(ROUND_TICKS);
+                }
                 double[] r = context.computeOnClient(client -> CrowdFrameTimer.finish());
                 String instanced = context.computeOnClient(client -> String.valueOf(org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame));
                 if (on) {
                     long[] poses = poseCounts(context);
                     LOG.info("BENCH   instanced players last frame: {}, pose records {}, shared armour poses {}", instanced, poses[0], poses[1]);
+                    LOG.info("BENCH   crowd LOD last frame: active={} full={} updated={} replayed={} (frozen {}, not drawn {})", context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.active()),
+                            context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.fullLastFrame), context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.updatedLastFrame),
+                            context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.replayedLastFrame),
+                            context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.frozenLastFrame), context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.skippedLastFrame));
                 }
+                double[] loop = context.computeOnClient(client -> CrowdFrameTimer.loop());
                 LOG.info("BENCH scene={} mode={} frames={} mean={} ms median={} ms p95={} ms",
-                        scene, on ? "optimised" : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
-                sums[on ? 1 : 0] += r[2];
+                        scene, on ? (abLod ? (lodOn ? "optimised+lod" : "optimised") : abOcc ? (occOn ? "optimised+occlusion" : "optimised") : abTicks ? (ticksOn ? "optimised+ticks" : "optimised") : "optimised") : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
+                LOG.info("BENCH   whole loop: mean={} ms median={} ms p95={} ms p99={} ms max={} ms, {} of {} loops over 50 ms",
+                        fmt(loop[1]), fmt(loop[2]), fmt(loop[3]), fmt(loop[4]), fmt(loop[5]), (int) loop[6], (int) loop[0]);
+                String slowest = context.computeOnClient(client -> CrowdFrameTimer.slowest());
+                LOG.info("BENCH   slowest loops (ms): {}", slowest);
+                double lodMs = context.computeOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.lodFrames == 0 ? 0.0 : org.enyo.lumen.client.crowd.InstancedPlayers.lodNanos / 1e6 / org.enyo.lumen.client.crowd.InstancedPlayers.lodFrames);
+                LOG.info("BENCH   LOD capture+replay: {} ms per frame; adaptive level {} (smoothed work {} ms, target {} FPS)", fmt(lodMs),
+                        context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.level()), fmt(context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.smoothedMs())), org.enyo.lumen.client.crowd.CrowdBudget.targetFps);
+                logOcclusion(context, "BENCH  ");
+                sums[abLod ? (lodOn ? 1 : 0) : abOcc ? (occOn ? 1 : 0) : abTicks ? (ticksOn ? 1 : 0) : on ? 1 : 0] += r[2];
             }
-            LOG.info("BENCH SUMMARY scene={} players={} vanilla median avg={} ms, optimised median avg={} ms",
-                    scene, players.size(), fmt(sums[0] / ROUNDS), fmt(sums[1] / ROUNDS));
+            LOG.info("BENCH SUMMARY scene={} camera={} players={} vanilla median avg={} ms, optimised median avg={} ms",
+                    scene, cameraName, players.size(), fmt(sums[0] / ROUNDS), fmt(sums[1] / ROUNDS));
+          }
+            // -Dlumen.crowd.shots=true: a frame of the scene with crowd LOD on and off, for inspection.
+            if (Boolean.getBoolean("lumen.crowd.shots")) {
+                context.runOnClient(client -> CrowdOptions.configureLod(true));
+                context.waitTicks(10);
+                shot(context, true, "scene-" + scene + "-lod");
+                context.runOnClient(client -> CrowdOptions.configureLod(false));
+                context.waitTicks(10);
+                shot(context, true, "scene-" + scene + "-nolod");
+            }
         }
         context.runOnClient(client -> CrowdOptions.setAll(true));
+    }
+
+    /** Moves the camera: "raised" (the bench view) or "ground" (eye height, level, 10 blocks in front of the first row). */
+    private void camera(ClientGameTestContext context, String name) {
+        String tp = switch (name) {
+            case "ground" -> String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 0", groundY); // feet on the ground, eye 1.62 up
+            case "raised" -> String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 22", groundY + 3);
+            // Inside the crowd: between the 5th and 6th rows, between two columns, eye height.
+            case "inside" -> String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f 10.6 0 0", groundY);
+            default -> throw new IllegalArgumentException("camera " + name);
+        };
+        benchWorld.getServer().runCommand(tp);
+        context.waitTicks(20);
+        LOG.info("BENCH camera={}", name);
+    }
+
+    private static void logOcclusion(ClientGameTestContext context, String prefix) {
+        String line = context.computeOnClient(client -> {
+            StringBuilder boxes = new StringBuilder();
+            String[] names = {"reach", "body"};
+            for (int v = 0; v < 2; v++) {
+                int[] b = org.enyo.lumen.client.crowd.CrowdOcclusion.hiddenBy[v];
+                boxes.append(String.format(java.util.Locale.ROOT, "%s box hidden %d (8-16: %d, 16-24: %d, 24-40: %d, 40+: %d, deep beyond 24: %d); ",
+                        names[v], b[0] + b[1] + b[2] + b[3], b[0], b[1], b[2], b[3], org.enyo.lumen.client.crowd.CrowdOcclusion.deepFarBy[v]));
+            }
+            return String.format(java.util.Locale.ROOT,
+                    "occlusion last frame: occluder boxes %d (%d from replay records, eroded %.3f), coverage %.1f%%, tested %d, frozen %d, not drawn %d; %s%.3f ms (avg %.3f ms over %d frames, %d early outs)",
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.occluders, org.enyo.lumen.client.crowd.CrowdOcclusion.recordOccluders,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.erodedBy, org.enyo.lumen.client.crowd.CrowdOcclusion.coverage * 100,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.tested, org.enyo.lumen.client.crowd.CrowdOcclusion.frozen,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.skipped, boxes,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.nanos / 1e6,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.framesTotal == 0 ? 0 : org.enyo.lumen.client.crowd.CrowdOcclusion.nanosTotal / 1e6 / org.enyo.lumen.client.crowd.CrowdOcclusion.framesTotal,
+                    org.enyo.lumen.client.crowd.CrowdOcclusion.framesTotal, org.enyo.lumen.client.crowd.CrowdOcclusion.earlyOuts);
+        });
+        LOG.info("{} {}", prefix, line);
+        dumpOcclusion(context, "occlusion-buffer-" + (dumps++));
+        context.runOnClient(client -> { org.enyo.lumen.client.crowd.CrowdOcclusion.nanosTotal = 0; org.enyo.lumen.client.crowd.CrowdOcclusion.framesTotal = 0; org.enyo.lumen.client.crowd.CrowdOcclusion.earlyOuts = 0; });
+    }
+
+    private static int dumps;
+
+    /** Writes the occlusion depth buffer of the next frame as a PNG (lumen.crowd.out): white = near, black = empty. */
+    static void dumpOcclusion(ClientGameTestContext context, String name) {
+        String out = System.getProperty("lumen.crowd.out");
+        if (out == null || !org.enyo.lumen.client.crowd.CrowdOcclusion.COUNT && !Boolean.getBoolean("lumen.crowd.dumpOcclusion")) return;
+        context.runOnClient(client -> org.enyo.lumen.client.crowd.CrowdOcclusion.dumpRequested = true);
+        context.waitTicks(2);
+        float[] d = context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdOcclusion.lastDump);
+        copyOut(context.takeScreenshot(name + "-screen"));
+        if (d == null) return;
+        int w = (int) d[0], h = (int) d[1];
+        try (var image = new NativeImage(w, h, false)) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    float v = d[2 + y * w + x];
+                    int g = v == Float.POSITIVE_INFINITY ? 0 : Math.max(40, 255 - (int) (v * 2.5f));
+                    image.setPixel(x, y, 0xff000000 | g << 16 | g << 8 | g);
+                }
+            }
+            Files.createDirectories(Path.of(out));
+            image.writeToFile(Path.of(out, name + ".png"));
+        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 
     private static long[] poseCounts(ClientGameTestContext context) {
@@ -424,13 +769,24 @@ final class CrowdSmokeTest {
     private void spawn(Minecraft client, double baseY) {
         client.options.enableVsync().set(false);
         client.options.framerateLimit().set(260);
+        // The AFK limiter caps at 30 FPS after a while without input, which would cap every later round.
+        client.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
         client.options.cloudStatus().set(CloudStatus.OFF);
         client.options.glintSpeed().set(0.0); // glint scrolls with wall time; frozen for pixel comparisons
         try (var in = client.getResourceManager().getResourceOrThrow(
                 Identifier.withDefaultNamespace("textures/entity/player/wide/steve.png")).open()) {
             NativeImage base = NativeImage.read(in);
             int count = SIDE * SIDE;
+            // -Dlumen.crowd.skins=N: N distinct skins shared round robin (the skin atlas holds 4,096).
+            int skinCount = Math.min(count, Integer.getInteger("lumen.crowd.skins", count));
+            PlayerSkin[] skins = new PlayerSkin[skinCount];
+            java.util.Set<Identifier> capesMade = new java.util.HashSet<>();
             for (int i = 0; i < count; i++) {
+                if (i >= skinCount) {
+                    var bot = new CrowdBenchPlayer(client.level, new GameProfile(UUID.nameUUIDFromBytes(("bot" + i).getBytes()), "Bot" + i), skins[i % skinCount]);
+                    place(client, bot, i, baseY);
+                    continue;
+                }
                 NativeImage image = new NativeImage(base.getWidth(), base.getHeight(), true);
                 image.copyFrom(base);
                 int tint = 0xff000000 | (i * 0x9E3779B1 & 0xffffff);
@@ -446,22 +802,45 @@ final class CrowdSmokeTest {
                 }
                 Identifier id = Identifier.fromNamespaceAndPath("lumen_crowd_test", "skin/" + i);
                 client.getTextureManager().register(id, new DynamicTexture(() -> "bench skin", image));
-                var skin = PlayerSkin.insecure(new ClientAsset.ResourceTexture(id, id), null, null,
+                // -Dlumen.crowd.capes=true: every other bot wears one of 8 generated 64x32 capes (real cape layout: outer at 0,0).
+                ClientAsset.ResourceTexture cape = null;
+                if (Boolean.getBoolean("lumen.crowd.capes") && (i & 1) == 0) {
+                    Identifier capeId = Identifier.fromNamespaceAndPath("lumen_crowd_test", "cape/" + (i / 2 % 8));
+                    if (capesMade.add(capeId)) {
+                        NativeImage capeImage = new NativeImage(64, 32, true);
+                        int c = 0xff000000 | ((i / 2 % 8) * 0x5F3759DF & 0xffffff);
+                        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) capeImage.setPixel(x, y, ((x / 2 + y / 2) & 1) == 0 ? c : 0xff202020 | c >> 1 & 0x7f7f7f);
+                        client.getTextureManager().register(capeId, new DynamicTexture(() -> "bench cape", capeImage));
+                    }
+                    cape = new ClientAsset.ResourceTexture(capeId, capeId);
+                }
+                var skin = PlayerSkin.insecure(new ClientAsset.ResourceTexture(id, id), cape, null,
                         (i & 3) == 0 ? PlayerModelType.SLIM : PlayerModelType.WIDE);
+                skins[i] = skin;
                 var bot = new CrowdBenchPlayer(client.level, new GameProfile(UUID.nameUUIDFromBytes(("bot" + i).getBytes()), "Bot" + i), skin);
-                double x = (i % SIDE) - SIDE / 2.0 + .5, z = (i / SIDE) * 1.2 + 4;
-                bot.snapTo(x, baseY, z, 180 + (i * 37 % 90 - 45), 0);
-                bot.setYHeadRot(bot.getYRot());
-                bot.yBodyRot = bot.getYRot();
-                bot.setId(50_000_000 + i);
-                client.level.addEntity(bot);
-                players.add(bot);
+                place(client, bot, i, baseY);
             }
             base.close();
+            LOG.info("Spawned {} bench players with {} distinct skins", players.size(), skinCount);
         } catch (java.io.IOException e) {
             throw new RuntimeException(e);
         }
-        LOG.info("Spawned {} bench players with unique skins", players.size());
+        // Big crowds reach past the default 64-block entity distance and 5-chunk render distance.
+        Integer renderDistance = Integer.getInteger("lumen.crowd.renderDistance");
+        if (renderDistance != null) client.options.renderDistance().set(renderDistance);
+        String entityDistance = System.getProperty("lumen.crowd.entityDistance");
+        if (entityDistance != null) client.options.entityDistanceScaling().set(Double.parseDouble(entityDistance));
+        if (renderDistance != null || entityDistance != null) client.options.broadcastOptions();
+    }
+
+    private void place(Minecraft client, CrowdBenchPlayer bot, int i, double baseY) {
+        double x = (i % SIDE) - SIDE / 2.0 + .5, z = (i / SIDE) * 1.2 + 4;
+        bot.snapTo(x, baseY, z, 180 + (i * 37 % 90 - 45), 0);
+        bot.setYHeadRot(bot.getYRot());
+        bot.yBodyRot = bot.getYRot();
+        bot.setId(50_000_000 + i);
+        client.level.addEntity(bot);
+        players.add(bot);
     }
 
     private void equip(String scene) {
@@ -469,7 +848,11 @@ final class CrowdSmokeTest {
             equipMixed();
             return;
         }
-        boolean kit = scene.equals("kit");
+        if (scene.equals("trimmed") || scene.equals("trimcombat")) {
+            equipTrimmed();
+            return;
+        }
+        boolean kit = scene.equals("kit") || scene.endsWith("combat");
         for (int i = 0; i < players.size(); i++) {
             var p = players.get(i);
             boolean netherite = (i & 1) == 0;
@@ -479,6 +862,45 @@ final class CrowdSmokeTest {
             p.setItemSlot(EquipmentSlot.FEET, kit ? new ItemStack(netherite ? Items.NETHERITE_BOOTS : Items.DIAMOND_BOOTS) : ItemStack.EMPTY);
             p.setItemSlot(EquipmentSlot.MAINHAND, kit ? new ItemStack(netherite ? Items.NETHERITE_SWORD : Items.DIAMOND_SWORD) : ItemStack.EMPTY);
         }
+    }
+
+    /**
+     * The owner's server: every bot in enchanted netherite with a trim on every piece (patterns
+     * and materials rotating through the crowd, decal patterns included) and an enchanted sword.
+     */
+    private void equipTrimmed() {
+        var registries = Minecraft.getInstance().level.registryAccess();
+        var materials = registries.lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_MATERIAL).listElements().toList();
+        var patterns = registries.lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_PATTERN).listElements().toList();
+        var bannerPatterns = registries.lookupOrThrow(net.minecraft.core.registries.Registries.BANNER_PATTERN).listElements().toList();
+        net.minecraft.world.item.Item[] set = {Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS};
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (int i = 0; i < players.size(); i++) {
+            var p = players.get(i);
+            for (int s = 0; s < 4; s++) {
+                ItemStack stack = new ItemStack(set[s]);
+                stack.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+                stack.set(net.minecraft.core.component.DataComponents.TRIM, new net.minecraft.world.item.equipment.trim.ArmorTrim(
+                        materials.get((i + s) % materials.size()), patterns.get((i * 3 + s) % patterns.size())));
+                p.setItemSlot(slots[s], stack);
+            }
+            ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
+            sword.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+            p.setItemSlot(EquipmentSlot.MAINHAND, sword);
+            p.setItemSlot(EquipmentSlot.OFFHAND, Boolean.getBoolean("lumen.crowd.shields") ? shield(i, bannerPatterns) : ItemStack.EMPTY);
+        }
+    }
+
+    /** -Dlumen.crowd.shields=true: an off-hand shield with a base colour and 1-4 banner pattern layers, every third one enchanted. */
+    private static ItemStack shield(int i, java.util.List<? extends net.minecraft.core.Holder<net.minecraft.world.level.block.entity.BannerPattern>> patterns) {
+        ItemStack shield = new ItemStack(Items.SHIELD);
+        net.minecraft.world.item.DyeColor[] dyes = net.minecraft.world.item.DyeColor.values();
+        shield.set(net.minecraft.core.component.DataComponents.BASE_COLOR, dyes[i % dyes.length]);
+        var layers = new net.minecraft.world.level.block.entity.BannerPatternLayers.Builder();
+        for (int k = 0, n = 1 + i % 4; k < n; k++) layers.add(patterns.get((i * 7 + k * 3) % patterns.size()), dyes[(i + k * 5 + 3) % dyes.length]);
+        shield.set(net.minecraft.core.component.DataComponents.BANNER_PATTERNS, layers.build());
+        if (i % 3 == 0) shield.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        return shield;
     }
 
     /**

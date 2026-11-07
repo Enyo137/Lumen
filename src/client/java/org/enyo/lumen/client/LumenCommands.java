@@ -40,6 +40,10 @@ public final class LumenCommands {
                             LumenShaderManager.INSTANCE.requestSelection(StringArgumentType.getString(context, "pack"), null);
                             return LumenShaderManager.INSTANCE.status();
                         }))))
+                .then(literal("record")
+                        .executes(context -> run(context.getSource(), () -> LumenRecorder.start(30)))
+                        .then(argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(5, 300))
+                                .executes(context -> run(context.getSource(), () -> LumenRecorder.start(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "seconds"))))))
                 .then(literal("reload").executes(context -> runDeferred(context.getSource(), () -> {
                     LumenShaderManager.INSTANCE.requestReload(null);
                     return LumenShaderManager.INSTANCE.status();

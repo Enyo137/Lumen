@@ -15,6 +15,8 @@ public abstract class VulkanDeviceMixin implements NativePipelineCache {
     @Unique private DriverPipelineCache lumen$driver;
     @Override public synchronized long lumen$driverCache(){if(lumen$driver==null)lumen$driver=new DriverPipelineCache((VulkanDevice)(Object)this);return lumen$driver.handle();}
     @Override public synchronized void lumen$saveDriverCache(){if(lumen$driver!=null)lumen$driver.save();}
+    @Inject(method="close",at=@At("HEAD"))
+    private void lumen$retireTerrainQueryPipeline(CallbackInfo ci){org.enyo.lumen.client.render.TerrainOcclusion.retirePipeline();}
     @Inject(method="close",at=@At(value="INVOKE",target="Lorg/lwjgl/vulkan/VK12;vkDestroyDevice(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkAllocationCallbacks;)V"))
-    private synchronized void lumen$closeDriver(CallbackInfo ci){if(lumen$driver!=null){lumen$driver.close();lumen$driver=null;}}
+    private synchronized void lumen$closeDriver(CallbackInfo ci){org.enyo.lumen.client.render.TerrainOcclusion.close();if(lumen$driver!=null){lumen$driver.close();lumen$driver=null;}}
 }

@@ -10,5 +10,5 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(TranslucentFeatureRenderPhase.class)
 public abstract class TranslucentSubmissionStageMixin {
     @Inject(method = "submit(Lnet/minecraft/client/renderer/feature/submit/TranslucentSubmit;)V", at = @At("HEAD"))
-    private void lumen$tag(TranslucentSubmit submit, CallbackInfo ci) { GeometryHooks.submitted(submit); }
+    private void lumen$tag(TranslucentSubmit submit, CallbackInfo ci) { GeometryHooks.submitted(submit); org.enyo.lumen.client.crowd.CrowdLod.submitted(submit); }
 }

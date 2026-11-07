@@ -27,8 +27,9 @@ public abstract class CrowdItemFeatureRendererMixin {
             ItemFeatureRenderer.Submit s = submits.get(i);
             if (InstancedPlayers.tryAcceptItem(s)) {
                 if (kept == null) kept = new ArrayList<>(submits.subList(0, i));
-            } else if (kept != null) {
-                kept.add(s);
+            } else {
+                if (org.enyo.lumen.client.crowd.CrowdDiagnostics.on) org.enyo.lumen.client.crowd.CrowdDiagnostics.rejectedItem(s);
+                if (kept != null) kept.add(s);
             }
         }
         if (kept == null) return; // nothing instanced: fully vanilla

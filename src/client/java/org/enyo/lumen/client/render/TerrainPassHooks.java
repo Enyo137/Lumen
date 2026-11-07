@@ -30,6 +30,9 @@ public final class TerrainPassHooks {
     public static void registerShadow(RenderPass pass, ShadowRenderer renderer) { SHADOWS.put(pass, renderer); }
     private static final boolean GEOMETRY_SMOKE_TEST = Boolean.getBoolean("lumen.geometrySmokeTest");
     private TerrainPassHooks() { }
+    public static boolean interceptsPipelines() {
+        return !PASSES.isEmpty()||!SHADOWS.isEmpty()||!GEOMETRY.isEmpty()||!SPECIAL.isEmpty();
+    }
     static void register(RenderPass pass, VulkanPackRenderer renderer) { PASSES.put(pass, renderer); }
     public static RenderPipeline pipeline(RenderPass pass, RenderPipeline original) {
         if(GeometryHooks.guiRendering())return GeometryHooks.nativePipeline(original);

@@ -10,7 +10,7 @@
     "GpuDeviceAccessor", "PipelineCacheAccessor", "RenderSystemPipelineMixin", "TextureManagerAccessor", "AbstractTextureAccessor",
     "VulkanDeviceMixin", "IndependentBlendMixin", "ShadowSamplerMixin", "VulkanCommandsAccessor", "VulkanStorageFeaturesMixin", "VulkanStoragePassMixin",
     "LegacyVertexBufferUsageMixin", "LegacyTerrainStateMixin", "LegacyTerrainLightStampMixin", "LegacyTerrainLightInputMixin",
-    "TerrainRenderPassMixin", "SpecialPassMixin", "LegacyAttachmentExtentMixin",
+    "TerrainRenderPassMixin", "SpecialPassMixin", "LegacyAttachmentExtentMixin", "TerrainQueryPassAccessor", "TerrainQueryCommandsAccessor",
     "ChunkTerrainMixin",
     "TerrainTestOptionsMixin",
     "LevelShadowMixin",
@@ -33,7 +33,7 @@
     "CrowdNameTagOcclusionMixin", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
-    "CrowdFrameTimerMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin"
+    "CrowdFrameTimerMixin", "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPinPartialTickMixin", "CrowdPlayerTickMixin", "CrowdPlayerDataMixin"
   ],
   "injectors": {
     "defaultRequire": 1

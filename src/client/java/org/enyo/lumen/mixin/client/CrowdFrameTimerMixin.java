@@ -14,4 +14,10 @@ public class CrowdFrameTimerMixin {
 
     @Inject(method = "renderFrame", at = @At("RETURN"))
     private void lumenCrowdTest$end(boolean advanceGameTime, CallbackInfo ci) { CrowdFrameTimer.end(); }
+
+    @Inject(method = "runTick", at = @At("HEAD"))
+    private void lumenCrowdTest$loopStart(boolean advanceGameTime, CallbackInfo ci) { CrowdFrameTimer.loopStart(); }
+
+    @Inject(method = "runTick", at = @At("RETURN"))
+    private void lumenCrowdTest$loopEnd(boolean advanceGameTime, CallbackInfo ci) { CrowdFrameTimer.loopEnd(); }
 }

@@ -1,5 +1,9 @@
 # Rendering and dimension preparation
 
+For shaders-off, full-detail terrain work, see [terrain performance](terrain-performance.md):
+worker allocation reductions, cached Sodium pass lists, bounded upload scheduling and conservative
+GPU occlusion, with local measurements and disable switches.
+
 The [2026-10-21 Iris performance audit](iris-performance-2026-10-21.md) records
 all twenty comparison candidates, expression measurements, GPU checks and
 unresolved validation/backend limitations. It does not claim a game FPS gain.

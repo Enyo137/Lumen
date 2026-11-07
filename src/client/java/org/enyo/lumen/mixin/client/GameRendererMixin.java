@@ -33,6 +33,7 @@ public abstract class GameRendererMixin {
     }
     @Inject(method = "renderLevel", at = @At("HEAD"))
     private void lumen$beginWorld(CallbackInfo ci) {
+        if(org.enyo.lumen.client.render.TerrainOptions.OCCLUSION)org.enyo.lumen.client.render.TerrainOcclusion.beginFrame();
         var state=((GameRenderer)(Object)this).gameRenderState();
         if (LumenShaderManager.INSTANCE != null) lumen$originalProjection = LumenShaderManager.INSTANCE.beginWorld(
                 mainRenderTarget, minecraft, state, state.levelRenderState.worldPartialTicks);
@@ -48,6 +49,8 @@ public abstract class GameRendererMixin {
     }
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void lumen$restoreProjection(CallbackInfo ci) {
+        if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.TerrainDepthParity.frame(mainRenderTarget);
+        if(org.enyo.lumen.client.render.TerrainOptions.OCCLUSION)org.enyo.lumen.client.render.TerrainOcclusion.endFrame();
         if (lumen$originalProjection != null) {
             ((GameRenderer)(Object)this).gameRenderState().levelRenderState.cameraRenderState.projectionMatrix.set(lumen$originalProjection);
             lumen$originalProjection = null;

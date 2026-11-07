@@ -4,6 +4,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LegacyTerrainStampTest {
+    @Test void nestedPrimitiveScopesRestoreAndWorkersStayIsolated() throws Exception {
+        int initial=LegacyTerrainStamp.state();
+        try {
+            LegacyTerrainStamp.restore(42);
+            int outer=LegacyTerrainStamp.state();
+            LegacyTerrainStamp.restore(65535);
+            assertEquals(65535,LegacyTerrainStamp.state());
+            LegacyTerrainStamp.restore(outer);
+            assertEquals(42,LegacyTerrainStamp.state());
+            var worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                assertEquals(0,worker.submit(LegacyTerrainStamp::state).get());
+                worker.submit(()->LegacyTerrainStamp.restore(99)).get();
+                assertEquals(99,worker.submit(LegacyTerrainStamp::state).get());
+                assertEquals(42,LegacyTerrainStamp.state());
+            } finally {worker.close();}
+        } finally {LegacyTerrainStamp.restore(initial);}
+    }
     @Test void everySodiumStateSurvivesWithoutChangingCompressedPositionBits(){
         for(int stamp=1;stamp<=65535;stamp++){
             int decoded=0;

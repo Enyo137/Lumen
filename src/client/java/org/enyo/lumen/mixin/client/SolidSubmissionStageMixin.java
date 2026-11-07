@@ -10,5 +10,5 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SimpleFeatureRenderPhase.class)
 public abstract class SolidSubmissionStageMixin {
     @Inject(method = "submit", at = @At("HEAD"))
-    private void lumen$tag(SubmitNode submit, CallbackInfo ci) { GeometryHooks.submitted(submit); }
+    private void lumen$tag(SubmitNode submit, CallbackInfo ci) { GeometryHooks.submitted(submit); org.enyo.lumen.client.crowd.CrowdLod.submitted(submit); }
 }

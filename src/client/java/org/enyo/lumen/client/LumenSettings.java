@@ -22,6 +22,17 @@ public final class LumenSettings {
         }
     }
 
+    /** A saved on/off setting. */
+    public boolean flag(String key, boolean fallback) { return Boolean.parseBoolean(values.getProperty(key, Boolean.toString(fallback))); }
+    /** A saved whole-number setting, clamped to its range. */
+    public int number(String key, int fallback, int min, int max) {
+        try { return Math.clamp(Integer.parseInt(values.getProperty(key, Integer.toString(fallback)).trim()), min, max); }
+        catch (NumberFormatException ignored) { return fallback; }
+    }
+    public void set(String key, Object value) throws IOException {
+        Properties properties = copy(); properties.setProperty(key, String.valueOf(value)); save(properties);
+    }
+
     public boolean vegetationCoverage(){return Boolean.parseBoolean(values.getProperty("vegetationCoverage","true"));}
     public int smallPlantDistance(){
         try{int distance=Integer.parseInt(values.getProperty("smallPlantDistance","0"));return distance==0?0:Math.clamp(distance,48,256);}catch(NumberFormatException ignored){return 0;}
@@ -45,6 +56,16 @@ public final class LumenSettings {
     public boolean playerNameTagOcclusion(){return Boolean.parseBoolean(values.getProperty("playerNameTagOcclusion","true"));}
     public void setPlayerNameTagOcclusion(boolean occlusion)throws IOException {
         Properties properties=copy();properties.setProperty("playerNameTagOcclusion",Boolean.toString(occlusion));save(properties);
+    }
+    /** Crowd level of detail with more than 100 players in view; default on. */
+    public boolean playerCrowdLod(){return Boolean.parseBoolean(values.getProperty("playerCrowdLod","true"));}
+    public void setPlayerCrowdLod(boolean lod)throws IOException {
+        Properties properties=copy();properties.setProperty("playerCrowdLod",Boolean.toString(lod));save(properties);
+    }
+    /** Players hidden behind other players in a crowd are frozen or not drawn (crowd occlusion); default on. */
+    public boolean playerCrowdOcclusion(){return Boolean.parseBoolean(values.getProperty("playerCrowdOcclusion","true"));}
+    public void setPlayerCrowdOcclusion(boolean occlusion)throws IOException {
+        Properties properties=copy();properties.setProperty("playerCrowdOcclusion",Boolean.toString(occlusion));save(properties);
     }
     public String selectedPack() { return selectedPack; }
     public String lastSelectedPack() { return values.getProperty("lastShaderPack", selectedPack); }

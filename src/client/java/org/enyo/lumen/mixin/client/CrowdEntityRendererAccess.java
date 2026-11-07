@@ -1,0 +1,16 @@
+package org.enyo.lumen.mixin.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Invoker;
+
+/** The renderer's own name display (name tag and, for players, the score line), for replayed crowd players. */
+@Mixin(EntityRenderer.class)
+public interface CrowdEntityRendererAccess {
+    @Invoker("submitNameDisplay")
+    void lumenCrowd$submitNameDisplay(EntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera);
+}

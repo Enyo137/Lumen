@@ -23,6 +23,7 @@ layout(location = 5) in vec3 Normal;     // part-local face normal
 // Per instance, ACTORBOT_STRIDE texels:
 //   0: atlas origin (xy), scale (z), pose record index (w)
 //   1: light uv (xy), overlay uv (zw)         2: tint RGBA
+//   3 (trims only, ACTORBOT_SEPARATE_V_SCALE): V scale (x)
 // Per pose record, ACTORBOT_POSE_STRIDE texels (shared by a body and the armour posed with it):
 //   6s: slot s model rows 0..2, normal rows 0..2
 //   normal row 0 .w = 1 when the normal matrix is trusted (no renormalisation, like PoseStack)
@@ -104,7 +105,12 @@ void main() {
     overlayColor = texelFetch(Sampler1, overlay, 0);
 #endif
 
+#ifdef ACTORBOT_SEPARATE_V_SCALE
+    // An armour trim: its sprite UV mapping (origin, U scale in .z, V scale in texel 3 .x).
+    texCoord0 = atlas.xy + UV0 * vec2(atlas.z, texelFetch(ActorbotInstances, base + 3).x);
+#else
     texCoord0 = atlas.xy + UV0 * atlas.z;
+#endif
 
 #ifdef APPLY_TEXTURE_MATRIX
     texCoord0 = (TextureMat * vec4(texCoord0, 0.0, 1.0)).xy;
