@@ -58,9 +58,9 @@ final class SodiumShadowRenderer {
         var fog = shadow.context.fogColor(); var distances = shadow.context.fogDistances();
         var nativeFog = new FogParameters(fog.x, fog.y, fog.z, fog.w, distances.x, distances.y, distances.z, distances.w);
         var uniforms = access.lumen$uniforms();
-        uniforms.update(matrices, nativeFog);
         var position = shadow.context.camera();
         var transform = new CameraTransform(position.x, position.y, position.z);
+        updateUniforms(uniforms, matrices, nativeFog, transform);
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         // Region mixin routes these invalidations and preparation to shadow-owned batches.
         var drawFlags=((org.enyo.lumen.mixin.client.SodiumDrawFlagsAccessor)manager.getChunkRenderer()).lumen$drawFlags();
@@ -92,5 +92,36 @@ final class SodiumShadowRenderer {
     void finish(){
         preparation.finish();
         lists.forEach(list -> list.getRegion().clearAllCachedBatches());
+    }
+
+    /**
+     * Sodium 0.9.3 added the camera to UniformBufferManager.update (its terrain shader now subtracts
+     * the camera's sub-block offset, u_CameraOffset); 0.9.2 takes matrices and fog only. The right
+     * overload is found once; a constant method handle costs the same as a direct call.
+     */
+    private static final java.lang.invoke.MethodHandle UPDATE = findUpdate();
+    private static java.lang.invoke.MethodHandle findUpdate() {
+        var lookup = java.lang.invoke.MethodHandles.publicLookup();
+        Class<?> owner = net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager.class;
+        try {
+            return lookup.findVirtual(owner, "update", java.lang.invoke.MethodType.methodType(void.class, ChunkRenderMatrices.class, FogParameters.class, CameraTransform.class));
+        } catch (ReflectiveOperationException olderSodium) {
+            try {
+                var update = lookup.findVirtual(owner, "update", java.lang.invoke.MethodType.methodType(void.class, ChunkRenderMatrices.class, FogParameters.class));
+                return java.lang.invoke.MethodHandles.dropArguments(update, 3, CameraTransform.class);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Unsupported Sodium version: UniformBufferManager.update not found", e);
+            }
+        }
+    }
+    private static void updateUniforms(net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager uniforms,
+            ChunkRenderMatrices matrices, FogParameters fog, CameraTransform transform) {
+        try {
+            UPDATE.invokeExact(uniforms, matrices, fog, transform);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

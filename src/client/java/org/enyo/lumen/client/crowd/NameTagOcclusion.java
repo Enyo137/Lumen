@@ -46,7 +46,7 @@ import org.lwjgl.PointerBuffer;
  */
 public final class NameTagOcclusion {
     private static final Identifier FRAGMENT = Identifier.fromNamespaceAndPath("lumen", "core/text_player_occluded");
-    private static final Map<RenderPipeline, RenderPipeline> VARIANTS = new HashMap<>();
+    private static final Map<RenderPipeline, Variant> VARIANTS = new HashMap<>();
     private static @Nullable TextureTarget playerDepth;
     private static @Nullable GpuTextureView sceneDepth;
     private static boolean ready;
@@ -93,15 +93,41 @@ public final class NameTagOcclusion {
         if (compiled == RenderSystem.getCompiledPipeline(RenderPipelines.TEXT_SEE_THROUGH)) original = RenderPipelines.TEXT_SEE_THROUGH;
         else if (compiled == RenderSystem.getCompiledPipeline(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH)) original = RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH;
         else return null;
-        return RenderSystem.getCompiledPipeline(VARIANTS.computeIfAbsent(original, NameTagOcclusion::build));
+        // A resource pack's own text fragment shader (with the depth test run first) when it replaced
+        // vanilla's; null (keep vanilla's see-through text) only if nothing can build the variant.
+        Variant variant = VARIANTS.computeIfAbsent(original, NameTagOcclusion::variants);
+        return org.enyo.lumen.client.render.PackProofPipelines.get(variant.standard(), variant.adapted());
+    }
+
+    private record Variant(RenderPipeline standard, org.enyo.lumen.client.render.PackProofPipelines.@Nullable Adapted adapted) {}
+
+    /** The tag test of text_player_occluded.fsh, run before a pack's own text fragment shader. */
+    private static final String DEPTH_UNIFORMS = "uniform sampler2D LumenPlayerDepth;\nuniform sampler2D LumenSceneDepth;\n";
+    private static final String DEPTH_TEST = """
+                ivec2 lumen_pixel = ivec2(gl_FragCoord.xy);
+                float lumen_playerDepth = texelFetch(LumenPlayerDepth, lumen_pixel, 0).r;
+                if (lumen_playerDepth > gl_FragCoord.z && lumen_playerDepth >= texelFetch(LumenSceneDepth, lumen_pixel, 0).r - 1e-6) {
+                    discard;
+                }
+            """;
+
+    private static Variant variants(RenderPipeline o) {
+        String name = o.getLocation().getPath().replace('/', '_');
+        RenderPipeline standard = build(o, Identifier.fromNamespaceAndPath("lumen", "nametag/" + name), FRAGMENT);
+        Identifier packFragment = o.getShaders().get(ShaderType.FRAGMENT);
+        var adapted = new org.enyo.lumen.client.render.PackProofPipelines.Adapted(
+                build(o, Identifier.fromNamespaceAndPath("lumen", "nametag_adapted/" + name), Identifier.fromNamespaceAndPath("lumen", "core/nametag_adapted/" + name)),
+                ShaderType.FRAGMENT, packFragment,
+                source -> org.enyo.lumen.client.render.PackShaderWrapper.wrapFragment(source, DEPTH_UNIFORMS, DEPTH_TEST));
+        return new Variant(standard, adapted);
     }
 
     /** The vanilla pipeline with the fragment shader swapped and the two depth samplers added. */
-    private static RenderPipeline build(RenderPipeline o) {
+    private static RenderPipeline build(RenderPipeline o, Identifier location, Identifier fragment) {
         RenderPipeline.Builder builder = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath("lumen", "nametag/" + o.getLocation().getPath().replace('/', '_')))
+                .withLocation(location)
                 .withVertexShader(o.getShaders().get(ShaderType.VERTEX))
-                .withFragmentShader(FRAGMENT)
+                .withFragmentShader(fragment)
                 .withPolygonMode(o.getPolygonMode())
                 .withCull(o.isCull());
         for (String flag : o.getShaderDefines().flags()) builder.withShaderDefine(flag);

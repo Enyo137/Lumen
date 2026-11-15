@@ -111,7 +111,7 @@ public final class GeometryProgram {
         String nativeSource=nativeVertex();
         NativePipelines.prewarm(pipeline,()->sources(nativeSource));
     }
-    private String nativeVertex(){return PipelineShaders.nativeSource(PipelineShaders.vertex(original),ShaderType.VERTEX);}
+    private String nativeVertex(){return PipelineShaders.nativeSource(original,ShaderType.VERTEX);}
     private String legacyVertex(String nativeSource){
         if(stage==GeometryStage.SKY_BASIC||stage==GeometryStage.SKY_TEXTURED)nativeSource+="\n#define LUMEN_SKY 1\n";
         String sourceText=nativeSource;

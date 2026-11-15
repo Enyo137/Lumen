@@ -26,6 +26,20 @@ public final class PipelineShaders {
             catch(NumberFormatException notInteger){builder.withShaderDefine(name,Float.parseFloat(value));}
         });
     }
+    /**
+     * The native shader text a shaderpack program adapts for this pipeline. A core-shader resource
+     * pack's replacement vertex shader can bring outputs and includes of its own that Lumen can't
+     * adapt, so when a pack replaced it, both stages come from Minecraft's built-in shaders. Iris
+     * likewise ignores core-shader resource packs while a shaderpack is active.
+     */
+    public static String nativeSource(RenderPipeline pipeline,ShaderType type){
+        Identifier vertex=vertex(pipeline),id=type==ShaderType.VERTEX?vertex:fragment(pipeline);
+        if(vertex!=null&&PackProofPipelines.changedByPack(vertex,ShaderType.VERTEX)){
+            String builtIn=PackProofPipelines.builtInShader(id,type);
+            if(builtIn!=null)return builtIn;
+        }
+        return nativeSource(id,type);
+    }
     /** The native vertex shader text Lumen adapts, from Minecraft's currently loaded shader sources. */
     public static String nativeSource(Identifier id,ShaderType type){
         String source=LumenIncludes.nativeShader(id,type);

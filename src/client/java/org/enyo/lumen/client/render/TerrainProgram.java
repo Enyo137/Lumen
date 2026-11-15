@@ -107,7 +107,7 @@ public final class TerrainProgram {
         catch(RuntimeException failure){throw new IllegalStateException("Terrain shader compilation failed: " + original + "; inspect latest.log.",failure);}
     }
     private String nativeShader(ShaderType type){
-        return PipelineShaders.nativeSource(type==ShaderType.VERTEX?PipelineShaders.vertex(original):PipelineShaders.fragment(original),type);
+        return PipelineShaders.nativeSource(original,type);
     }
     /** Both stages; pure translation, safe on the compile pool. */
     private LumenPipelineBuilder.Sources sources(String nativeVertex,String nativeFragment){
@@ -154,7 +154,8 @@ public final class TerrainProgram {
         // ordinary globals, leaving one exact shared interface in both stages.
         renamed = renamed.replaceAll("(?m)^(\\s*)(?:layout\\s*\\([^)]*\\)\\s*)?(?:flat\\s+|smooth\\s+|noperspective\\s+)?out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1$2");
         String data = sodium ? """
-                LumenTerrainPosition = _vert_position + u_RegionOffset + vec3((uvec3(_draw_id) >> uvec3(5u,0u,2u)) & uvec3(7u,3u,7u)) * 16.0;
+                LumenTerrainPosition = _vert_position + u_RegionOffset + vec3((uvec3(_draw_id) >> uvec3(5u,0u,2u)) & uvec3(7u,3u,7u)) * 16.0""" + sodiumCameraOffset(source) + """
+                ;
                 LumenTerrainUV = _vert_tex_diffuse_coord + _vert_tex_diffuse_coord_bias * u_TexCoordShrink;
                 LumenTerrainColor = _vert_color;
                 LumenTerrainLight = _vert_tex_light_coord;
@@ -175,6 +176,14 @@ public final class TerrainProgram {
                 void main() {
                     lumen_native_main();
                 """ + data + "\n}\n";
+    }
+    /**
+     * Sodium 0.9.3 moved the camera's sub-block offset out of u_RegionOffset into u_CameraOffset,
+     * which its vertex shader subtracts; 0.9.2 has no such uniform. Camera-relative positions must
+     * subtract it too, or everything Lumen derives from them shifts by up to a block.
+     */
+    public static String sodiumCameraOffset(String nativeVertex) {
+        return nativeVertex.contains("u_CameraOffset") ? " - u_CameraOffset" : "";
     }
     public static String deform(String source,String hook,boolean sodium) {
         if(hook==null)return source;

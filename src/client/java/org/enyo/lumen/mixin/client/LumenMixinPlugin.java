@@ -16,7 +16,7 @@ public final class LumenMixinPlugin implements IMixinConfigPlugin {
     @Override public void acceptTargets(Set<String> ownTargets, Set<String> otherTargets) { }
     @Override public List<String> getMixins() {
         var mixins = new ArrayList<String>();
-        if (FabricLoader.getInstance().isModLoaded("sodium")) mixins.addAll(List.of("SodiumTerrainMixin", "SodiumShaderAccessor", "SodiumShadowAccessor", "SodiumShadowBatchMixin", "SodiumDrawFlagsAccessor", "SodiumTerrainStateMixin", "SodiumTerrainStampMixin", "SodiumUploadBudgetMixin", "SodiumTerrainListsMixin"));
+        if (FabricLoader.getInstance().isModLoaded("sodium")) mixins.addAll(List.of("SodiumTerrainMixin", "SodiumShaderAccessor", "SodiumShadowAccessor", "SodiumShadowBatchMixin", "SodiumDrawFlagsAccessor", "SodiumTerrainStateMixin", "SodiumTerrainStampMixin", "SodiumUploadBudgetMixin", "SodiumTerrainListsMixin", "SodiumOitSortingMixin"));
         if (FabricLoader.getInstance().isModLoaded("bad-apple")) mixins.add("BadAppleBlurMixin");
         if (FabricLoader.getInstance().isModLoaded("distanthorizons")) mixins.addAll(List.of("DistantHorizonsRendererMixin", "DistantHorizonsFadeMixin"));
         return mixins;

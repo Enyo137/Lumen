@@ -112,7 +112,7 @@ public final class ShadowProgram {
         String nativeSource=nativeVertex();
         NativePipelines.prewarm(pipeline,()->sources(nativeSource));
     }
-    private String nativeVertex(){return PipelineShaders.nativeSource(PipelineShaders.vertex(original),ShaderType.VERTEX);}
+    private String nativeVertex(){return PipelineShaders.nativeSource(original,ShaderType.VERTEX);}
     private String legacyVertex(String nativeSource){
         return LegacyShaderIdentity.source(shaderKey,"vertex",nativeSource,()->legacy.vertexSource(nativeSource,LegacyDraw.format(original),stage.equals("terrain"),PipelineShaders.vertexPath(original).equals("core/block")));
     }

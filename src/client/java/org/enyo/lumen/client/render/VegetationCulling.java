@@ -7,7 +7,7 @@ public final class VegetationCulling {
         int distance=VegetationOptions.distance;
         if(distance==0 || source==null || source.contains("lumen_plantCull") || !source.contains("_vert_init();") || !source.contains("u_RegionOffset"))return source;
         if(!source.contains("_get_draw_translation("))return source;
-        String rejection=reject("(_vert_position+u_RegionOffset+_get_draw_translation(_draw_id))",distance).replace("gl_Position=vec4(0);","{gl_Position=vec4(0);return;}");
+        String rejection=reject("(_vert_position+u_RegionOffset+_get_draw_translation(_draw_id)"+TerrainProgram.sodiumCameraOffset(source)+")",distance).replace("gl_Position=vec4(0);","{gl_Position=vec4(0);return;}");
         return source.replace("_vert_init();","_vert_init();/*LUMEN_PLANT_NATIVE_BEGIN*/"+rejection+"/*LUMEN_PLANT_NATIVE_END*/");
     }
     /** Pack adapters must decode complete native attributes before running authored vertex work. */

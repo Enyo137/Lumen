@@ -215,11 +215,13 @@ public final class InstancedPlayers {
     private static float[] poseData = new float[0];
     /** -Dlumen.crowd.verifyPoses=true: pose every shared armour piece itself too and compare bit for bit. */
     private static final boolean VERIFY_POSES = Boolean.getBoolean("lumen.crowd.verifyPoses");
+    /** -Dlumen.crowd.disableItems=true: held items stay vanilla (diagnostics). */
+    private static final boolean NO_ITEMS = Boolean.getBoolean("lumen.crowd.disableItems");
     public static long sharedPosesLastFrame, ownPosesLastFrame, poseMismatchesTotal;
 
     private static final Map<BatchKey, MappableRingBuffer> BUFFERS = new HashMap<>();
     private static final Map<BatchKey, Scratch> SCRATCHES = new HashMap<>();
-    private static final Map<PipelineKey, RenderPipeline> PIPELINES = new HashMap<>();
+    private static final Map<PipelineKey, Variants> PIPELINES = new HashMap<>();
     private static final PoseStack SCRATCH = new PoseStack();
     private static @Nullable Frame preparing;
     public static long instancesLastFrame;
@@ -228,7 +230,9 @@ public final class InstancedPlayers {
     /** The glint vanilla draws over enchanted trimmed armour (one shared render type). */
     private static final RenderType TRIMMED_GLINT = RenderTypes.trimmedArmorGlint();
 
-    public static boolean enabled() { return CrowdOptions.INSTANCING; }
+    public static boolean enabled() { return CrowdOptions.INSTANCING && !unusable; }
+    /** Set if an instanced pipeline can't be compiled even from built-in shaders (see draw). */
+    private static boolean unusable;
 
     /** Set while LevelRenderer.render runs: only the world's preparation is instanced (see CrowdLevelRenderMixin). */
     public static boolean inLevelRender;
@@ -281,7 +285,7 @@ public final class InstancedPlayers {
      */
     public static boolean tryAcceptItem(ItemFeatureRenderer.Submit submit) {
         Frame frame = preparing;
-        if (frame == null || submit.outlineColor() != 0 || lumenPackDrawsEntities()) return false;
+        if (NO_ITEMS || frame == null || submit.outlineColor() != 0 || lumenPackDrawsEntities()) return false;
         // Crowds hold things; GUI icons and first-person items gain nothing and stay vanilla.
         var context = submit.displayContext();
         if (context != net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
@@ -339,7 +343,10 @@ public final class InstancedPlayers {
         }
         if (kind == null) return false;
         if (!CrowdOptions.TRIMS && (kind == Kind.TRIM || kind == Kind.TRIM_GLINT || kind == Kind.ARMOUR && hasTrim(submit.state()))) return false;
-        if ((kind == Kind.TRANSLUCENT || kind == Kind.PATTERN) && Minecraft.getInstance().gameRenderer.useImprovedTransparency()) return false;
+        // Under Improved Transparency, FastOitFrameMixin draws instanced translucent pieces once, where
+        // classic transparency draws them; without it they would never be drawn, so leave them vanilla.
+        if ((kind == Kind.TRANSLUCENT || kind == Kind.PATTERN) && Minecraft.getInstance().gameRenderer.useImprovedTransparency()
+                && !org.enyo.lumen.client.render.FastTransparency.classicOverlays) return false;
         Map<String, ?> textures = setup.lumenCrowd$textures();
         if (!(textures.get("Sampler0") instanceof CrowdTextureBindingAccess binding)) return false;
         // Armour, capes and shields bind their own textures; bodies sample the skin atlas.
@@ -853,8 +860,17 @@ public final class InstancedPlayers {
         if (prepared == null || batch.buffer == null || batch.count == 0) return;
         boolean poses = batch.mesh.usesPoses();
         if (poses && frame.poses == null) return;
+        // A core-shader resource pack's own vertex shader when it replaced vanilla's, else Lumen's
+        // (built-in shaders if the pack's fragment shader doesn't fit). See PackProofPipelines.
+        Variants variants = pipelineFor(batch.pipeline, batch.mesh);
+        var compiled = org.enyo.lumen.client.render.PackProofPipelines.get(variants.standard(), variants.adapted());
+        if (compiled == null) {
+            // Can't happen with Lumen's own shaders; if it does, stop instancing rather than crash.
+            unusable = true;
+            return;
+        }
         pass.pushDebugGroup(() -> "Lumen crowd instanced " + batch.kind);
-        pass.setPipeline(RenderSystem.getCompiledPipeline(pipelineFor(batch.pipeline, batch.mesh)));
+        pass.setPipeline(compiled);
         if (prepared.scissorState().enabled()) {
             pass.enableScissor(prepared.scissorState().x(), prepared.scissorState().y(), prepared.scissorState().width(), prepared.scissorState().height());
         }
@@ -872,46 +888,67 @@ public final class InstancedPlayers {
         pass.popDebugGroup();
     }
 
-    /** The vanilla pipeline with only the vertex shader swapped and the instance buffer added. */
-    private static RenderPipeline pipelineFor(RenderPipeline original, InstanceMesh mesh) {
+    /**
+     * A crowd pipeline: Lumen's vertex shader, and its twin built from the resource pack's own
+     * vertex shader (used when a pack replaced the vanilla one; see CrowdShaderInputs).
+     */
+    private record Variants(RenderPipeline standard, org.enyo.lumen.client.render.PackProofPipelines.@Nullable Adapted adapted) {}
+
+    private static Variants pipelineFor(RenderPipeline original, InstanceMesh mesh) {
         return PIPELINES.computeIfAbsent(new PipelineKey(original, mesh.vertexShader(), mesh.stride(), mesh.usesPoses(), mesh.separateVScale(), mesh.keepsEntityVertexFormat()), key -> {
-            RenderPipeline o = key.original();
             // Unique per key: some vanilla pipelines share a location (item_cutout and its glint variant).
-            RenderPipeline.Builder builder = RenderPipeline.builder()
-                    .withLocation(Identifier.fromNamespaceAndPath("lumen",
-                            "crowd/instanced/" + o.getLocation().getPath().replace('/', '_') + "_" + PIPELINES.size()))
-                    .withVertexShader(key.shader())
-                    .withFragmentShader(o.getShaders().get(ShaderType.FRAGMENT))
-                    .withPolygonMode(o.getPolygonMode())
-                    .withCull(o.isCull())
-                    .withShaderDefine("ACTORBOT_STRIDE", key.stride());
-            for (String flag : o.getShaderDefines().flags()) builder.withShaderDefine(flag);
-            for (Map.Entry<String, String> e : o.getShaderDefines().values().entrySet()) {
-                try { builder.withShaderDefine(e.getKey(), Integer.parseInt(e.getValue())); }
-                catch (NumberFormatException notInt) {
-                    try { builder.withShaderDefine(e.getKey(), Float.parseFloat(e.getValue())); }
-                    catch (NumberFormatException ignored) { }
-                }
+            String name = key.original().getLocation().getPath().replace('/', '_') + "_" + PIPELINES.size();
+            RenderPipeline standard = buildPipeline(key, Identifier.fromNamespaceAndPath("lumen", "crowd/instanced/" + name), key.shader());
+            org.enyo.lumen.client.render.PackProofPipelines.Adapted adapted = null;
+            String inputs = CrowdShaderInputs.forShader(key.shader());
+            Identifier packVertex = key.original().getShaders().get(ShaderType.VERTEX);
+            if (inputs != null && packVertex != null) {
+                Identifier generated = Identifier.fromNamespaceAndPath("lumen", "core/crowd_adapted/" + name);
+                adapted = new org.enyo.lumen.client.render.PackProofPipelines.Adapted(
+                        buildPipeline(key, Identifier.fromNamespaceAndPath("lumen", "crowd/adapted/" + name), generated),
+                        ShaderType.VERTEX, packVertex,
+                        source -> org.enyo.lumen.client.render.PackShaderWrapper.wrapVertex(source, inputs));
             }
-            for (BindGroupLayout layout : o.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
-            builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotInstances", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
-            if (key.poses()) {
-                builder.withShaderDefine("ACTORBOT_POSE_STRIDE", PlayerMesh.POSE_STRIDE);
-                if (key.separateV()) builder.withShaderDefine("ACTORBOT_SEPARATE_V_SCALE");
-                builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotPoses", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
-            }
-            List<ColorTargetState> targets = o.getColorTargetStates();
-            for (int i = 0; i < targets.size(); i++) {
-                if (targets.get(i) != null) builder.withColorTargetState(i, targets.get(i));
-                else builder.withUnusedColorTargetState(i);
-            }
-            builder.withDepthStencilState(o.getDepthStencilState());
-            // The glint layer keeps the armour mesh's entity layout (vanilla glint uses POSITION_TEX).
-            List<VertexFormat> bindings = key.entityFormat() ? RenderPipelines.ARMOR_CUTOUT_NO_CULL.getVertexFormatBindings() : o.getVertexFormatBindings();
-            for (int i = 0; i < bindings.size(); i++) if (bindings.get(i) != null) builder.withVertexBinding(i, bindings.get(i));
-            builder.withPrimitiveTopology(o.getPrimitiveTopology());
-            return builder.build();
+            return new Variants(standard, adapted);
         });
+    }
+
+    /** The vanilla pipeline with only the vertex shader swapped and the instance buffer added. */
+    private static RenderPipeline buildPipeline(PipelineKey key, Identifier location, Identifier vertexShader) {
+        RenderPipeline o = key.original();
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+                .withLocation(location)
+                .withVertexShader(vertexShader)
+                .withFragmentShader(o.getShaders().get(ShaderType.FRAGMENT))
+                .withPolygonMode(o.getPolygonMode())
+                .withCull(o.isCull())
+                .withShaderDefine("ACTORBOT_STRIDE", key.stride());
+        for (String flag : o.getShaderDefines().flags()) builder.withShaderDefine(flag);
+        for (Map.Entry<String, String> e : o.getShaderDefines().values().entrySet()) {
+            try { builder.withShaderDefine(e.getKey(), Integer.parseInt(e.getValue())); }
+            catch (NumberFormatException notInt) {
+                try { builder.withShaderDefine(e.getKey(), Float.parseFloat(e.getValue())); }
+                catch (NumberFormatException ignored) { }
+            }
+        }
+        for (BindGroupLayout layout : o.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
+        builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotInstances", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
+        if (key.poses()) {
+            builder.withShaderDefine("ACTORBOT_POSE_STRIDE", PlayerMesh.POSE_STRIDE);
+            if (key.separateV()) builder.withShaderDefine("ACTORBOT_SEPARATE_V_SCALE");
+            builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotPoses", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
+        }
+        List<ColorTargetState> targets = o.getColorTargetStates();
+        for (int i = 0; i < targets.size(); i++) {
+            if (targets.get(i) != null) builder.withColorTargetState(i, targets.get(i));
+            else builder.withUnusedColorTargetState(i);
+        }
+        builder.withDepthStencilState(o.getDepthStencilState());
+        // The glint layer keeps the armour mesh's entity layout (vanilla glint uses POSITION_TEX).
+        List<VertexFormat> bindings = key.entityFormat() ? RenderPipelines.ARMOR_CUTOUT_NO_CULL.getVertexFormatBindings() : o.getVertexFormatBindings();
+        for (int i = 0; i < bindings.size(); i++) if (bindings.get(i) != null) builder.withVertexBinding(i, bindings.get(i));
+        builder.withPrimitiveTopology(o.getPrimitiveTopology());
+        return builder.build();
     }
 
     private InstancedPlayers() {}

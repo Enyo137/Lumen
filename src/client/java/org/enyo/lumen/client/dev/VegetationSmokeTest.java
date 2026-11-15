@@ -8,6 +8,31 @@ import org.enyo.lumen.client.*;
 
 /** Repeatable, isolated flower-field captures. Screenshots require human visual review. */
 public final class VegetationSmokeTest implements FabricClientGameTest {
+    /**
+     * Sodium sorts translucent terrain only while Improved Transparency (OIT) is off
+     * (SodiumOitSortingMixin). Sodium never sorts in a development environment unless its debug
+     * switch is on, so the switch is turned on for the check and restored after it.
+     */
+    private static void checkOitSorting(ClientGameTestContext context){
+        boolean debugBefore=context.computeOnClient(client->net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled);
+        context.runOnClient(client->{net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled=true;client.options.improvedTransparency().set(true);});
+        context.waitTicks(5);
+        boolean sortingWithOit=context.computeOnClient(client->sodiumSorts());
+        context.runOnClient(client->client.options.improvedTransparency().set(false));
+        context.waitTicks(5);
+        boolean sortingWithout=context.computeOnClient(client->sodiumSorts());
+        context.runOnClient(client->{net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled=debugBefore;});
+        context.waitTicks(5);
+        LumenClient.LOGGER.info("LUMEN_OIT_SORTING: Sodium sorts translucent terrain with Improved Transparency {}, without {}",sortingWithOit,sortingWithout);
+        if(sortingWithOit||!sortingWithout)throw new AssertionError("Sodium translucent sorting should be off only while Improved Transparency is on");
+    }
+    private static boolean sodiumSorts(){
+        try{
+            var field=net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.class.getDeclaredField("useTranslucencySorting");
+            field.setAccessible(true);
+            return field.getBoolean(net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.instance());
+        }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+    }
     @Override public void runTest(ClientGameTestContext context) {
         if(!Boolean.getBoolean("lumen.vegetationSmokeTest"))return;
         context.runOnClient(client->{if(!org.enyo.lumen.client.render.VulkanPackRenderer.isVulkan())throw new AssertionError("Benchmark requires native Vulkan; fallback is a failure");});
@@ -37,6 +62,7 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
             settings.getSettings().worldgenLoadContext().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET).getOrThrow(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL))));
         try(var world=builder.create()) {
             world.getConnection().waitForChunksRender(false);
+            checkOitSorting(context);
             if(org.enyo.lumen.client.render.TerrainOptions.OCCLUSION){
                 context.runOnClient(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.start());
                 context.waitFor(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.complete(),1200);

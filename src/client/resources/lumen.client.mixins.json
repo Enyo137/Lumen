@@ -33,7 +33,8 @@
     "CrowdNameTagOcclusionMixin", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
-    "CrowdFrameTimerMixin", "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPinPartialTickMixin", "CrowdPlayerTickMixin", "CrowdPlayerDataMixin"
+    "CrowdFrameTimerMixin", "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPinPartialTickMixin", "CrowdPlayerTickMixin", "CrowdPlayerDataMixin",
+    "FastOitCollectionMixin", "FastOitFrameMixin"
   ],
   "injectors": {
     "defaultRequire": 1

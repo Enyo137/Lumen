@@ -23,6 +23,8 @@ public final class LumenIncludes {
 
     /** Minecraft's loaded shader sources; 26.3 no longer exposes them through ShaderManager. */
     public static void configs(com.mojang.renderpearl.api.pipeline.ShaderSource loaded){configs=loaded;}
+    /** Minecraft's current shader sources (resource packs applied), or null before the first load. */
+    public static com.mojang.renderpearl.api.pipeline.ShaderSource liveSources(){return configs;}
     /** A native core shader's text, or null when it is not loaded. Source strings outlive their include buffers. */
     public static String nativeShader(Identifier id,com.mojang.renderpearl.api.pipeline.ShaderType type){
         var current=configs;return current==null?null:current.getShader(id,type);

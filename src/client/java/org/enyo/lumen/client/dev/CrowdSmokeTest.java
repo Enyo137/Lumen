@@ -49,6 +49,7 @@ final class CrowdSmokeTest {
             if (Boolean.getBoolean("lumen.crowd.distanceCheck")) { checkDistances(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.lodCheck")) { checkLodReplay(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.occlusionCheck")) { checkOcclusion(context, world); return; }
+            if (Boolean.getBoolean("lumen.crowd.transparencyCheck")) { checkTransparency(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.debug")) {
                 context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
                 context.waitTicks(5);
@@ -379,6 +380,44 @@ final class CrowdSmokeTest {
     }
 
     /**
+     * -Dlumen.crowd.transparencyCheck=true: Lumen's cheaper Improved Transparency (FastTransparency)
+     * against vanilla's and against the setting off. Frozen kit scene at chest height, so shadows,
+     * name tags and translucent skin layers are in view. Lumen's frame should match the setting-off
+     * frame, since shadows, tags, text and translucent crowd pieces are drawn as classic draws them.
+     */
+    void checkTransparency(ClientGameTestContext context, TestSingleplayerContext world) {
+        world.getServer().runCommand("tick freeze");
+        context.runOnClient(client -> {
+            equip("kit");
+            CrowdBenchPlayer.frozen = true;
+            for (CrowdBenchPlayer p : players) p.settle();
+            CrowdOptions.setAll(true);
+            CrowdOptions.configureLod(false);
+            org.enyo.lumen.client.crowd.CrowdBudget.targetFps = 0;
+        });
+        world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 0", groundY + 1.0 - 1.62));
+        context.waitTicks(30);
+        // Collections are rebuilt when the option changes, so classicOverlays applies from the next frame.
+        context.runOnClient(client -> { org.enyo.lumen.client.render.FastTransparency.classicOverlays = false; client.options.improvedTransparency().set(true); });
+        Path vanillaOit = stableShot(context, "oit-vanilla");
+        context.runOnClient(client -> client.options.improvedTransparency().set(false));
+        context.waitTicks(5);
+        context.runOnClient(client -> { org.enyo.lumen.client.render.FastTransparency.classicOverlays = true; client.options.improvedTransparency().set(true); });
+        Path lumenOit = stableShot(context, "oit-lumen");
+        long instanced = context.computeOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame);
+        context.runOnClient(client -> client.options.improvedTransparency().set(false));
+        Path off = stableShot(context, "oit-off");
+        String out = System.getProperty("lumen.crowd.out", ".");
+        long[] lumenVsOff = pixelStats(off, lumenOit, Path.of(out, "diff-oit-lumen-vs-off.png"));
+        long[] lumenVsVanilla = pixelStats(vanillaOit, lumenOit, Path.of(out, "diff-oit-lumen-vs-vanilla.png"));
+        long[] vanillaVsOff = pixelStats(off, vanillaOit, Path.of(out, "diff-oit-vanilla-vs-off.png"));
+        LOG.info("TRANSPARENCY Lumen OIT vs off: {} of {} pixels differ ({} by more than 8/255, max delta {}); instanced pieces {}", lumenVsOff[0], lumenVsOff[3], lumenVsOff[1], lumenVsOff[2], instanced);
+        LOG.info("TRANSPARENCY Lumen OIT vs vanilla OIT: {} differ ({} by more than 8/255, max delta {})", lumenVsVanilla[0], lumenVsVanilla[1], lumenVsVanilla[2]);
+        LOG.info("TRANSPARENCY vanilla OIT vs off: {} differ ({} by more than 8/255, max delta {})", vanillaVsOff[0], vanillaVsOff[1], vanillaVsOff[2]);
+        world.getServer().runCommand("tick unfreeze");
+    }
+
+    /**
      * -Dlumen.crowd.lodCheck=true: crowd LOD replays are drawn where the bot really is. Frozen kit
      * scene; LOD captures every LOD bot, then updates are stopped (testHold) and the camera moves and
      * turns, so every LOD bot is drawn purely from its replay, moved by the camera's offset. That
@@ -630,7 +669,10 @@ final class CrowdSmokeTest {
                 boolean abOcc = Boolean.getBoolean("lumen.crowd.abOcclusion");
                 // -Dlumen.crowd.abTicks=true: optimised every round, tick shortcuts alternating off/on.
                 boolean abTicks = Boolean.getBoolean("lumen.crowd.abTicks");
-                boolean on = abTags || abLod || abOcc || abTicks || (only != null ? only.equals("optimised") : (round & 1) == 1);
+                // -Dlumen.crowd.abTransparency=true: optimised every round, improved transparency alternating off/on.
+                boolean abTransparency = Boolean.getBoolean("lumen.crowd.abTransparency");
+                boolean transparencyOn = (round & 1) == 1;
+                boolean on = abTags || abLod || abOcc || abTicks || abTransparency || (only != null ? only.equals("optimised") : (round & 1) == 1);
                 context.runOnClient(client -> CrowdOptions.setAll(on));
                 boolean lodOn = abLod ? (round & 1) == 1 : !Boolean.getBoolean("lumen.crowd.noLod");
                 context.runOnClient(client -> CrowdOptions.configureLod(lodOn));
@@ -639,6 +681,10 @@ final class CrowdSmokeTest {
                 context.runOnClient(client -> CrowdOptions.configureOcclusion(occOn));
                 if (abOcc) LOG.info("BENCH   crowd occlusion {}", occOn ? "on" : "off");
                 boolean ticksOn = (round & 1) == 1;
+                if (abTransparency) {
+                    context.runOnClient(client -> client.options.improvedTransparency().set(transparencyOn));
+                    LOG.info("BENCH   improved transparency {}", transparencyOn ? "on" : "off");
+                }
                 if (abTicks) {
                     context.runOnClient(client -> CrowdOptions.TICK_SHORTCUTS = ticksOn);
                     LOG.info("BENCH   tick shortcuts {}", ticksOn ? "on" : "off");
@@ -667,7 +713,7 @@ final class CrowdSmokeTest {
                 }
                 double[] loop = context.computeOnClient(client -> CrowdFrameTimer.loop());
                 LOG.info("BENCH scene={} mode={} frames={} mean={} ms median={} ms p95={} ms",
-                        scene, on ? (abLod ? (lodOn ? "optimised+lod" : "optimised") : abOcc ? (occOn ? "optimised+occlusion" : "optimised") : abTicks ? (ticksOn ? "optimised+ticks" : "optimised") : "optimised") : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
+                        scene, on ? (abLod ? (lodOn ? "optimised+lod" : "optimised") : abOcc ? (occOn ? "optimised+occlusion" : "optimised") : abTicks ? (ticksOn ? "optimised+ticks" : "optimised") : abTransparency ? (transparencyOn ? "optimised+oit" : "optimised") : "optimised") : "vanilla", (int) r[0], fmt(r[1]), fmt(r[2]), fmt(r[3]));
                 LOG.info("BENCH   whole loop: mean={} ms median={} ms p95={} ms p99={} ms max={} ms, {} of {} loops over 50 ms",
                         fmt(loop[1]), fmt(loop[2]), fmt(loop[3]), fmt(loop[4]), fmt(loop[5]), (int) loop[6], (int) loop[0]);
                 String slowest = context.computeOnClient(client -> CrowdFrameTimer.slowest());
@@ -676,7 +722,7 @@ final class CrowdSmokeTest {
                 LOG.info("BENCH   LOD capture+replay: {} ms per frame; adaptive level {} (smoothed work {} ms, target {} FPS)", fmt(lodMs),
                         context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.level()), fmt(context.computeOnClient(client -> org.enyo.lumen.client.crowd.CrowdBudget.smoothedMs())), org.enyo.lumen.client.crowd.CrowdBudget.targetFps);
                 logOcclusion(context, "BENCH  ");
-                sums[abLod ? (lodOn ? 1 : 0) : abOcc ? (occOn ? 1 : 0) : abTicks ? (ticksOn ? 1 : 0) : on ? 1 : 0] += r[2];
+                sums[abLod ? (lodOn ? 1 : 0) : abOcc ? (occOn ? 1 : 0) : abTicks ? (ticksOn ? 1 : 0) : abTransparency ? (transparencyOn ? 1 : 0) : on ? 1 : 0] += r[2];
             }
             LOG.info("BENCH SUMMARY scene={} camera={} players={} vanilla median avg={} ms, optimised median avg={} ms",
                     scene, cameraName, players.size(), fmt(sums[0] / ROUNDS), fmt(sums[1] / ROUNDS));
@@ -691,6 +737,7 @@ final class CrowdSmokeTest {
                 shot(context, true, "scene-" + scene + "-nolod");
             }
         }
+        if (Boolean.getBoolean("lumen.crowd.abTransparency")) context.runOnClient(client -> client.options.improvedTransparency().set(false));
         context.runOnClient(client -> CrowdOptions.setAll(true));
     }
 
