@@ -12,6 +12,7 @@ public final class LumenSettingsScreen extends LumenScreen {
         button("Player Rendering...", left, 81, 300, () -> minecraft.gui.setScreen(new PlayerRenderingScreen(this)));
         button("Terrain...", left, 107, 300, () -> minecraft.gui.setScreen(new TerrainScreen(this)));
         button("Vegetation...", left, 133, 300, () -> minecraft.gui.setScreen(new VegetationScreen(this)));
+        button("Particles...", left, 159, 300, () -> minecraft.gui.setScreen(new ParticleSettingsScreen(this)));
         button("Done", left, height - 27, 300, this::onClose);
         if (message.isBlank()) message = "Settings are saved to config/lumen.properties.";
     }

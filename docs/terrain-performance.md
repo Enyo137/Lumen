@@ -1,5 +1,64 @@
 # Full-detail terrain, shaders disabled
 
+## Minecraft 26.2 Vulkan prototype
+
+On Sodium 0.9.2 for Minecraft 26.2, Lumen appends up to 16 region-box occlusion queries
+immediately before Sodium closes its solid terrain pass. This uses the pass's existing depth
+attachment. The boxes leave color and depth intact. Three query pools rotate through
+asynchronous submission and fence polling.
+
+The Terrain occlusion setting defaults to off. Turn it on for count-only mode, or use
+`-Dlumen.terrain.occlusion=true`. Add `-Dlumen.terrain.occlusionSkip=true` to let the prototype
+skip proven-hidden solid batches. The prototype requires Vulkan and an inactive Lumen shader pack.
+Results apply only to the same world, camera, matrices, framebuffer and terrain revision.
+The query bounds cover the full Sodium region plus the compact vertex format's overhang.
+
+```powershell
+./gradlew.bat runVegetationSmoke -PbenchmarkOcclusion=true -PbenchmarkTerrain=true -PbenchmarkDistances=24 -PbenchmarkRenderDistance=24
+./gradlew.bat runVegetationSmoke -PbenchmarkOcclusion=true -PbenchmarkOcclusionSkip=true -PbenchmarkCompareTerrain=true -PbenchmarkTerrain=true -PbenchmarkDistances=24 -PbenchmarkRenderDistance=24
+```
+
+On the RTX 3080 at 1280 × 720, both modes passed the 921,600-pixel pre-hand depth comparison.
+The draw-skipping run had 2,042 resident chunks. Through the first stationary sample it skipped
+16,650 region batches across frames, representing 126,472 draw commands inside those batches.
+The two three-second cached-list samples averaged 253.1 and 253.6 FPS. With draw skipping they
+averaged 254.0 and 251.2 FPS. This fixture showed no repeatable FPS improvement.
+
+### CPU cache locality
+
+The two Sodium maps in each region start at the size needed for the three terrain passes.
+Each key and value array starts with 5 slots instead of 33. Across the two maps, that saves
+448 bytes of reference slots per region on a JVM with compressed references. The maps still grow
+for additional passes.
+
+Each native section-data slab starts at a 64-byte boundary. The records remain packed at a
+48-byte stride and a full 256-section slab occupies 12 KiB per pass. With 64-byte cache lines,
+two of each four records span two lines. Small sets of these records can fit within a core's
+L2 budget. Cache residency also depends on the rest of the render thread's working set. The
+layout changes apply to CPU terrain metadata.
+
+The layout is experimental and defaults to off. Use `-Dlumen.terrain.cacheLocality=true`
+to enable it, or `-PbenchmarkCacheLocality=true` for the vegetation fixture.
+
+On a Ryzen 7 5800XT and RTX 3080, the 12-chunk Vulkan fixture passed the 921,600-pixel
+depth comparison in both modes. In separate three-second stationary samples, the original
+and compact layouts averaged 253.8 and 253.3 FPS respectively. Mean render-thread wall time
+was 0.239 and 0.281 ms per frame. A three-second camera sweep averaged 254.7 and 254.9 FPS,
+with 0.245 and 0.301 ms of render-thread wall time per frame. The fixture recorded frame
+timings. L2 and L3 hit rates remain unmeasured. One repeat with the shorter warmup reported
+a depth difference. A repeat with isolated build output and a 100-tick warmup matched all
+921,600 depth pixels.
+
+### CPU cores on Windows
+
+The Terrain page offers an opt-in CPU cores setting on Ryzen X3D systems that Windows
+reports as having two disjoint L3 caches of different sizes in one processor group.
+It limits the Minecraft process, including its integrated server, to already-allowed
+logical CPUs on the larger cache. Turning it off restores the prior affinity if Lumen's
+mask is still in use. Windows and external scheduling tools remain in charge by default.
+
+## Minecraft 26.3 implementation and historical measurements
+
 These changes preserve chunk meshes, terrain distance and texture detail. They do not add LODs.
 The Sodium integrations target the locally supplied Sodium 0.9.2 for Minecraft 26.3.
 

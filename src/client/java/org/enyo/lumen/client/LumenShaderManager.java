@@ -9,6 +9,7 @@ import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.client.pack.ShaderPackRepository;
 import org.enyo.lumen.client.render.VulkanPackRenderer;
 import org.enyo.lumen.client.render.FrameContext;
+import org.enyo.lumen.client.render.ParticleOptions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.GameRenderState;
 import org.joml.Matrix4f;
@@ -28,7 +29,7 @@ public final class LumenShaderManager implements AutoCloseable {
     private record DimensionRenderer(NativeShaderPack pack, VulkanPackRenderer renderer) { }
     // Three vanilla dimensions plus the currently visited custom dimension.
     private final java.util.Map<String, DimensionRenderer> dimensionRenderers = new java.util.LinkedHashMap<>(4, .75f, true);
-    private final java.util.Set<com.mojang.renderpearl.api.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<com.mojang.blaze3d.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     public LumenShaderManager() throws IOException {
         var loader = FabricLoader.getInstance();
@@ -43,7 +44,17 @@ public final class LumenShaderManager implements AutoCloseable {
         org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(settings.playerNameTagOcclusion());
         org.enyo.lumen.client.crowd.CrowdOptions.configureLod(settings.playerCrowdLod());
         org.enyo.lumen.client.crowd.CrowdOptions.configureOcclusion(settings.playerCrowdOcclusion());
+        InstantInput.enabled = settings.flag("instantInput", true) && !Boolean.getBoolean("lumen.input.tickAligned");
+        // Frames at least this long are logged with their likely cause; 0 turns it off.
+        org.enyo.lumen.client.diagnostics.StutterDiagnostics.thresholdNanos = settings.number("stutterLogMs", 50, 0, 10_000) * 1_000_000L;
         applyTuning();
+        if (vCacheAffinityRequested() && cpuAffinity.supported()) {
+            try {
+                cpuAffinity.setEnabled(true);
+            } catch (IOException failure) {
+                LumenClient.LOGGER.warn("Could not apply saved Minecraft CPU affinity", failure);
+            }
+        }
     }
 
     /** Saved crowd and terrain tuning (Player Rendering and Terrain pages). A -D launch option still wins. */
@@ -51,6 +62,27 @@ public final class LumenShaderManager implements AutoCloseable {
             PARALLEL_POSES = "playerParallelPoses", TICK_SHORTCUTS = "playerTickShortcuts", TRIMS = "playerTrims", CAPES = "playerCapes", SHIELDS = "playerShields", CROWD_TAGS = "playerCrowdTagDistance",
             TERRAIN_UPLOAD_BUDGET = "terrainUploadBudget", TERRAIN_DRAW_LISTS = "terrainDrawLists",
             TERRAIN_OCCLUSION = "terrainOcclusion";
+    private static final String CPU_VCACHE_AFFINITY = "cpuVCacheAffinity";
+    private final VCacheAffinity cpuAffinity = new VCacheAffinity();
+
+    public boolean supportsVCacheAffinity() { return cpuAffinity.supported(); }
+    public boolean vCacheAffinityRequested() { return settings.flag(CPU_VCACHE_AFFINITY, false); }
+    public boolean vCacheAffinityEnabled() { return cpuAffinity.enabled(); }
+
+    public void setVCacheAffinity(boolean enabled) throws IOException {
+        boolean previous = vCacheAffinityRequested();
+        settings.set(CPU_VCACHE_AFFINITY, enabled);
+        try {
+            cpuAffinity.setEnabled(enabled);
+        } catch (IOException failure) {
+            try {
+                settings.set(CPU_VCACHE_AFFINITY, previous);
+            } catch (IOException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
+    }
     public int crowdTargetFps() { return settings.number(CROWD_TARGET_FPS, 60, 0, 240); }
     public int crowdThreshold() { return settings.number(CROWD_THRESHOLD, 100, 10, 2000); }
     public int crowdTagDistance() { return settings.number(CROWD_TAGS, 0, 0, 64); }
@@ -58,6 +90,7 @@ public final class LumenShaderManager implements AutoCloseable {
     public void setTuning(String key, Object value) throws IOException { settings.set(key, value); applyTuning(); }
 
     private void applyTuning() {
+        ParticleOptions.setDistance(settings.number(ParticleOptions.DISTANCE_SETTING, 0, 0, ParticleOptions.MAX_DISTANCE));
         if (System.getProperty("lumen.crowd.targetFps") == null) org.enyo.lumen.client.crowd.CrowdBudget.targetFps = crowdTargetFps();
         if (System.getProperty("lumen.crowd.lodThreshold") == null) org.enyo.lumen.client.crowd.CrowdOptions.LOD_THRESHOLD = crowdThreshold();
         if (System.getProperty("lumen.crowd.tagDistance") == null) org.enyo.lumen.client.crowd.CrowdOptions.CROWD_TAG_DISTANCE = crowdTagDistance();
@@ -117,8 +150,14 @@ public final class LumenShaderManager implements AutoCloseable {
         if(supported==org.enyo.lumen.client.render.VegetationOptions.packCoverage)return;
         org.enyo.lumen.client.render.VegetationOptions.packCoverage=supported;
         // The atlas is shared by all terrain programs. Restore vanilla alpha before an unknown
-        // pack uses it, and regenerate corrected mips when returning to the native renderer.
-        if(org.enyo.lumen.client.render.VegetationOptions.coverage)client.reloadResourcePacks();
+        // pack uses it, and corrected mips when returning to the native renderer. Only the plant
+        // sprites differ, so they are re-uploaded in place; a full reload is the fallback (an
+        // animated plant sprite from a resource pack, or an atlas that is not loaded yet).
+        if(!org.enyo.lumen.client.render.VegetationOptions.coverage)return;
+        boolean swapped=false;
+        try{swapped=org.enyo.lumen.client.render.VegetationAtlasSwap.apply(supported);}
+        catch(RuntimeException failure){LumenClient.LOGGER.warn("Lumen could not switch plant mipmaps in place; reloading resources",failure);}
+        if(!swapped)client.reloadResourcePacks();
     }
     public boolean needsJoinPreparation() {
         return VulkanPackRenderer.isVulkan() && !selectedPack().isBlank() && renderer == null;
@@ -479,18 +518,18 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (RuntimeException exception) { fail(exception); }
     }
 
-    public com.mojang.renderpearl.api.commands.RenderPass terrainPass(com.mojang.renderpearl.api.commands.CommandEncoder encoder,
-            java.util.function.Supplier<String> label, com.mojang.renderpearl.api.textures.GpuTextureView color,
-            java.util.Optional<org.joml.Vector4fc> clearColor, com.mojang.renderpearl.api.textures.GpuTextureView depth,
+    public com.mojang.blaze3d.systems.RenderPass terrainPass(com.mojang.blaze3d.systems.CommandEncoder encoder,
+            java.util.function.Supplier<String> label, com.mojang.blaze3d.textures.GpuTextureView color,
+            java.util.Optional<org.joml.Vector4fc> clearColor, com.mojang.blaze3d.textures.GpuTextureView depth,
             java.util.OptionalDouble clearDepth) {
         if (!ready()) return null;
         try { return renderer.terrainPass(encoder, label, color, clearColor, depth, clearDepth); }
         catch (RuntimeException exception) { fail(exception); return null; }
     }
 
-    public void prepareTerrainPipelines(java.util.List<com.mojang.renderpearl.api.pipeline.RenderPipeline> pipelines) {
+    public void prepareTerrainPipelines(java.util.List<com.mojang.blaze3d.pipeline.RenderPipeline> pipelines) {
         if (ready()) try {
-            var added = new java.util.ArrayList<com.mojang.renderpearl.api.pipeline.RenderPipeline>();
+            var added = new java.util.ArrayList<com.mojang.blaze3d.pipeline.RenderPipeline>();
             for (var pipeline : pipelines) if (terrainTemplates.add(pipeline)) added.add(pipeline);
             if (!added.isEmpty()) for (var entry : dimensionRenderers.values()) entry.renderer().preloadTerrainPipelines(added);
             renderer.prepareTerrainPipelines(pipelines);
@@ -498,20 +537,20 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (RuntimeException exception) { fail(exception); }
     }
 
-    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original,
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,
             org.enyo.lumen.client.render.GeometryStage stage) {
         return geometryPipeline(original,stage,-1);
     }
-    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original,org.enyo.lumen.client.render.GeometryStage stage,int materialId){
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,org.enyo.lumen.client.render.GeometryStage stage,int materialId){
         if (ready()) try { return renderer.geometryPipeline(original, stage,materialId); }
         catch (RuntimeException exception) { fail(exception); }
         return original;
     }
 
-    public com.mojang.renderpearl.api.commands.RenderPass geometryPass(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,
-            com.mojang.renderpearl.api.commands.CommandEncoder encoder, java.util.function.Supplier<String> label,
-            com.mojang.renderpearl.api.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
-            com.mojang.renderpearl.api.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
+    public com.mojang.blaze3d.systems.RenderPass geometryPass(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,
+            com.mojang.blaze3d.systems.CommandEncoder encoder, java.util.function.Supplier<String> label,
+            com.mojang.blaze3d.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
+            com.mojang.blaze3d.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         if (!ready()) return null;
         // Prepared geometry was already compiled before entering a GPU render pass.
         try { return renderer.geometryPass(pipeline, encoder, label, color, clearColor, depth, clearDepth); }

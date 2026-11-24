@@ -20,6 +20,8 @@ public final class LegacyShaderCompiler {
     public record Program(String source,List<Integer> drawBuffers,Map<String,String> uniforms,Map<String,String> attributes,Map<String,String> varyings,Map<String,String> samplers,Map<String,String> directives) {
         public Program { drawBuffers=List.copyOf(drawBuffers); uniforms=Map.copyOf(uniforms); attributes=Map.copyOf(attributes); varyings=Map.copyOf(varyings); samplers=Map.copyOf(samplers);directives=Map.copyOf(directives); }
     }
+    /** Fullscreen post programs, by path or bare name: composite*, deferred*, prepare*, begin*, final. */
+    static final Pattern FULLSCREEN_PROGRAM=Pattern.compile("(?:.*/)?(?:(?:composite|deferred|prepare|begin)\\d*|final)(?:\\.fsh)?");
     private static final Pattern INCLUDE=Pattern.compile("^\\s*#include\\s+[\"<]([^\">]+)[\">]\\s*(?://.*)?$");
     private static final Pattern OPTION=Pattern.compile("^(\\s*)(?://\\s*)?#define\\s+(\\w+)(?:\\s+([^/\\s]+))?(.*)$");
     private static final Pattern UNIFORM=Pattern.compile("(?:layout\\s*+\\([^)]*+\\)\\s*+)?(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*+\\buniform\\s++(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*+(\\w+)\\s++([^;{}]++);");
@@ -278,8 +280,34 @@ public final class LegacyShaderCompiler {
             while(outputs.find())indices.add(Integer.parseInt(outputs.group(1)));
             indices.addAll(typedLocations.values());
             if(source.contains("gl_FragColor"))indices.add(0);
-            if(buffers.isEmpty())for(int index:indices)buffers.add(index);
-            for(int index:indices)header.append("layout(location=").append(index).append(") out ").append(directives.getOrDefault("outputType."+index,"vec4")).append(" lumen_legacyOutput").append(index).append(";\n");
+            boolean impliedBuffers=buffers.isEmpty();
+            if(impliedBuffers)for(int index:indices)buffers.add(index);
+            // Native fragment locations must be consecutive from zero and line up with the pass's
+            // target list. Fullscreen programs therefore place each written index at its target's
+            // position: without DRAWBUFFERS the targets are the written indices themselves (so
+            // gl_FragData[2] after [0] is location 1); with DRAWBUFFERS/RENDERTARGETS, targets the
+            // program never writes are dropped (Bliss's nether/end composite writes only indices 1
+            // and 2), which leaves them untouched as Iris does. Output names keep their logical
+            // index; only native locations and the target list change.
+            var locationOf=new HashMap<Integer,Integer>();for(int index:indices)locationOf.put(index,index);
+            if(stage==Stage.FRAGMENT&&FULLSCREEN_PROGRAM.matcher(name).matches()&&!indices.isEmpty()){
+                if(impliedBuffers){int location=0;for(int index:indices)locationOf.put(index,location++);}
+                else{
+                    // OpenGL routes indices past the DRAWBUFFERS list to GL_NONE: those stay private
+                    // variables (location -1) so the program still compiles, and the rest stay consecutive.
+                    for(int index:indices)if(index>=buffers.size())locationOf.put(index,-1);
+                    var routed=indices.headSet(buffers.size());
+                    if(!routed.isEmpty()&&routed.size()!=buffers.size()){
+                        var written=new ArrayList<Integer>();int location=0;
+                        for(int index:routed){written.add(buffers.get(index));locationOf.put(index,location++);}
+                        buffers.clear();buffers.addAll(written);
+                    }
+                }
+            }
+            for(int index:indices){
+                if(locationOf.get(index)>=0)header.append("layout(location=").append(locationOf.get(index)).append(") out ");
+                header.append(directives.getOrDefault("outputType."+index,"vec4")).append(" lumen_legacyOutput").append(index).append(";\n");
+            }
             source=outputs.replaceAll("lumen_legacyOutput$1").replace("gl_FragColor","lumen_legacyOutput0");
             // Partial RGB writes, especially final, must still produce opaque alpha.
             boolean initializesOutputs=Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{").matcher(source).find();
@@ -287,7 +315,7 @@ public final class LegacyShaderCompiler {
             // Translation owns these initializers; consumers need not reverse-engineer
             // their spelling. Typed wrapper outputs can overwrite them with undefined data.
             if(initializesOutputs&&!Pattern.compile("\\b(?:discard|demote|gl_SampleMask)\\b").matcher(source).find())
-                for(int index:indices)if(!typedLocations.containsValue(index))directives.put("lumen.initializedOutput."+index,"true");
+                for(int index:indices)if(!typedLocations.containsValue(index)&&locationOf.get(index)>=0)directives.put("lumen.initializedOutput."+locationOf.get(index),"true");
             if(!typed.isEmpty()){
                 source=source.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)","void lumen_typedOutputMain()");
                 var finish=new StringBuilder("\nvoid main(){lumen_typedOutputMain();");

@@ -34,9 +34,20 @@ public final class TerrainScreen extends LumenScreen {
         boolean launchOverride = System.getProperty("lumen.terrain.occlusion") != null;
         occlusionButton.active = !launchOverride;
         occlusionButton.setTooltip(Tooltip.create(Component.literal(
-                "Experimental: skips terrain regions hidden behind solid terrain while the camera is still. "
-                + "Needs Sodium and Vulkan with shaders off. Does not affect player occlusion."
+                "Experimental: counts solid terrain batches hidden behind terrain while the camera is still. "
+                + "Needs Sodium and Vulkan with shaders off. Add -Dlumen.terrain.occlusionSkip=true to test draw skipping."
                 + (launchOverride ? " Remove -Dlumen.terrain.occlusion from Java arguments to control it here." : " Changes apply immediately."))));
+        if (m.supportsVCacheAffinity()) {
+            boolean requested = m.vCacheAffinityRequested();
+            String mode = requested ? (m.vCacheAffinityEnabled() ? "V-Cache pinning on" : "V-Cache pinning unavailable")
+                    : "System managed";
+            var cpuCores = button("CPU cores: " + mode, left, 133, 300,
+                    () -> perform(() -> m.setVCacheAffinity(!requested)));
+            cpuCores.setTooltip(Tooltip.create(Component.literal(
+                    "Limit Minecraft to the allowed logical CPUs on the CCD with the larger L3 cache. "
+                    + "Applies to the whole game, including the integrated server. "
+                    + "Turning it off restores the previous affinity if Minecraft still uses the mask set here.")));
+        }
         if (message.isBlank()) message = "Changes apply immediately. Hover an option for details.";
     }
 

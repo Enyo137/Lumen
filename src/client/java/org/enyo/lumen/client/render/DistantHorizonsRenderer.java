@@ -1,17 +1,17 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.*;import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.renderpearl.api.pipeline.ShaderSource;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.*;
+import com.mojang.blaze3d.platform.CompareOp;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -44,6 +44,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         final boolean sceneOutput;
         final RenderPipeline pipeline;
         private final List<Identifier> shaderIds;
+        private final NativeCompilation compilation=new NativeCompilation();
         Program(String generation,String name,boolean translucent)throws IOException{
             this.name=name;outputs=LegacyDrawPrograms.outputs(pack.legacy(),List.of(name));sceneOutput=outputs.size()<8;
             legacy=new LegacyDraw(pack,name,outputs,false,false,-1,translucent?17:8);
@@ -58,8 +59,8 @@ final class DistantHorizonsRenderer implements AutoCloseable {
                 .withDepthStencilState(Optional.of(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL,true)))
                 .withVertexBinding(0,LegacyGeometryAdapter.DISTANT_HORIZONS_FORMAT);
             var bindings=BindGroupLayout.builder();
-            if(pack.materials()!=null)for(String sampler:List.of("LumenMaterialTexture","LumenNormalTexture","LumenSpecularTexture"))bindings.withUniform(sampler,UniformType.COMBINED_IMAGE_SAMPLER);
-            if(pack.shadow()!=null)ShadowRenderer.samplers(pack.shadow()).forEach(sampler->bindings.withUniform(sampler,UniformType.COMBINED_IMAGE_SAMPLER));
+            if(pack.materials()!=null)for(String sampler:List.of("LumenMaterialTexture","LumenNormalTexture","LumenSpecularTexture"))bindings.withSampler(sampler);
+            if(pack.shadow()!=null)ShadowRenderer.samplers(pack.shadow()).forEach(bindings::withSampler);
             for(String uniform:List.of("LumenFrame","LumenPass","LumenCamera","LumenWorld","LumenShadow","LumenEnvironment","LumenDistantDraw"))bindings.withUniform(uniform,UniformType.UNIFORM_BUFFER);
             legacy.bindings(bindings,Set.of());
             builder.withBindGroupLayout(bindings.build());
@@ -71,11 +72,16 @@ final class DistantHorizonsRenderer implements AutoCloseable {
             legacy.registerStages(pipeline);
         }
         void compile(){
-            if(NativePipelines.current(pipeline))return;
-            try{NativePipelines.compile(pipeline,()->new LumenPipelineBuilder.Sources(vertexSource(pack,legacy),fragmentSource(legacy),List.of()));}
-            catch(RuntimeException failure){throw new IllegalStateException(name+" shader compilation failed; inspect latest.log.",failure);}
+            if(compilation.valid())return;
+            String vertexSource=vertexSource(pack,legacy),fragmentSource=fragmentSource(legacy);
+            ShaderSource source=(id,type)->type==ShaderType.VERTEX?vertexSource:type==ShaderType.FRAGMENT?fragmentSource:null;
+            if(!RenderSystem.getDevice().precompilePipeline(pipeline,source).isValid())throw new IllegalStateException(name+" shader compilation failed; inspect latest.log.");
+            compilation.compiled();
         }
-        void retire(){LegacyGraphicsStages.unregister(pipeline);NativePipelines.retire(pipeline);}
+        void retire(){
+            var device=RenderSystem.tryGetDevice();
+            if(device!=null&&((GpuDeviceAccessor)device).lumen$getBackend() instanceof NativePipelineCache cache)cache.lumen$retire(pipeline,shaderIds);
+        }
     }
 
     /** Null unless the pack ships dh_terrain; dh_water falls back to it, as in Iris. */
@@ -126,7 +132,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
             var draw=draws.get(i);
             pass.setUniform("LumenDistantDraw",origins.slice((long)i*originStride,16));
             pass.setVertexBuffer(0,draw.vertices().slice());
-            pass.setIndexBuffer(draw.indices(),com.mojang.renderpearl.api.pipeline.IndexType.INT);
+            pass.setIndexBuffer(draw.indices(),com.mojang.blaze3d.IndexType.INT);
             pass.drawIndexed(draw.indexCount(),1,0,0,0);
         }
     }

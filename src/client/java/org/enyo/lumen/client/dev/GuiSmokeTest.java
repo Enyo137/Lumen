@@ -11,11 +11,22 @@ import org.enyo.lumen.client.LumenClient;
 import org.enyo.lumen.client.LumenShaderManager;
 import org.enyo.lumen.client.gui.LumenPackScreen;
 import org.enyo.lumen.client.gui.LumenOptionsScreen;
+import org.enyo.lumen.client.gui.LumenSettingsScreen;
+import org.enyo.lumen.client.gui.TerrainScreen;
 
 /** Exercises visible widgets and their actual actions in an isolated client. */
 public final class GuiSmokeTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         if (!FabricLoader.getInstance().isDevelopmentEnvironment() || !Boolean.getBoolean("lumen.guiSmokeTest")) return;
+        context.setScreen(() -> new TerrainScreen(null));
+        context.runOnClient(client -> {
+            boolean cpuCoresVisible = client.gui.screen().children().stream().anyMatch(
+                    widget -> widget instanceof Button button && button.getMessage().getString().startsWith("CPU cores: "));
+            if (cpuCoresVisible != LumenShaderManager.INSTANCE.supportsVCacheAffinity()) {
+                throw new AssertionError("CPU cores control does not match the supported topology");
+            }
+            LumenClient.LOGGER.info("LUMEN_CPU_CORES_UI: PASS (control visible={})", cpuCoresVisible);
+        });
         if (FabricLoader.getInstance().isModLoaded("sodium")) {
             context.runOnClient(client -> {
                 try {
@@ -29,7 +40,7 @@ public final class GuiSmokeTest implements FabricClientGameTest {
                         catch (Exception e) { throw new AssertionError(e); }
                     }).findFirst().orElseThrow(() -> new AssertionError("Missing Lumen Sodium section"));
                     var pages = (java.util.List<?>) lumen.getClass().getMethod("pages").invoke(lumen);
-                    if (pages.size() != 1) throw new AssertionError("Expected only the Shader Packs page");
+                    if (pages.size() != 2) throw new AssertionError("Expected Shader Packs and Settings pages");
                 } catch (Exception e) { throw new AssertionError(e); }
             });
             context.waitTicks(4);
@@ -40,12 +51,16 @@ public final class GuiSmokeTest implements FabricClientGameTest {
                     for (Object mod : (java.util.List<?>) config.getClass().getMethod("getModOptions").invoke(config)) {
                         if (!mod.getClass().getMethod("configId").invoke(mod).equals("lumen")) continue;
                         Screen parent = client.gui.screen();
+                        var destinations = new java.util.HashSet<Class<?>>();
                         for (Object page : (java.util.List<?>) mod.getClass().getMethod("pages").invoke(mod)) {
                             @SuppressWarnings("unchecked") var open = (java.util.function.Consumer<Screen>) page.getClass().getMethod("currentScreenConsumer").invoke(page);
                             open.accept(parent);
-                            if (!(client.gui.screen() instanceof LumenPackScreen)) throw new AssertionError("Sidebar page did not open");
+                            destinations.add(client.gui.screen().getClass());
                             client.gui.screen().onClose();
                             if (client.gui.screen() != parent) throw new AssertionError("Sidebar return failed");
+                        }
+                        if (!destinations.equals(java.util.Set.of(LumenPackScreen.class, LumenSettingsScreen.class))) {
+                            throw new AssertionError("Sodium sidebar opened the wrong Lumen settings pages");
                         }
                     }
                 } catch (Exception e) { throw new AssertionError(e); }

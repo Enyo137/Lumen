@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -80,7 +80,7 @@ public final class LegacyMeshProof {
         for(float value:new float[]{-1,-1,0,3,-1,0,-1,3,0})data.putFloat(value);data.flip();
         var vertices=RenderSystem.getDevice().createBuffer(()->"Solas wind proof",GpuBuffer.USAGE_VERTEX,data);
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Solas wind continuity",scene.getColorTextureView(),java.util.Optional.of(new org.joml.Vector4f()))){
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));pass.setVertexBuffer(0,vertices.slice());pass.draw(3,1,0,0);
+            pass.setPipeline(program.pipeline);pass.setVertexBuffer(0,vertices.slice());pass.draw(3,1,0,0);
         }
         return ()->{program.retire();vertices.close();};
     }
@@ -99,13 +99,15 @@ public final class LegacyMeshProof {
     }
     private static AutoCloseable draw(NativeShaderPack pack,TextureTarget scene,int mode,boolean oldOrigin,int batch){
         boolean sodium=mode==2;
-        var format=sodium?com.mojang.renderpearl.api.vertex.VertexFormat.builder(0)
+        var format=sodium?com.mojang.blaze3d.vertex.VertexFormat.builder(0)
             .addAttribute("a_Position",GpuFormat.RG32_UINT).addAttribute("a_Color",GpuFormat.RGBA8_UNORM)
             .addAttribute("a_TexCoord",GpuFormat.RG16_UINT).addAttribute("a_LightAndData",GpuFormat.RGBA8_UINT).build():mode==3?DefaultVertexFormat.ENTITY:DefaultVertexFormat.BLOCK;
         var graph=new ComputeGraph(new NativeShaderPack("mesh","mesh",1,java.util.Map.of(),java.util.Map.of(),List.of(),"",java.util.Map.of(),java.util.Map.of(),java.util.Map.of(),java.util.Set.of(),false,null,null,java.util.Map.of(),null,java.util.Map.of(),null,pack.legacy(),pack.buffers()));
         String mesh=LegacyMeshAttributes.source(format,sodium);
         if(oldOrigin)mesh=mesh.replace("uint first=lumen_quadFirst();","uint first=uint(gl_VertexIndex)&~3u;");
-        String vertex="#version 450\n"+(sodium?"layout(push_constant) uniform StampSlice {layout(offset=64) uint lumenVertexBase;layout(offset=68) uint lumenQuadOrigin;};const float u_TexCoordShrink=0;\n":"in vec3 Position;in vec4 Color;in vec2 UV0;in ivec2 UV2;\n")+mesh+"\nflat out vec4 proof;void main(){LumenQuadAttributes q=lumen_quadAttributes();"+
+        String vertex="#version 450\n"+(sodium?"layout(push_constant) uniform StampSlice {layout(offset=64) uint lumenVertexBase;layout(offset=68) uint lumenQuadOrigin;};const float u_TexCoordShrink=0;\n":mode==3?"in vec3 Position;in vec4 Color;in vec2 UV0;in ivec2 UV1;in ivec2 UV2;in vec3 Normal;\n"
+            // Every attribute of the format, in order: Minecraft 26.2's Vulkan rebind counts declared inputs (see LumenVertexInputs).
+            :"in vec3 Position;in vec4 Color;in vec2 UV0;in ivec2 UV2;\n")+mesh+"\nflat out vec4 proof;void main(){LumenQuadAttributes q=lumen_quadAttributes();"+
             (mode==0||mode==3?"proof=vec4(q.normal.z,q.tangent.x,q.midUV.x,q.center.x);":mode==1?"uint state=lumen_quadState();proof=vec4(float(state&255u)/255.0,float(state>>8)/255.0,vec2(UV2)/255.0);":"uint state=lumen_quadState();proof=vec4(float(state&255u)/255.0,float(state>>8)/255.0,q.normal.z,q.midUV.x);")+
             "gl_Position=vec4("+(sodium?"lumen_quadPosition(uint(gl_VertexIndex))":"Position")+".xy,0,1);}";
         if(sodium)vertex=LegacyMeshAttributes.drawParameters(vertex);
@@ -145,10 +147,10 @@ public final class LegacyMeshProof {
         GpuBuffer commands=null;
         if(batch==2){var commandData=ByteBuffer.allocateDirect(20).order(ByteOrder.nativeOrder()).putInt(6).putInt(1).putInt(0).putInt(first).putInt(0);commandData.flip();commands=RenderSystem.getDevice().createBuffer(()->"Misaligned Sodium indirect command",GpuBuffer.USAGE_INDIRECT_PARAMETERS,commandData);}
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Lumen legacy quad read",scene.getColorTextureView(),java.util.Optional.of(new org.joml.Vector4f()))){
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));pass.setVertexBuffer(0,vertices.slice(4,(prefix+8)*stride));
+            pass.setPipeline(program.pipeline);pass.setVertexBuffer(0,vertices.slice(4,(prefix+8)*stride));
             if(mode==0)pass.draw(3,1,first,0);
             else{
-                pass.setIndexBuffer(indices,com.mojang.renderpearl.api.pipeline.IndexType.INT);
+                pass.setIndexBuffer(indices,com.mojang.blaze3d.IndexType.INT);
                 if(batch==2)pass.drawIndexedIndirect(commands.slice(),1);
                 else if(batch==1){var commandData=ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder()).asIntBuffer();commandData.put(0).put(6).put(first).flip();pass.multiDrawIndexed(commandData,1,0,1);}
                 else pass.drawIndexed(3,1,0,first,0);

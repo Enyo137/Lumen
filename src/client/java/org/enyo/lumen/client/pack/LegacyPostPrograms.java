@@ -92,7 +92,7 @@ public final class LegacyPostPrograms {
                 var imageSamplers=LegacyResources.samplers(legacy.properties());
                 for(var sampler:compute.samplers().entrySet()){
                     String key=sampler.getKey();if(images.containsKey(key)||imageSamplers.containsKey(key))continue;
-                    String texture=LegacyTextureInputs.override(legacy,name,key,sampler.getValue());
+                    String texture=overridden(passes,key,sampler.getValue())?null:LegacyTextureInputs.override(legacy,name,key,sampler.getValue());
                     if(texture!=null){computeInputs.put(key,LegacyTextureInputs.load("legacy_"+name+"_"+key,texture,reader,textures));continue;}
                     if(key.equals("noisetex")){computeInputs.put(key,LegacyResources.noise(legacy,textures));continue;}
                     if(sampler.getValue().matches("[iu]?sampler[13]D")){computeInputs.put(key,LegacyTextureInputs.empty(sampler.getValue(),textures));continue;}
@@ -115,7 +115,7 @@ public final class LegacyPostPrograms {
             for(var sampler:samplers.entrySet()){
                 String key=sampler.getKey();
                 if(legacy.properties().containsKey("image."+key)||LegacyResources.samplers(legacy.properties()).containsKey(key))continue;
-                String texture=LegacyTextureInputs.override(legacy,name,key,sampler.getValue());
+                String texture=overridden(passes,key,sampler.getValue())?null:LegacyTextureInputs.override(legacy,name,key,sampler.getValue());
                 if(texture==null&&key.equals("noisetex")){inputs.put(key,LegacyResources.noise(legacy,textures));continue;}
                 if(texture!=null){
                     inputs.put(key,LegacyTextureInputs.load("legacy_"+name+"_"+key,texture,reader,textures));continue;
@@ -155,6 +155,22 @@ public final class LegacyPostPrograms {
     private static NativeShaderPack.Target target(){return new NativeShaderPack.Target("RGBA16_FLOAT",1,0,0,false,false,false,List.of(0f,0f,0f,1f));}
     private static String bridge(LegacyShaderCompiler.Program program,boolean vertex,LegacyExpressions expressions)throws IOException {
         return bridge(program,vertex,expressions,Map.of(),true);
+    }
+    /**
+     * Iris stops applying a texture.&lt;stage&gt;.colortexN override once an earlier post pass has
+     * written that buffer. Bliss binds blue noise to colortex6 for its early composites, then
+     * writes bloom into colortex6 and reads it back in composite8-10; overriding those reads
+     * fed red/green noise into the bloom and tinted every dark scene olive.
+     */
+    static boolean overridden(List<NativeShaderPack.Pass> earlier,String sampler,String type){
+        // Matches Iris's CustomTextureSamplerInterceptor (deactivatedOverrides = colortexN/legacy names
+        // flipped at least once). Only 2D samplers can read the buffer, so 1D/3D overrides that reuse a
+        // colortex name (Photon's 3D noise as colortex0) keep their texture.
+        if(!type.matches("[iu]?sampler2D"))return false;
+        String source=LegacyProgramInputs.fullscreenSource(sampler,type);
+        if(source==null||!source.startsWith("colortex"))return false;
+        for(var pass:earlier)if(!pass.name().equals("legacyScene")&&pass.outputs().contains(source))return true;
+        return false;
     }
     public static String bridge(LegacyShaderCompiler.Program program,boolean vertex,LegacyExpressions expressions,Map<String,String> additionalAliases,boolean fullscreen)throws IOException {
         var aliases=new HashMap<>(Map.ofEntries(
@@ -216,6 +232,12 @@ public final class LegacyPostPrograms {
             Map.entry("gbufferProjection","lumen_legacyProjection(lumenLegacyCamera.projection)"),Map.entry("gbufferProjectionInverse","inverse(lumen_legacyProjection(lumenLegacyCamera.projection))"),
             Map.entry("dhProjection","lumenLegacyExtras.dhProjection"),Map.entry("dhProjectionInverse","lumenLegacyExtras.dhProjectionInverse"),Map.entry("dhPreviousProjection","lumenLegacyExtras.dhPreviousProjection"),
             Map.entry("dhNearPlane","lumenLegacyExtras.distantPlanes.x"),Map.entry("dhFarPlane","lumenLegacyExtras.distantPlanes.y"),
+            Map.entry("playerLookVector","lumenLegacyExtras.playerLook.xyz"),Map.entry("playerBodyVector","lumenLegacyExtras.playerBody.xyz"),
+            Map.entry("cloudTime","lumenLegacyExtras.playerLook.w"),Map.entry("rainfall","lumenLegacyExtras.playerBody.w"),
+            Map.entry("biome","int(lumenLegacyExtras.biomeInputs.x)"),Map.entry("biome_category","int(lumenLegacyExtras.biomeInputs.y)"),
+            Map.entry("biome_precipitation","int(lumenLegacyExtras.biomeInputs.z)"),Map.entry("temperature","lumenLegacyExtras.biomeInputs.w"),
+            // Modern fog is always linear; Iris reports GL_LINEAR.
+            Map.entry("fogMode","9729"),
             Map.entry("modelViewMatrix","lumenLegacyCamera.viewRotation"),Map.entry("projectionMatrix","lumen_legacyProjection(lumenLegacyCamera.projection)"),Map.entry("modelViewMatrixInverse","lumenLegacyCamera.inverseViewRotation"),Map.entry("projectionMatrixInverse","inverse(lumen_legacyProjection(lumenLegacyCamera.projection))"),
             Map.entry("gbufferPreviousProjection","lumen_legacyProjection(lumenLegacyCamera.previousProjection)"),Map.entry("gbufferModelView","lumenLegacyCamera.viewRotation"),
             Map.entry("gbufferModelViewInverse","lumenLegacyCamera.inverseViewRotation"),Map.entry("gbufferPreviousModelView","lumenLegacyCamera.previousViewRotation"),
@@ -226,6 +248,8 @@ public final class LegacyPostPrograms {
             aliases.put("lumen_gl_ProjectionMatrix",FULLSCREEN_PROJECTION);
         }
         aliases.putAll(additionalAliases);
+        // Iris's core-profile normalMatrix is the same matrix as compatibility gl_NormalMatrix in each context.
+        aliases.putIfAbsent("normalMatrix",aliases.get("lumen_gl_NormalMatrix"));
         String source=program.source().replaceAll("layout\\s*\\(std140\\)\\s*uniform\\s+LumenLegacyUniforms\\s*\\{[^}]*};","");
         var samplerDeclarations=SAMPLER_DECLARATION.matcher(source);
         var samplerHeader=new StringBuilder();var body=new StringBuilder(source.length());

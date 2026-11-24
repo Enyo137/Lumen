@@ -22,19 +22,34 @@ final class CrowdShaderInputs {
         };
     }
 
+    /** Minecraft 26.2: gl_InstanceID on OpenGL, gl_InstanceIndex under glslang's Vulkan semantics (vanilla also maps one to the other). */
+    private static final String INSTANCE = "#ifdef VULKAN\n#define LUMEN_CROWD_INSTANCE gl_InstanceIndex\n#else\n#define LUMEN_CROWD_INSTANCE gl_InstanceID\n#endif\n";
+
+    /**
+     * Every crowd mesh is in the entity vertex format, and every attribute of it must be declared, in
+     * format order, even when unused: Minecraft 26.2's Vulkan backend (IntermediaryShaderModule.rebind)
+     * numbers vertex inputs by counting only the format attributes the shader declares, while the
+     * pipeline's vertex layout keeps every attribute at its format index. Leaving one out shifts every
+     * later input onto the wrong data (packs' wrapped item/entity shaders drew nothing: UV0 read Color).
+     */
+    private static final String ATTRIBUTES = """
+            in vec3 Position;
+            in vec4 Color;      // unused (instance tint)
+            in vec2 UV0;
+            in ivec2 UV1;       // item: x = tint layer + 1, 0 = untinted; player: unused
+            in ivec2 UV2;       // player/glint: x = part index; item: unused
+            in vec3 Normal;
+            """;
+
     private static final String SIGNATURE =
             "void lumen_crowdInputs(out vec3 position, out vec4 color, out vec2 uv0, out ivec2 overlay, out ivec2 light, out vec3 normal)";
 
     /** crowd_instanced_item.vsh. */
-    private static final String ITEM = """
-            layout(location = 0) in vec3 Position;   // item-space quad position
-            layout(location = 2) in vec2 UV0;
-            layout(location = 3) in ivec2 UV1;       // x = tint layer + 1, 0 = untinted
-            layout(location = 6) in vec3 Normal;     // the quad direction's unit vector
+    private static final String ITEM = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             """ + SIGNATURE + """
              {
-                int base = gl_InstanceIndex * ACTORBOT_STRIDE;
+                int base = LUMEN_CROWD_INSTANCE * ACTORBOT_STRIDE;
                 vec4 local = vec4(Position, 1.0);
                 position = vec3(dot(texelFetch(ActorbotInstances, base), local),
                                 dot(texelFetch(ActorbotInstances, base + 1), local),
@@ -54,16 +69,12 @@ final class CrowdShaderInputs {
             """;
 
     /** crowd_instanced_player.vsh (bodies, armour, trims, capes, shields). */
-    private static final String PLAYER = """
-            layout(location = 0) in vec3 Position;   // part-local position
-            layout(location = 2) in vec2 UV0;        // texture UV in [0,1]
-            layout(location = 4) in ivec2 UV2;       // x = part index
-            layout(location = 5) in vec3 Normal;     // part-local face normal
+    private static final String PLAYER = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             uniform samplerBuffer ActorbotPoses;
             """ + SIGNATURE + """
              {
-                int base = gl_InstanceIndex * ACTORBOT_STRIDE;
+                int base = LUMEN_CROWD_INSTANCE * ACTORBOT_STRIDE;
                 vec4 atlas = texelFetch(ActorbotInstances, base);
                 vec4 lightOverlay = texelFetch(ActorbotInstances, base + 1);
                 color = texelFetch(ActorbotInstances, base + 2);
@@ -89,15 +100,12 @@ final class CrowdShaderInputs {
             """;
 
     /** crowd_instanced_glint.vsh (vanilla glint reads Position and UV0 only). */
-    private static final String GLINT = """
-            layout(location = 0) in vec3 Position;   // part-local position
-            layout(location = 2) in vec2 UV0;        // texture UV in [0,1]
-            layout(location = 4) in ivec2 UV2;       // x = part index
+    private static final String GLINT = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             uniform samplerBuffer ActorbotPoses;
             """ + SIGNATURE + """
              {
-                int base = gl_InstanceIndex * ACTORBOT_STRIDE;
+                int base = LUMEN_CROWD_INSTANCE * ACTORBOT_STRIDE;
                 vec4 atlas = texelFetch(ActorbotInstances, base);
                 int part = int(atlas.w) * ACTORBOT_POSE_STRIDE + UV2.x * 6;
                 vec4 local = vec4(Position, 1.0);

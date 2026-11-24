@@ -1,8 +1,7 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.util.ShaderCompileException;
-import net.minecraft.client.renderer.ShaderDefines;
-import org.enyo.lumen.client.pack.LegacyShaderCompiler.Stage;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.vulkan.glsl.*;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
@@ -14,14 +13,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Stores immutable, unlinked SPIR-V; every consumer gets its own copy to link.
+ * Stores immutable, unlinked SPIR-V; every consumer gets its own rebindable module.
  * Like Iris, GLSL is compiled on a worker pool ahead of the render thread, which then
  * only links the finished modules. Identical sources compile once, even while in flight.
  */
 public final class ShaderBinaryCache {
     private static ShaderBinaryCache runtime;
     public static ShaderBinaryCache runtime(){
-        Path directory=net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("cache/lumen/spirv-mc26.3-v1");
+        Path directory=net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("cache/lumen/spirv-mc26.2-v1");
         if(runtime==null||!runtime.directory.equals(directory))runtime=new ShaderBinaryCache(directory);
         return runtime;
     }
@@ -29,6 +28,8 @@ public final class ShaderBinaryCache {
     private static final int WORKERS=Math.clamp(Math.min(8,(Runtime.getRuntime().availableProcessors()+1)/2),1,Runtime.getRuntime().availableProcessors());
     private static final ExecutorService COMPILERS=Executors.newFixedThreadPool(WORKERS,
         Thread.ofPlatform().daemon().priority(Thread.NORM_PRIORITY-1).name("Lumen shader compiler-",0).factory());
+    // Each worker owns a compiler; shaderc compiler objects are not shared between threads.
+    private static final ThreadLocal<GlslCompiler> GRAPHICS=ThreadLocal.withInitial(GlslCompiler::new);
     private final Path directory;
     private final Map<String,CompletableFuture<byte[]>> pending=new ConcurrentHashMap<>();
     private final AtomicInteger writes=new AtomicInteger();
@@ -39,32 +40,24 @@ public final class ShaderBinaryCache {
     /** Shaders compiled on the worker pool rather than the render thread. */
     public long prewarmed(){return prewarmed.get();}
     public static int workers(){return WORKERS;}
-    /** The compile pool, also used for whole-pipeline compilation. */
-    public static Executor executor(){return COMPILERS;}
     /** Runs CPU-only shader preparation (source translation) on the compile pool. */
     public static CompletableFuture<Void> submit(Runnable task){return CompletableFuture.runAsync(task,COMPILERS);}
+    public static java.util.concurrent.Executor executor(){return COMPILERS;}
     /** Waits for background preparation; failures are left for the caller's own synchronous attempt to report. */
     public static void await(CompletableFuture<?> task){
         if(task==null)return;
         try{task.join();}catch(CompletionException|CancellationException ignored){}
     }
-    private static String computeKey(String source){return HexFormat.of().formatHex(digest(("mc26.3-compute-vulkan1.2-v2\n"+source).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
-    // Versioned with LumenShaderCompiler's options; defines and reachable include text are part of the input.
-    private static String graphicsKey(Stage stage,String source,ShaderDefines defines,Map<String,String> includes){
-        var input=new StringBuilder("mc26.3-glsl-v1\n").append(stage).append('\n').append(new TreeMap<>(defines.values())).append(new TreeSet<>(defines.flags())).append('\n');
-        input.append(LumenIncludes.closure(includes,source)).append('\n').append(source);
-        return HexFormat.of().formatHex(digest(input.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    }
+    private static String computeKey(String source){return HexFormat.of().formatHex(digest(("mc26.2-compute-vulkan1.2-v2\n"+source).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+    // Version the key alongside Minecraft's compiler flags/global defines.
+    private static String graphicsKey(ShaderType type,String source){return HexFormat.of().formatHex(digest(("mc26.2-glsl-v1\n"+type+"\n"+source).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
 
     /** Starts compiling a graphics stage exactly as {@link #compile} would; completes immediately when cached. */
-    public CompletableFuture<?> prewarm(String name,String source,Stage stage,ShaderDefines defines){
-        var includes=LumenIncludes.snapshot();
-        String key=graphicsKey(stage,source,defines,includes);Path file=directory.resolve(key+".spv");
+    public CompletableFuture<?> prewarm(String name,String source,ShaderType type){
+        String key=graphicsKey(type,source);Path file=directory.resolve(key+".spv");
         return schedule(key,file,()->{
-            ByteBuffer bytes=null;
-            try{bytes=LumenShaderCompiler.compile(name,source,stage,defines,includes);return payload(bytes);}
+            try(var module=GRAPHICS.get().createIntermediary(name,source,type)){return payload(module.spirv());}
             catch(ShaderCompileException e){throw new CompletionException(e);}
-            finally{MemoryUtil.memFree(bytes);}
         });
     }
     public CompletableFuture<?> prewarmCompute(String name,String source){
@@ -98,20 +91,27 @@ public final class ShaderBinaryCache {
         if(bytes.remaining()<=8*1024*1024-32)store(file,payload(bytes));
         return bytes;
     }
-    /** Unlinked SPIR-V for one graphics stage; the caller owns (and frees) the returned buffer. */
-    public ByteBuffer compile(String name,String source,Stage stage,ShaderDefines defines)throws ShaderCompileException{
-        var includes=LumenIncludes.snapshot();
-        String key=graphicsKey(stage,source,defines,includes);
+    public IntermediaryShaderModule compile(GlslCompiler compiler,String name,String source,ShaderType type)throws ShaderCompileException{
+        String key=graphicsKey(type,source);
         Path file=directory.resolve(key+".spv");
         byte[] payload=take(key);boolean fresh=payload!=null;
         if(payload==null)payload=read(file);
-        if(payload!=null&&ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt()==0x07230203){
-            (fresh?misses:hits).incrementAndGet();return MemoryUtil.memAlloc(payload.length).put(payload).flip();
+        if(payload!=null){
+            ByteBuffer bytes=MemoryUtil.memAlloc(payload.length);bytes.put(payload).flip();
+            try{
+                var module=IntermediaryShaderModule.createFromSpirv(name,bytes);
+                // Rehydrate the same interface adjustments as a fresh native compile.
+                if(source.contains("#define LUMEN_STORAGE 1"))LumenStorageReflection.separate(module);
+                if(type==ShaderType.FRAGMENT&&source.contains("#define LUMEN_NATIVE 1"))LumenOutputLocations.restore(module,source);
+                (fresh?misses:hits).incrementAndGet();return module;
+            }
+            catch(ShaderCompileException|RuntimeException e){MemoryUtil.memFree(bytes);/* Recompile below. */}
         }
         misses.incrementAndGet();
-        var bytes=LumenShaderCompiler.compile(name,source,stage,defines,includes);
-        if(bytes.remaining()<8*1024*1024-32)store(file,payload(bytes));
-        return bytes;
+        var module=compiler.createIntermediary(name,source,type);
+        var original=module.spirv();
+        if(original!=null&&original.remaining()<8*1024*1024-32)store(file,payload(original));
+        return module;
     }
     private static byte[] payload(ByteBuffer spirv){byte[] payload=new byte[spirv.remaining()];spirv.duplicate().get(payload);return payload;}
     /** A missing, damaged or unwritable cache never prevents loading. */

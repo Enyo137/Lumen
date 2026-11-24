@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.crowd;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import net.minecraft.resources.Identifier;
 
 /** Static geometry drawn once per instance, with ACTORBOT_STRIDE texels of instance data each. */

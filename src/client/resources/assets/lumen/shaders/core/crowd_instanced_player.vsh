@@ -1,24 +1,37 @@
 #version 330
-#extension GL_ARB_separate_shader_objects : require
+
+// Minecraft 26.2 compiles GLSL natively on OpenGL (gl_InstanceID) and through glslang with Vulkan
+// semantics on Vulkan (gl_InstanceIndex). Instances are drawn with first instance 0, so both agree.
+#ifdef VULKAN
+#define LUMEN_INSTANCE gl_InstanceIndex
+#else
+#define LUMEN_INSTANCE gl_InstanceID
+#endif
+
+// Glint and decal layers redraw their piece with depth EQUAL from a different shader: both must
+// compute exactly the same position (Vulkan's compiler may otherwise contract the math differently).
+invariant gl_Position;
 
 // Vanilla core/entity.vsh, except that the per-vertex inputs a player's draw would compute on
 // the CPU (posed position and normal, light, overlay, tint and skin UV) are derived here from a
 // static part-local mesh and per-instance data. All outputs match entity.vsh.
 
-#if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
-#include <minecraft:light.glsl>
+#if !defined(LUMEN_GLINT_PASS) && (defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING))
+#moj_import <minecraft:light.glsl>
 #endif
-#include <minecraft:fog.glsl>
-#include <minecraft:dynamictransforms.glsl>
-#include <minecraft:projection.glsl>
-#include <minecraft:sample_lightmap.glsl>
+#moj_import <minecraft:fog.glsl>
+#moj_import <minecraft:dynamictransforms.glsl>
+#moj_import <minecraft:projection.glsl>
+#ifndef LUMEN_GLINT_PASS
+#moj_import <minecraft:sample_lightmap.glsl>
+#endif
 
-layout(location = 0) in vec3 Position;   // part-local position
-layout(location = 1) in vec4 Color;      // unused (instance tint)
-layout(location = 2) in vec2 UV0;        // skin UV in [0,1]
-layout(location = 3) in ivec2 UV1;       // unused (instance overlay)
-layout(location = 4) in ivec2 UV2;       // x = part index
-layout(location = 5) in vec3 Normal;     // part-local face normal
+in vec3 Position;   // part-local position
+in vec4 Color;      // unused (instance tint)
+in vec2 UV0;        // skin UV in [0,1]
+in ivec2 UV1;       // unused (instance overlay)
+in ivec2 UV2;       // x = part index
+in vec3 Normal;     // part-local face normal
 
 // Per instance, ACTORBOT_STRIDE texels:
 //   0: atlas origin (xy), scale (z), pose record index (w)
@@ -30,6 +43,7 @@ layout(location = 5) in vec3 Normal;     // part-local face normal
 uniform samplerBuffer ActorbotInstances;
 uniform samplerBuffer ActorbotPoses;
 
+#ifndef LUMEN_GLINT_PASS
 #if !defined(NO_OVERLAY) && !defined(OIT_ALPHA_ONLY)
 uniform sampler2D Sampler1;
 #endif
@@ -37,32 +51,35 @@ uniform sampler2D Sampler1;
 #if !defined(EMISSIVE) && !defined(OIT_ALPHA_ONLY)
 uniform sampler2D Sampler2;
 #endif
+#endif
 
-layout(location = 0) out float sphericalVertexDistance;
-layout(location = 1) out float cylindricalVertexDistance;
+out float sphericalVertexDistance;
+out float cylindricalVertexDistance;
 
+#ifndef LUMEN_GLINT_PASS
 #ifdef PER_FACE_LIGHTING
-layout(location = 2) out vec4 vertexPerFaceColorBack;
-layout(location = 3) out vec4 vertexPerFaceColorFront;
+out vec4 vertexPerFaceColorBack;
+out vec4 vertexPerFaceColorFront;
 #else
-layout(location = 2) out vec4 vertexColor;
+out vec4 vertexColor;
 #endif
 
 #ifndef EMISSIVE
-layout(location = 4) out vec4 lightMapColor;
+out vec4 lightMapColor;
 #endif
 
 #ifndef NO_OVERLAY
-layout(location = 5) out vec4 overlayColor;
+out vec4 overlayColor;
+#endif
 #endif
 
-layout(location = 6) out vec2 texCoord0;
+out vec2 texCoord0;
 #ifdef GLINT
-layout(location = 7) out vec2 texCoordGlint;
+out vec2 texCoordGlint;
 #endif
 
 void main() {
-    int base = gl_InstanceIndex * ACTORBOT_STRIDE;
+    int base = LUMEN_INSTANCE * ACTORBOT_STRIDE;
     vec4 atlas = texelFetch(ActorbotInstances, base);
     vec4 lightOverlay = texelFetch(ActorbotInstances, base + 1);
     vec4 tint = texelFetch(ActorbotInstances, base + 2);
@@ -87,6 +104,16 @@ void main() {
     sphericalVertexDistance = fog_spherical_distance(position);
     cylindricalVertexDistance = fog_cylindrical_distance(position);
 
+#ifdef LUMEN_GLINT_PASS
+    // Vanilla glint.vsh over this piece: same vertex shader as the piece, so depth EQUAL holds exactly.
+#ifdef ACTORBOT_SEPARATE_V_SCALE
+    // Over a patterned shield the glint samples through the shield sprite's mapping (origin, U scale, V scale in texel 3).
+    vec2 uv = atlas.xy + UV0 * vec2(atlas.z, texelFetch(ActorbotInstances, base + 3).x);
+#else
+    vec2 uv = UV0;
+#endif
+    texCoord0 = (TextureMat * vec4(uv, 0.0, 1.0)).xy;
+#else
 #ifdef PER_FACE_LIGHTING
     vec2 lightDir = minecraft_compute_light(Light0_Direction, Light1_Direction, normal);
     vertexPerFaceColorBack = minecraft_mix_light_separate(-lightDir, tint);
@@ -114,6 +141,7 @@ void main() {
 
 #ifdef APPLY_TEXTURE_MATRIX
     texCoord0 = (TextureMat * vec4(texCoord0, 0.0, 1.0)).xy;
+#endif
 #endif
 
 #ifdef GLINT

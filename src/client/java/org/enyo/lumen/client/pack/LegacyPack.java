@@ -95,7 +95,8 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         properties=activeProperties;
         for(String type:List.of("block","entity","item"))for(var entry:LegacyResources.properties(reader,values,dimension,type+".properties",shaderMacros).entrySet())if(entry.getKey().startsWith(type+"."))activeProperties.put("legacy."+entry.getKey(),entry.getValue());
         var programs=new LinkedHashMap<String,LegacyShaderCompiler.Program>();
-        String distantMacros=org.enyo.lumen.client.compat.DistantHorizonsCompat.macros();
+        // Iris feature flags join the DH macros: both are environment defines ahead of each program.
+        String distantMacros=org.enyo.lumen.client.compat.DistantHorizonsCompat.macros()+IrisFeatures.macros(properties);
         var translations=new LinkedHashMap<String,java.util.concurrent.CompletableFuture<LegacyShaderCompiler.Program>>();
         int translationWindow=org.enyo.lumen.client.render.ShaderBinaryCache.workers();
         var timing=org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED?new org.enyo.lumen.client.dev.TranslationTimings():null;
@@ -121,6 +122,8 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         if(timing!=null)timing.report(fileName,dimension);
         } finally { translations.values().forEach(future->future.cancel(false)); }
         var blockers=new ArrayList<String>();
+        var missingFeatures=IrisFeatures.missingRequired(properties);
+        if(!missingFeatures.isEmpty())blockers.add("required Iris features "+String.join(", ",missingFeatures));
         for(String name:programNames()){
             if(programs.containsKey(name+".tcs")!=programs.containsKey(name+".tes"))blockers.add(name+": tessellation requires both .tcs and .tes");
             if((programs.containsKey(name+".gsh")||programs.containsKey(name+".tcs")||programs.containsKey(name+".tes"))&&(!programs.containsKey(name+".vsh")||!programs.containsKey(name+".fsh")))blockers.add(name+": extra graphics stages require vertex and fragment programs");

@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.dev;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTexture;
 import java.nio.*;
 import java.util.*;
 import java.util.concurrent.atomic.*;
@@ -35,7 +35,7 @@ public final class AdvancedShadowSmokeTest implements FabricClientGameTest {
             context.waitTicks(6);baseline=verify(context,true,true,true);
             world.getServer().runOnServer(server->server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"tp @e[type=pig] "+(origin.getX()-2)+" "+origin.getY()+" "+(origin.getZ()-4)));
             world.getConnection().waitForClientboundPackets();context.waitTicks(8);var moved=verify(context,true,true,true);
-            if(Math.abs(moved.entityX-baseline.entityX)<5)throw new AssertionError("Moving off-camera entity did not move its shadow");
+            if(Math.abs(moved.entityX-baseline.entityX)<5)throw new AssertionError("Moving off-camera entity did not move its shadow: "+baseline.entityX+" -> "+moved.entityX);
             var reload=context.computeOnClient(c->c.reloadResourcePacks());context.waitFor(c->reload.isDone(),400);reload.join();context.waitFor(c->c.gui.overlay()==null,400);
             context.waitTicks(8);verify(context,true,true,true);
             context.runOnClient(c->{try{LumenShaderManager.INSTANCE.reload();}catch(Exception e){throw new AssertionError(e);}});context.waitTicks(6);verify(context,true,true,true);

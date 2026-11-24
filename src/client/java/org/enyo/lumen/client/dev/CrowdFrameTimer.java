@@ -42,7 +42,15 @@ public final class CrowdFrameTimer {
     private static final Series FRAME = new Series(), LOOP = new Series();
     private static final List<GarbageCollectorMXBean> GCS = ManagementFactory.getGarbageCollectorMXBeans();
     private static final List<Slow> SLOWEST = new ArrayList<>();
+    private static final long SLOW_NANOS = Long.getLong("lumen.real.slowMs", 40) * 1_000_000L;
     private static boolean recording;
+    /** -Dlumen.real.jfr: each slow loop becomes a JFR event, so its samples can be picked out afterwards. */
+    private static final boolean MARK_SLOW = System.getProperty("lumen.real.jfr") != null;
+    private static long loopStartEpochNanos;
+    private static long epochNanos() { java.time.Instant i = java.time.Instant.now(); return i.getEpochSecond() * 1_000_000_000L + i.getNano(); }
+
+    @jdk.jfr.Name("lumen.SlowLoop") @jdk.jfr.Label("Slow game loop")
+    static final class SlowLoopEvent extends jdk.jfr.Event { long loopStartEpochNanos; double loopMillis; }
     private static long frameStarted, frameNanos, gcAtLoopStart;
 
     private static long gcMillis() {
@@ -61,13 +69,15 @@ public final class CrowdFrameTimer {
         LOOP.started = System.nanoTime();
         frameNanos = 0;
         if (recording) gcAtLoopStart = gcMillis();
+        if (MARK_SLOW) loopStartEpochNanos = epochNanos();
     }
     public static void loopEnd() {
         if (!recording) return;
         long now = System.nanoTime();
         LOOP.end(now);
         long total = now - LOOP.started;
-        if (total > 40_000_000L) {
+        if (total > SLOW_NANOS) {
+            if (MARK_SLOW) { SlowLoopEvent e = new SlowLoopEvent(); e.loopStartEpochNanos = loopStartEpochNanos; e.loopMillis = total / 1e6; e.commit(); }
             SLOWEST.add(new Slow(total / 1e6, (total - frameNanos) / 1e6, frameNanos / 1e6, gcMillis() - gcAtLoopStart));
             SLOWEST.sort((a, b) -> Double.compare(b.total(), a.total()));
             if (SLOWEST.size() > 6) SLOWEST.remove(SLOWEST.size() - 1);
@@ -85,7 +95,7 @@ public final class CrowdFrameTimer {
     /** The whole-loop stats of the last recording, same layout as {@link #finish()}. */
     public static double[] loop() { return LOOP.stats(); }
 
-    /** The slowest loops (over 40 ms) of the last recording, slowest first. */
+    /** The slowest loops (over -Dlumen.real.slowMs, default 40 ms) of the last recording, slowest first. */
     public static String slowest() {
         StringBuilder out = new StringBuilder();
         for (Slow s : SLOWEST) {

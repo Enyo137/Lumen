@@ -1,8 +1,8 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.backend.vulkan.*;
+import com.mojang.blaze3d.vulkan.*;
 import java.util.*;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.*;
@@ -18,22 +18,22 @@ public final class ComputeGraph implements AutoCloseable {
     private final Map<String,String> imageVariants;
     private final VulkanDevice device;
     private final Map<String,Image> images=new LinkedHashMap<>();
-    private final Map<Integer,com.mojang.renderpearl.api.buffers.GpuBuffer> storageBuffers=new LinkedHashMap<>();
+    private final Map<Integer,com.mojang.blaze3d.buffers.GpuBuffer> storageBuffers=new LinkedHashMap<>();
     private final Map<NativeShaderPack.Compute,Program> programs=new IdentityHashMap<>();
     private long layout,pool,set,computeUniformLayout,sampler,linearSampler,meshLayout;
     private long computeSamplerLayout;
     // Derived from pack sources once; previously rescanned with a regex on every dispatch.
     private Set<String> computeStorageInputs=Set.of();
     private List<String> computeSamplerNames=List.of();
-    @FunctionalInterface interface InputResolver { com.mojang.renderpearl.api.textures.GpuTextureView resolve(String source,boolean sampled); }
+    @FunctionalInterface interface InputResolver { com.mojang.blaze3d.textures.GpuTextureView resolve(String source,boolean sampled); }
     private InputResolver inputResolver;
-    private java.util.function.Function<NativeShaderPack.Input,com.mojang.renderpearl.api.textures.GpuSampler> inputSampler;
+    private java.util.function.Function<NativeShaderPack.Input,com.mojang.blaze3d.textures.GpuSampler> inputSampler;
     private java.util.function.Consumer<String> inputWritten=ignored->{};
     void inputWritten(java.util.function.Consumer<String> callback){inputWritten=callback;}
     private int viewportWidth=1,viewportHeight=1;
-    void inputs(int width,int height,InputResolver resolver,java.util.function.Function<NativeShaderPack.Input,com.mojang.renderpearl.api.textures.GpuSampler> samplers){viewportWidth=width;viewportHeight=height;inputResolver=resolver;inputSampler=samplers;}
-    private com.mojang.renderpearl.api.buffers.GpuBuffer voxelUniform;
-    private com.mojang.renderpearl.api.buffers.GpuBuffer shadowUniform,emptyShadow;
+    void inputs(int width,int height,InputResolver resolver,java.util.function.Function<NativeShaderPack.Input,com.mojang.blaze3d.textures.GpuSampler> samplers){viewportWidth=width;viewportHeight=height;inputResolver=resolver;inputSampler=samplers;}
+    private com.mojang.blaze3d.buffers.GpuBuffer voxelUniform;
+    private com.mojang.blaze3d.buffers.GpuBuffer shadowUniform,emptyShadow;
     private org.joml.Vector3d origin;
     private int frame;
     private Object dataWorld;
@@ -45,7 +45,7 @@ public final class ComputeGraph implements AutoCloseable {
     private boolean closed;
     private long meshAlignment,meshRangeLimit;
     private int maxImage2D;
-    private record MeshSlice(com.mojang.renderpearl.api.buffers.GpuBuffer buffer,long offset,long range){}
+    private record MeshSlice(com.mojang.blaze3d.buffers.GpuBuffer buffer,long offset,long range){}
     private static final class MeshPool {final long handle;int allocated;MeshPool(long handle){this.handle=handle;}}
     private record MeshBinding(long set,MeshPool pool){}
     private final Map<MeshSlice,MeshBinding> meshBindings=new HashMap<>();
@@ -96,8 +96,8 @@ public final class ComputeGraph implements AutoCloseable {
                 }
                 createDescriptors(stack);
             }
-            voxelUniform=RenderSystem.getDevice().createBuffer(()->"Lumen voxel frame",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_UNIFORM|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,48);
-            emptyShadow=RenderSystem.getDevice().createBuffer(()->"Lumen inactive compute shadow",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_UNIFORM|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,176);
+            voxelUniform=RenderSystem.getDevice().createBuffer(()->"Lumen voxel frame",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_UNIFORM|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,48);
+            emptyShadow=RenderSystem.getDevice().createBuffer(()->"Lumen inactive compute shadow",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_UNIFORM|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,176);
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(emptyShadow.slice(),java.nio.ByteBuffer.allocateDirect(176));
             for(var pass:pack.passes())if(pass.compute()!=null)pendingPrograms.add(pass);
             programTotal = pendingPrograms.size();
@@ -126,7 +126,7 @@ public final class ComputeGraph implements AutoCloseable {
     public static ComputeGraph graphics(RenderPipeline pipeline){return GRAPHICS.get(pipeline);}
     public int descriptorImageCount(){return images.size();}
     void register(RenderPipeline pipeline){GRAPHICS.put(pipeline,this);}
-    void shadowUniform(com.mojang.renderpearl.api.buffers.GpuBuffer buffer){shadowUniform=buffer;}
+    void shadowUniform(com.mojang.blaze3d.buffers.GpuBuffer buffer){shadowUniform=buffer;}
     public long layout(){return layout;}
     public long meshLayout(){return meshLayout;}
     int maxImage2D(){return maxImage2D;}
@@ -147,8 +147,8 @@ public final class ComputeGraph implements AutoCloseable {
         if(changed)try(var stack=MemoryStack.stackPush()){refreshStorageDescriptors(stack);}
         pack.images().forEach((name,spec)->{if(spec.relative()){var resolved=spec.resolve(width,height);var old=images.get(name).spec;if(old.width()!=resolved.width()||old.height()!=resolved.height())replaceImage(name,resolved.width(),resolved.height(),false);}});
     }
-    private com.mojang.renderpearl.api.buffers.GpuBuffer createStorageBuffer(int binding,long bytes){
-        var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen original buffer "+binding,com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_VERTEX|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_SRC,bytes);
+    private com.mojang.blaze3d.buffers.GpuBuffer createStorageBuffer(int binding,long bytes){
+        var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen original buffer "+binding,com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC,bytes);
         vkCmdFillBuffer(commands(),((VulkanGpuBuffer)buffer).vkBuffer(),0,buffer.size(),0);
         byte[] initial=org.enyo.lumen.client.pack.LegacyResources.bufferDefinitions(pack).get(binding).initial();
         if(initial.length>0){var data=java.nio.ByteBuffer.allocateDirect((initial.length+3)&~3);data.put(initial);data.position(0);RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(0,data.remaining()),data);}
@@ -159,7 +159,9 @@ public final class ComputeGraph implements AutoCloseable {
         if(width<=0||height<=0||preserve&&(width<spec.width()||height<spec.height())||width>maxImage2D||height>maxImage2D||spec.depth()!=1)throw new IllegalArgumentException("Invalid storage image size");
         var replacement=new Image(name,new NativeShaderPack.StorageImage(spec.format(),width,height,1,spec.persistent(),spec.clearEachFrame(),spec.geometryWrites(),spec.linear()));
         try(var stack=MemoryStack.stackPush()){
-            var command=commands();barrier(command,stack);var region=VkImageCopy.calloc(1,stack);
+            // The immediately preceding writeToBuffer supplies the full dependency,
+            // including previous readers/writers of the destination image.
+            var command=commands();var region=VkImageCopy.calloc(1,stack);
             region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
             region.extent().set(spec.width(),spec.height(),1);
             if(preserve)vkCmdCopyImage(command,old.handle,VK_IMAGE_LAYOUT_GENERAL,replacement.handle,VK_IMAGE_LAYOUT_GENERAL,region);barrier(command,stack);
@@ -252,7 +254,10 @@ public final class ComputeGraph implements AutoCloseable {
         if(closed)throw new IllegalStateException("Retired voxel graph is still referenced by a draw.");
         try(var stack=MemoryStack.stackPush()){vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout,1,stack.longs(set),null);}
     }
-    public void bindMesh(VkCommandBuffer command,VulkanRenderPipeline pipeline,com.mojang.renderpearl.api.buffers.GpuBufferSlice slice,int quadOrigin,RenderPipeline logical){
+    public void bindMesh(VkCommandBuffer command,VulkanRenderPipeline pipeline,com.mojang.blaze3d.buffers.GpuBufferSlice slice,int quadOrigin){
+        bindMesh(command,pipeline,slice,quadOrigin,pipeline.info());
+    }
+    public void bindMesh(VkCommandBuffer command,VulkanRenderPipeline pipeline,com.mojang.blaze3d.buffers.GpuBufferSlice slice,int quadOrigin,RenderPipeline logical){
         if(slice==null)throw new IllegalStateException("Original geometry shader has no native vertex buffer");
         if(meshLayout==0)throw new IllegalStateException("Legacy mesh descriptor layout is unavailable");
         if(slice.offset()%4!=0)throw new IllegalStateException("Native vertex buffer slice is not word aligned");
@@ -265,8 +270,7 @@ public final class ComputeGraph implements AutoCloseable {
             var key=new MeshSlice(slice.buffer(),aligned,range);
             var binding=meshBindings.computeIfAbsent(key,this::allocateMeshBinding);
             vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline.pipelineLayout(),2,stack.longs(binding.set()),null);
-            // Lumen pipeline layouts declare one push-constant range for every stage.
-            vkCmdPushConstants(command,pipeline.pipelineLayout(),VK_SHADER_STAGE_ALL,64,stack.ints((int)((slice.offset()-aligned)/4),quadOrigin));
+            vkCmdPushConstants(command,pipeline.pipelineLayout(),LegacyMeshAttributes.sodium(logical)?VK_SHADER_STAGE_ALL:VK_SHADER_STAGE_VERTEX_BIT,64,stack.ints((int)((slice.offset()-aligned)/4),quadOrigin));
         }
     }
     private MeshBinding allocateMeshBinding(MeshSlice slice){
@@ -314,7 +318,7 @@ public final class ComputeGraph implements AutoCloseable {
                 var write=VkWriteDescriptorSet.calloc(1,stack).sType$Default().dstSet(set).dstBinding(images.size()*2).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(info);
                 vkUpdateDescriptorSets(device.vkDevice(),write,null);
             }
-            // writeToBuffer just emitted renderpearl's full read/write barrier.
+            // writeToBuffer just emitted a full read/write barrier (VulkanCommandEncoder.memoryBarrier).
             // No GPU command intervenes before these clears; retain the barrier after them.
             for(var entry:images.entrySet()){
                 var image=entry.getValue();boolean engineData=entry.getKey().startsWith("legacy_material_")||entry.getKey().startsWith("lumen_blocks")||entry.getKey().equals("lumen_materials")||entry.getKey().equals("lumen_attributes")||entry.getKey().startsWith("lumen_quad");
@@ -343,7 +347,7 @@ public final class ComputeGraph implements AutoCloseable {
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,program.pipeline);
             vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,program.pipelineLayout,1,stack.longs(set),null);
             bindComputeInputs(program,command,stack);
-            var buffers=new ArrayList<com.mojang.renderpearl.api.buffers.GpuBufferSlice>(uniforms.computeBuffers());buffers.add((shadowUniform==null?emptyShadow:shadowUniform).slice());buffers.add(uniforms.environmentBuffer().slice());if(pack.legacy()!=null){buffers.add(uniforms.customBuffer().slice());buffers.add(uniforms.legacyBuffer().slice());}var writes=VkWriteDescriptorSet.calloc(buffers.size(),stack);
+            var buffers=new ArrayList<com.mojang.blaze3d.buffers.GpuBufferSlice>(uniforms.computeBuffers());buffers.add((shadowUniform==null?emptyShadow:shadowUniform).slice());buffers.add(uniforms.environmentBuffer().slice());if(pack.legacy()!=null){buffers.add(uniforms.customBuffer().slice());buffers.add(uniforms.legacyBuffer().slice());}var writes=VkWriteDescriptorSet.calloc(buffers.size(),stack);
             for(int i=0;i<buffers.size();i++) {
                 var buffer=buffers.get(i);
                 var info=VkDescriptorBufferInfo.calloc(1,stack).buffer(((VulkanGpuBuffer)buffer.buffer()).vkBuffer()).offset(buffer.offset()).range(buffer.length());
@@ -368,7 +372,7 @@ public final class ComputeGraph implements AutoCloseable {
         // Storage bindings may write through aliases/functions; conservatively dirty every bound image.
         for(int i=0;i<program.inputNames.length;i++)if(computeStorageInputs.contains(program.inputNames[i]))inputWritten.accept(program.inputs[i].source());
     }
-    com.mojang.renderpearl.api.buffers.GpuBuffer storageBuffer(int binding){return storageBuffers.get(binding);}
+    com.mojang.blaze3d.buffers.GpuBuffer storageBuffer(int binding){return storageBuffers.get(binding);}
     public void barrier(){try(var stack=MemoryStack.stackPush()){barrier(commands(),stack);}}
     /**
      * Texture descriptor sets are written once and never updated, then reused while the same
@@ -380,7 +384,7 @@ public final class ComputeGraph implements AutoCloseable {
         var bound=new Object[count*2];
         for(int i=0;i<count;i++){bound[i*2]=inputResolver.resolve(program.inputs[i].source(),!computeStorageInputs.contains(program.inputNames[i]));bound[i*2+1]=inputSampler.apply(program.inputs[i]);}
         var key=Arrays.asList(bound);var cached=program.textureSets.get(key);
-        if(cached!=null&&key.stream().anyMatch(value->value instanceof com.mojang.renderpearl.api.textures.GpuTextureView view&&view.isClosed())){program.retire(key);cached=null;}
+        if(cached!=null&&key.stream().anyMatch(value->value instanceof com.mojang.blaze3d.textures.GpuTextureView view&&view.isClosed())){program.retire(key);cached=null;}
         if(cached==null){cached=createTextureSet(program,bound,stack);program.textureSets.put(key,cached);program.evict();}
         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,program.pipelineLayout,2,stack.longs(cached.set()),null);
     }
@@ -404,14 +408,12 @@ public final class ComputeGraph implements AutoCloseable {
     /** Full canonical image upload, synchronized on the native queue before consumers. */
     public void uploadImage(String name,java.nio.ByteBuffer data) {
         var image=images.get(name);if(image==null)throw new IllegalArgumentException(name);
-        long size=(long)image.spec.width()*image.spec.height()*image.spec.depth()*com.mojang.renderpearl.api.GpuFormat.valueOf(image.spec.format()).blockSize();
+        long size=(long)image.spec.width()*image.spec.height()*image.spec.depth()*com.mojang.blaze3d.GpuFormat.valueOf(image.spec.format()).blockSize();
         if(data.remaining()!=size)throw new IllegalArgumentException("Image upload size mismatch: "+name);
-        if(image.upload==null)image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen canonical "+name,com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,size);
+        if(image.upload==null)image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen canonical "+name,com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,size);
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(image.upload.slice(),data);
         try(var stack=MemoryStack.stackPush()) {
-            // The immediately preceding writeToBuffer supplies the full dependency,
-            // including previous readers/writers of the destination image.
-            var command=commands();var region=VkBufferImageCopy.calloc(1,stack);
+            var command=commands();barrier(command,stack);var region=VkBufferImageCopy.calloc(1,stack);
             region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);region.imageExtent().set(image.spec.width(),image.spec.height(),image.spec.depth());
             vkCmdCopyBufferToImage(command,((VulkanGpuBuffer)image.upload).vkBuffer(),image.handle,VK_IMAGE_LAYOUT_GENERAL,region);barrier(command,stack);
         }
@@ -425,10 +427,10 @@ public final class ComputeGraph implements AutoCloseable {
     public void uploadRegions(String name,java.nio.ByteBuffer data,List<ImageRegion> regions){
         if(regions.isEmpty())return;
         var image=images.get(name);if(image==null)throw new IllegalArgumentException(name);
-        int stride=com.mojang.renderpearl.api.GpuFormat.valueOf(image.spec.format()).blockSize();
+        int stride=com.mojang.blaze3d.GpuFormat.valueOf(image.spec.format()).blockSize();
         long bytes=data.remaining();
         for(var r:regions)if(r.width<1||r.height<1||r.depth<1||r.x<0||r.y<0||r.z<0||r.x+r.width>image.spec.width()||r.y+r.height>image.spec.height()||r.z+r.depth>image.spec.depth()||r.offset<0||r.offset%stride!=0||r.offset+(long)r.width*r.height*r.depth*stride>bytes)throw new IllegalArgumentException("Invalid image upload region");
-        if(image.upload==null||image.upload.size()<bytes){if(image.upload!=null)image.upload.close();image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen material region "+name,com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,bytes);}
+        if(image.upload==null||image.upload.size()<bytes){if(image.upload!=null)image.upload.close();image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen material region "+name,com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,bytes);}
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(image.upload.slice(0,bytes),data);
         // Dirty section eviction can produce thousands of rows. Keep copy metadata
         // bounded and off LWJGL's small thread-local stack, regardless of scene size.
@@ -459,9 +461,9 @@ public final class ComputeGraph implements AutoCloseable {
     public void readImage(String name,java.util.function.Consumer<java.nio.ByteBuffer> callback) {
         var image=images.get(name);
         if(image==null)throw new IllegalArgumentException("Unknown storage image: "+name);
-        int stride=com.mojang.renderpearl.api.GpuFormat.valueOf(image.spec.format()).blockSize();
+        int stride=com.mojang.blaze3d.GpuFormat.valueOf(image.spec.format()).blockSize();
         long size=(long)image.spec.width()*image.spec.height()*image.spec.depth()*stride;
-        var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen storage readback",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,size);
+        var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen storage readback",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,size);
         try(var stack=MemoryStack.stackPush()) {
             var command=commands();barrier(command,stack);
             var copy=VkBufferImageCopy.calloc(1,stack);
@@ -485,7 +487,7 @@ public final class ComputeGraph implements AutoCloseable {
     private final class Image implements Destroyable {
         final Map<String,Long> variants=new TreeMap<>();
         final NativeShaderPack.StorageImage spec; long handle,allocation,view;
-        com.mojang.renderpearl.api.buffers.GpuBuffer upload;
+        com.mojang.blaze3d.buffers.GpuBuffer upload;
         Image(String name,NativeShaderPack.StorageImage spec) {
             this.spec=spec;
             try(var stack=MemoryStack.stackPush()) {
@@ -504,10 +506,10 @@ public final class ComputeGraph implements AutoCloseable {
                 viewInfo.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
                 check(vkCreateImageView(device.vkDevice(),viewInfo,null,pointer),"Storage view "+name);view=pointer.get(0);
                 for(String alternate:alternateFormats){
-                    com.mojang.renderpearl.api.GpuFormat alternateGpu;
-                    try{alternateGpu=com.mojang.renderpearl.api.GpuFormat.valueOf(org.enyo.lumen.client.pack.LegacyDrawPrograms.format(alternate.toUpperCase(java.util.Locale.ROOT)));}
+                    com.mojang.blaze3d.GpuFormat alternateGpu;
+                    try{alternateGpu=com.mojang.blaze3d.GpuFormat.valueOf(org.enyo.lumen.client.pack.LegacyDrawPrograms.format(alternate.toUpperCase(java.util.Locale.ROOT)));}
                     catch(java.io.IOException e){throw new IllegalArgumentException(e);}
-                    if(alternateGpu.blockSize()!=com.mojang.renderpearl.api.GpuFormat.valueOf(spec.format()).blockSize())throw new IllegalArgumentException("Incompatible storage image view: "+name+" / "+alternate);
+                    if(alternateGpu.blockSize()!=com.mojang.blaze3d.GpuFormat.valueOf(spec.format()).blockSize())throw new IllegalArgumentException("Incompatible storage image view: "+name+" / "+alternate);
                     viewInfo.format(VulkanConst.toVk(alternateGpu));
                     check(vkCreateImageView(device.vkDevice(),viewInfo,null,pointer),"Storage image alias "+name+" / "+alternate);variants.put(alternate,pointer.get(0));
                 }
@@ -559,13 +561,13 @@ public final class ComputeGraph implements AutoCloseable {
         }
         public void destroy(){if(pipeline!=0)vkDestroyPipeline(device.vkDevice(),pipeline,null);if(pipelineLayout!=0)vkDestroyPipelineLayout(device.vkDevice(),pipelineLayout,null);if(module!=0)vkDestroyShaderModule(device.vkDevice(),module,null);}
     }
-    static int format(String name){return VulkanConst.toVk(com.mojang.renderpearl.api.GpuFormat.valueOf(name));}
+    static int format(String name){return VulkanConst.toVk(com.mojang.blaze3d.GpuFormat.valueOf(name));}
     @Override public void close() {
         if(closed)return;closed=true;GRAPHICS.values().removeIf(value->value==this);
         StorageShader.releaseImageViews(pack);
         programs.values().forEach(Program::retireAll);
         programs.values().forEach(p->device.createCommandEncoder().queueForDestroy(p));images.values().forEach(i->device.createCommandEncoder().queueForDestroy(i));
-        storageBuffers.values().forEach(com.mojang.renderpearl.api.buffers.GpuBuffer::close);
+        storageBuffers.values().forEach(com.mojang.blaze3d.buffers.GpuBuffer::close);
         images.values().forEach(i->{if(i.upload!=null)i.upload.close();});
         if(voxelUniform!=null)voxelUniform.close();
         if(emptyShadow!=null)emptyShadow.close();shadowUniform=null;

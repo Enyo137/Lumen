@@ -44,12 +44,19 @@ final class CrowdSmokeTest {
         try (var world = context.worldBuilder().create()) {
             context.waitTicks(20);
             benchWorld = world;
+            if (Boolean.getBoolean("lumen.crowd.hotbarShot")) { hotbarShot(context, world); return; }
+            // The crowd checks below compare instanced against vanilla with any number of players.
+            boolean gate = Boolean.getBoolean("lumen.crowd.thresholdCheck");
+            if (!gate && System.getProperty("lumen.crowd.instancingThreshold") == null) context.runOnClient(client -> CrowdOptions.INSTANCING_THRESHOLD = 0);
             spawnScene(context, world);
+            if (gate) { checkInstancingThreshold(context); return; }
             if (Boolean.getBoolean("lumen.crowd.settingsCheck")) { checkSettingsScreen(context); return; }
             if (Boolean.getBoolean("lumen.crowd.distanceCheck")) { checkDistances(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.lodCheck")) { checkLodReplay(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.occlusionCheck")) { checkOcclusion(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.transparencyCheck")) { checkTransparency(context, world); return; }
+            if (Boolean.getBoolean("lumen.crowd.markerCheck")) { checkPostMarkers(context, world); return; }
+            if (Boolean.getBoolean("lumen.crowd.waterCheck")) { checkWater(context, world); return; }
             if (Boolean.getBoolean("lumen.crowd.debug")) {
                 context.runOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.DEBUG_ONCE = true);
                 context.waitTicks(5);
@@ -67,6 +74,104 @@ final class CrowdSmokeTest {
                 LOG.info("BENCH window {}x{}", context.computeOnClient(c -> c.gameRenderer.mainRenderTarget().width), context.computeOnClient(c -> c.gameRenderer.mainRenderTarget().height));
             }
             if (!Boolean.getBoolean("lumen.crowd.skip")) measure(context);
+        }
+    }
+
+    /**
+     * -Dlumen.crowd.hotbarShot=true: a hotbar like the owner's (blocks, a door, plain and enchanted
+     * gear) with the GUI shown, one screenshot. GUI icons and the first-person item use core/item,
+     * which core-shader packs replace.
+     */
+    void hotbarShot(ClientGameTestContext context, TestSingleplayerContext world) {
+        world.getServer().runOnServer(server -> {
+            var player = server.getPlayerList().getPlayers().getFirst();
+            var items = new net.minecraft.world.item.Item[]{Items.DIAMOND_SWORD, Items.DIAMOND_CHESTPLATE, Items.BOW, Items.OAK_DOOR,
+                    Items.STONE, Items.OAK_PLANKS, Items.GOLDEN_APPLE, Items.WIND_CHARGE, Items.COBBLESTONE};
+            for (int i = 0; i < items.length; i++) {
+                ItemStack stack = new ItemStack(items[i], items[i].getDefaultMaxStackSize());
+                if (i < 3) stack.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, i != 2);
+                player.getInventory().setItem(i, stack);
+            }
+            player.getInventory().setSelectedSlot(0);
+        });
+        context.waitTicks(40);
+        copyOut(context.takeScreenshot("hotbar"));
+        // -Dlumen.crowd.hotbarPack=<file>: that shader pack on, then off again (no resource reload), as the owner toggles it.
+        String pack = System.getProperty("lumen.crowd.hotbarPack");
+        if (pack == null) return;
+        context.runOnClient(client -> {
+            try { org.enyo.lumen.client.LumenShaderManager.INSTANCE.select(pack); }
+            catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        });
+        context.waitFor(client -> !org.enyo.lumen.client.LumenShaderManager.INSTANCE.status().contains("preparing"), 20 * 120);
+        context.waitTicks(60);
+        copyOut(context.takeScreenshot("hotbar-pack-on"));
+        context.runOnClient(client -> {
+            try { org.enyo.lumen.client.LumenShaderManager.INSTANCE.off(); }
+            catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        });
+        context.waitTicks(60);
+        copyOut(context.takeScreenshot("hotbar-pack-off"));
+    }
+
+    /**
+     * -Dlumen.crowd.thresholdCheck=true with -Dlumen.crowd.side=3: nine players are fewer than the
+     * default instancing threshold and must draw the vanilla way; with the threshold lowered under
+     * nine they are instanced.
+     */
+    void checkInstancingThreshold(ClientGameTestContext context) {
+        context.runOnClient(client -> CrowdOptions.setAll(true));
+        context.waitTicks(20);
+        long few = instanced(context);
+        LOG.info("THRESHOLD {} players, threshold {}: {} instances", players.size(), context.computeOnClient(c -> CrowdOptions.INSTANCING_THRESHOLD), few);
+        if (players.size() < CrowdOptions.INSTANCING_THRESHOLD && few != 0) throw new AssertionError("Fewer players than the threshold were instanced: " + few);
+        context.runOnClient(client -> CrowdOptions.INSTANCING_THRESHOLD = players.size() - 1);
+        context.waitTicks(20);
+        long many = instanced(context);
+        LOG.info("THRESHOLD {} players, threshold {}: {} instances", players.size(), players.size() - 1, many);
+        if (many == 0) throw new AssertionError("Players above the threshold were not instanced");
+        context.runOnClient(client -> CrowdOptions.INSTANCING_THRESHOLD = 1000);
+        context.waitTicks(100); // the keep window (3 s) runs out
+        long after = instanced(context);
+        LOG.info("THRESHOLD after the crowd window: {} instances", after);
+        if (after != 0) throw new AssertionError("Instancing stayed on below the threshold: " + after);
+        LOG.info("LUMEN_CROWD_THRESHOLD: PASS");
+    }
+
+    /**
+     * -Dlumen.crowd.waterCheck=true (with -Dlumen.crowd.side=3 and -Dlumen.crowd.waterPack=<file>):
+     * players and a pig standing in a two-block pool, seen from above, with the pack on and off.
+     * Under Spooklementary players turned into see-through ghosts with water and terrain over them.
+     */
+    void checkWater(ClientGameTestContext context, TestSingleplayerContext world) {
+        int y0 = (int) Math.floor(groundY);
+        var server = world.getServer();
+        server.runCommand(String.format(java.util.Locale.ROOT, "fill -7 %d 1 7 %d 13 stone", y0 - 1, y0 - 1));
+        // A pool behind the players, its surface level with their feet.
+        server.runCommand(String.format(java.util.Locale.ROOT, "fill -7 %d 9 7 %d 13 water", y0 - 2, y0 - 1));
+        server.runCommand(String.format(java.util.Locale.ROOT, "summon pig 2.5 %d 5.5 {NoAI:1b,Rotation:[90f,0f]}", y0));
+        server.runCommand(String.format(java.util.Locale.ROOT, "summon armor_stand -2.5 %d 6.5 {ShowArms:1b,Rotation:[180f,0f]}", y0));
+        server.runCommand("tick freeze");
+        String pack = System.getProperty("lumen.crowd.waterPack");
+        if (pack != null) {
+            context.runOnClient(client -> {
+                try { org.enyo.lumen.client.LumenShaderManager.INSTANCE.select(pack); }
+                catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            });
+            context.waitFor(client -> !org.enyo.lumen.client.LumenShaderManager.INSTANCE.status().contains("preparing"), 20 * 180);
+        }
+        String[][] views = {{"above", "0.5 %.3f 0.0 0 30", "2.2"}, {"level", "0.5 %.3f 0.0 0 5", "1.3"}, {"under", "0.5 %.3f 1.0 0 0", "0.5"}};
+        for (String state : new String[]{"dry", "wet"}) {
+            if (state.equals("wet")) {
+                server.runCommand(String.format(java.util.Locale.ROOT, "fill -7 %d 1 7 %d 13 stone", y0, y0 + 1));
+                server.runCommand(String.format(java.util.Locale.ROOT, "fill -6 %d 2 6 %d 12 water", y0, y0 + 1));
+            }
+            for (String[] view : views) {
+                if (state.equals("dry") && view[0].equals("under")) continue;
+                server.runCommand("tp @a " + String.format(java.util.Locale.ROOT, view[1], groundY + Double.parseDouble(view[2])));
+                context.waitTicks(60);
+                copyOut(context.takeScreenshot("water-" + System.getProperty("lumen.crowd.waterTag", "") + state + "-" + view[0]));
+            }
         }
     }
 
@@ -215,17 +320,16 @@ final class CrowdSmokeTest {
         long instanced = instanced(context);
         context.runOnClient(client -> {
             var camera = client.gameRenderer.mainCamera().position();
-            long fade = net.minecraft.util.Util.toMillis(client.options.chunkSectionFadeInTime().get());
             for (int i = 0; i < players.size(); i++) {
                 CrowdBenchPlayer bot = players.get(i);
                 LOG.info("DISTANCE bot at {} blocks ({}): distance rule={} section drawn={} viewScale={} removed={} in level={}",
                         DISTANCES[i], bot.position(), bot.shouldRender(camera.x, camera.y, camera.z),
-                        client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition(), fade),
+                        client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition()),
                         net.minecraft.world.entity.Entity.getViewScale(), bot.isRemoved(), client.level.getEntity(bot.getId()) == bot);
                 var section = ((org.enyo.lumen.mixin.client.LevelShadowAccessor) client.levelRenderer).lumen$viewArea().getRenderSectionAt(bot.blockPosition());
                 LOG.info("DISTANCE   chunk loaded={} section={} compiled={} visibility={}", client.level.hasChunk(bot.getBlockX() >> 4, bot.getBlockZ() >> 4),
                         section != null, section != null && section.sectionMesh.get() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.UNCOMPILED,
-                        section == null ? -1 : section.getVisibility(net.minecraft.util.Util.getMillis(), fade));
+                        section == null ? -1 : section.getVisibility(net.minecraft.util.Util.getMillis()));
             }
         });
         LOG.info("DISTANCE vanilla draws {} of {} players, instancing drew {}", expected.size(), players.size(), instanced);
@@ -249,11 +353,10 @@ final class CrowdSmokeTest {
     private java.util.Set<Integer> expectedVisible(ClientGameTestContext context) {
         return context.computeOnClient(client -> {
             var camera = client.gameRenderer.mainCamera().position();
-            long fade = net.minecraft.util.Util.toMillis(client.options.chunkSectionFadeInTime().get());
             java.util.Set<Integer> visible = new java.util.TreeSet<>();
             for (int i = 0; i < players.size(); i++) {
                 CrowdBenchPlayer bot = players.get(i);
-                if (bot.shouldRender(camera.x, camera.y, camera.z) && client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition(), fade)) visible.add(i);
+                if (bot.shouldRender(camera.x, camera.y, camera.z) && client.levelRenderer.isSectionCompiledAndVisible(bot.blockPosition())) visible.add(i);
             }
             return visible;
         });
@@ -311,6 +414,8 @@ final class CrowdSmokeTest {
         world.getServer().runCommand("tick freeze");
         // Name-tag occlusion changes the picture on purpose; equivalence is checked without it.
         context.runOnClient(client -> CrowdOptions.configureNameTags(false));
+        // -Dlumen.crowd.stripTags=true: no name tags or shadows in either frame (separates tag depth ties from the bodies).
+        if (Boolean.getBoolean("lumen.crowd.stripTags")) context.runOnClient(client -> org.enyo.lumen.client.crowd.CrowdLod.testStripAll = true);
         for (String scene : System.getProperty("lumen.crowd.pixelScenes", "plain,kit,mixed").split(",")) {
             context.runOnClient(client -> {
                 equip(scene);
@@ -380,43 +485,76 @@ final class CrowdSmokeTest {
     }
 
     /**
-     * -Dlumen.crowd.transparencyCheck=true: Lumen's cheaper Improved Transparency (FastTransparency)
-     * against vanilla's and against the setting off. Frozen kit scene at chest height, so shadows,
-     * name tags and translucent skin layers are in view. Lumen's frame should match the setting-off
-     * frame, since shadows, tags, text and translucent crowd pieces are drawn as classic draws them.
+     * -Dlumen.crowd.transparencyCheck=true: crowd instancing under Minecraft 26.2's Improved
+     * Transparency (the post-effect that composites separate translucent targets). Frozen kit scene
+     * at chest height, so shadows, name tags and translucent skin layers are in view. The instanced
+     * frame must match the vanilla-drawn frame with the setting on.
      */
+    /**
+     * -Dlumen.crowd.markerCheck=true, with a resource pack whose post/transparency reads marker texels
+     * (Mythos) in run-crowd-smoke's options: under Improved Transparency, Lumen's marker-clear variant
+     * must give exactly the pack's picture, and particles in the marker corner must switch it back to
+     * the pack's own shader.
+     */
+    void checkPostMarkers(ClientGameTestContext context, TestSingleplayerContext world) {
+        var markers = org.enyo.lumen.client.render.PostMarkerSpecialization.class;
+        world.getServer().runCommand("tick freeze");
+        context.runOnClient(client -> {
+            CrowdBenchPlayer.frozen = true;
+            for (CrowdBenchPlayer p : players) p.settle();
+            client.options.improvedTransparency().set(true);
+        });
+        context.waitTicks(30);
+        context.waitFor(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.status()[1] > 0, 200);
+        Path variant = stableShot(context, "markers-variant");
+        context.runOnClient(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.ENABLED = false);
+        Path pack = stableShot(context, "markers-pack");
+        context.runOnClient(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.ENABLED = true);
+        long[] stats = pixelStats(variant, pack, Path.of(System.getProperty("lumen.crowd.out", "."), "diff-markers.png"));
+        LOG.info("MARKERS variant vs pack's shader (markers clear): {} of {} pixels differ ({} by more than 8/255, max delta {})", stats[0], stats[3], stats[1], stats[2]);
+        // Folding reorders floating-point maths: allow 1/255 of rounding, nothing more.
+        if (stats[2] > 1) throw new AssertionError("Marker-clear variant changed the picture: max delta " + stats[2] + " over " + stats[0] + " pixels");
+        // Fill the view, corners included, with particles: the marker region is no longer clear.
+        world.getServer().runCommand("tick unfreeze");
+        context.waitFor(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.status()[1] > 0, 100);
+        for (int i = 0; i < 6; i++) {
+            world.getServer().runCommand("execute as @a at @s anchored eyes run particle minecraft:end_rod ^ ^ ^1.5 1.2 0.8 0.2 0 4000 force");
+            context.waitTicks(2);
+            if (context.computeOnClient(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.status()[1]) == 0) break;
+        }
+        int[] status = context.computeOnClient(client -> org.enyo.lumen.client.render.PostMarkerSpecialization.status());
+        copyOut(context.takeScreenshot("markers-particles"));
+        LOG.info("MARKERS with particles over the corner: {} variant(s), {} bound", status[0], status[1]);
+        if (status[1] != 0) throw new AssertionError("Marker-clear variant still bound with particles over the marker corner");
+        context.runOnClient(client -> client.options.improvedTransparency().set(false));
+        if (markers == null) throw new AssertionError();
+    }
+
     void checkTransparency(ClientGameTestContext context, TestSingleplayerContext world) {
         world.getServer().runCommand("tick freeze");
         context.runOnClient(client -> {
             equip("kit");
             CrowdBenchPlayer.frozen = true;
             for (CrowdBenchPlayer p : players) p.settle();
-            CrowdOptions.setAll(true);
+            CrowdOptions.setAll(false);
             CrowdOptions.configureLod(false);
             org.enyo.lumen.client.crowd.CrowdBudget.targetFps = 0;
+            client.options.improvedTransparency().set(true);
         });
         world.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a 0.5 %.3f -6.0 0 0", groundY + 1.0 - 1.62));
         context.waitTicks(30);
-        // Collections are rebuilt when the option changes, so classicOverlays applies from the next frame.
-        context.runOnClient(client -> { org.enyo.lumen.client.render.FastTransparency.classicOverlays = false; client.options.improvedTransparency().set(true); });
-        Path vanillaOit = stableShot(context, "oit-vanilla");
-        context.runOnClient(client -> client.options.improvedTransparency().set(false));
-        context.waitTicks(5);
-        context.runOnClient(client -> { org.enyo.lumen.client.render.FastTransparency.classicOverlays = true; client.options.improvedTransparency().set(true); });
-        Path lumenOit = stableShot(context, "oit-lumen");
+        Path vanilla = stableShot(context, "transparency-vanilla");
+        context.runOnClient(client -> CrowdOptions.setAll(true));
+        Path lumen = stableShot(context, "transparency-lumen");
         long instanced = context.computeOnClient(client -> org.enyo.lumen.client.crowd.InstancedPlayers.instancesLastFrame);
-        context.runOnClient(client -> client.options.improvedTransparency().set(false));
-        Path off = stableShot(context, "oit-off");
+        context.runOnClient(client -> { client.options.improvedTransparency().set(false); CrowdOptions.setAll(true); });
         String out = System.getProperty("lumen.crowd.out", ".");
-        long[] lumenVsOff = pixelStats(off, lumenOit, Path.of(out, "diff-oit-lumen-vs-off.png"));
-        long[] lumenVsVanilla = pixelStats(vanillaOit, lumenOit, Path.of(out, "diff-oit-lumen-vs-vanilla.png"));
-        long[] vanillaVsOff = pixelStats(off, vanillaOit, Path.of(out, "diff-oit-vanilla-vs-off.png"));
-        LOG.info("TRANSPARENCY Lumen OIT vs off: {} of {} pixels differ ({} by more than 8/255, max delta {}); instanced pieces {}", lumenVsOff[0], lumenVsOff[3], lumenVsOff[1], lumenVsOff[2], instanced);
-        LOG.info("TRANSPARENCY Lumen OIT vs vanilla OIT: {} differ ({} by more than 8/255, max delta {})", lumenVsVanilla[0], lumenVsVanilla[1], lumenVsVanilla[2]);
-        LOG.info("TRANSPARENCY vanilla OIT vs off: {} differ ({} by more than 8/255, max delta {})", vanillaVsOff[0], vanillaVsOff[1], vanillaVsOff[2]);
+        long[] stats = pixelStats(vanilla, lumen, Path.of(out, "diff-transparency.png"));
+        LOG.info("TRANSPARENCY instanced vs vanilla (Improved Transparency on): {} of {} pixels differ ({} by more than 8/255, max delta {}); instanced pieces {}",
+                stats[0], stats[3], stats[1], stats[2], instanced);
+        if (instanced == 0) throw new AssertionError("Nothing was instanced under Improved Transparency");
         world.getServer().runCommand("tick unfreeze");
     }
-
     /**
      * -Dlumen.crowd.lodCheck=true: crowd LOD replays are drawn where the bot really is. Frozen kit
      * scene; LOD captures every LOD bot, then updates are stopped (testHold) and the camera moves and
@@ -815,7 +953,7 @@ final class CrowdSmokeTest {
 
     private void spawn(Minecraft client, double baseY) {
         client.options.enableVsync().set(false);
-        client.options.framerateLimit().set(260);
+        client.options.framerateLimit().set(org.enyo.lumen.client.render.FramerateCeiling.UNLIMITED); // 260 is a 260 FPS cap since Lumen raised the slider
         // The AFK limiter caps at 30 FPS after a while without input, which would cap every later round.
         client.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
         client.options.cloudStatus().set(CloudStatus.OFF);

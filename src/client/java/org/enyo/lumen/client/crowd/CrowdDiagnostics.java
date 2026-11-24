@@ -28,7 +28,7 @@ public final class CrowdDiagnostics {
     public static void rejectedModel(net.minecraft.client.renderer.feature.ModelFeatureRenderer.Submit<?> s) {
         if (CrowdLod.ownerOfModel(s) == null) return;
         blocker("model " + s.model().getClass().getSimpleName() + " / " + s.renderType()
-                + (s.uvMapping() != null ? " (uv mapping)" : "") + (s.sheetedDecalPose() != null ? " (decal)" : ""));
+                + (s.sprite() != null ? " (sprite)" : "") + (s.sheetedDecalPose() != null ? " (decal)" : ""));
     }
 
     /** A crowd-LOD player's item submit that stayed vanilla. */

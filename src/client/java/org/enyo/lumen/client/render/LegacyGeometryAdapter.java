@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.io.IOException;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -59,22 +59,35 @@ public final class LegacyGeometryAdapter {
             int cloudX=(texelFetch(CloudFaces,cloudIndex).r<<1)|((cloudFlags&128)>>7);
             int cloudZ=(texelFetch(CloudFaces,cloudIndex+1).r<<1)|((cloudFlags&64)>>6);
             bool cloudInside=(cloudFlags&16)!=0;
-            lumen_legacyVertex=vec4(vertex(cloudDir*4+(cloudInside?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(cloudX,0,cloudZ)*CellSize+CloudOffset,1);
+            lumen_legacyVertex=vec4(lumen_cloudCorner(cloudDir*4+(cloudInside?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(cloudX,0,cloudZ)*CellSize+CloudOffset,1);
             lumen_legacyNormal=(cloudDir==0?vec3(0,-1,0):cloudDir==1?vec3(0,1,0):cloudDir==2?vec3(0,0,-1):cloudDir==3?vec3(0,0,1):cloudDir==4?vec3(-1,0,0):vec3(1,0,0))*(cloudInside?-1.0:1.0);
             """);
         String decoded=GeometryProgram.adaptVertex(nativeSource,block,Set.of()).replaceFirst("(?m)^\\h*#version[^\\r\\n]*","#version 450").replaceFirst("void main\\(\\)","void lumen_decode_main()");
         decoded=isolateNativeVaryings(decoded,nativeSource,original);
-        return decoded+"\n"+(quad?(cloud?CLOUD_ATTRIBUTES:LegacyMeshAttributes.source(format,false,vertex.attributes().containsKey("at_tangent"),vertex.attributes().containsKey("mc_midTexCoord"),vertex.attributes().containsKey("at_midBlock"))):"")+
+        return decoded+"\n"+(cloud?CLOUD_CORNERS:"")+(quad?(cloud?CLOUD_ATTRIBUTES:LegacyMeshAttributes.source(format,false,vertex.attributes().containsKey("at_tangent"),vertex.attributes().containsKey("mc_midTexCoord"),vertex.attributes().containsKey("at_midBlock"))):"")+
             "\nvec4 lumen_legacyVertex,lumen_legacyColor,lumen_legacyUV,lumen_legacyLight;vec3 lumen_legacyNormal;\n"+
             attributes+pruneVaryings(original,fragment.source())+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+
             (shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
     }
+    /**
+     * Unit-cube corners of each cloud face (bottom, top, north, south, west, east; four each), the same
+     * order as vanilla's cloud shader. Lumen carries its own copy: 26.2's rendertype_clouds.vsh holds a
+     * vertices[] array while 26.3's clouds.vsh replaced it with a vertex(int) function, so neither name
+     * can be relied on.
+     */
+    private static final String CLOUD_CORNERS="""
+        const vec3 lumen_cloudCorners[24]=vec3[24](
+            vec3(1,0,0),vec3(1,0,1),vec3(0,0,1),vec3(0,0,0), vec3(0,1,0),vec3(0,1,1),vec3(1,1,1),vec3(1,1,0),
+            vec3(0,0,0),vec3(0,1,0),vec3(1,1,0),vec3(1,0,0), vec3(1,0,1),vec3(1,1,1),vec3(0,1,1),vec3(0,0,1),
+            vec3(0,0,1),vec3(0,1,1),vec3(0,1,0),vec3(0,0,0), vec3(1,0,0),vec3(1,1,0),vec3(1,1,1),vec3(1,0,1));
+        vec3 lumen_cloudCorner(int index){return lumen_cloudCorners[index];}
+        """;
     private static final String CLOUD_ATTRIBUTES="""
         struct LumenQuadAttributes {vec3 normal;vec4 tangent;vec2 midUV;vec3 center;};
         vec3 lumen_cloudVertex(){
             int i=(gl_VertexIndex/4)*3,f=texelFetch(CloudFaces,i+2).r,d=f&7;
             int x=(texelFetch(CloudFaces,i).r<<1)|((f&128)>>7),z=(texelFetch(CloudFaces,i+1).r<<1)|((f&64)>>6);
-            return vertex(d*4+((f&16)!=0?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
+            return lumen_cloudCorner(d*4+((f&16)!=0?3-(gl_VertexIndex%4):gl_VertexIndex%4))*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
         }
         LumenQuadAttributes lumen_quadAttributes(){
             int i=(gl_VertexIndex/4)*3,f=texelFetch(CloudFaces,i+2).r,d=f&7;
@@ -82,7 +95,7 @@ public final class LegacyGeometryAdapter {
             vec3 n=d==0?vec3(0,-1,0):d==1?vec3(0,1,0):d==2?vec3(0,0,-1):d==3?vec3(0,0,1):d==4?vec3(-1,0,0):vec3(1,0,0);
             if((f&16)!=0)n=-n;
             vec3 t=normalize(cross(abs(n.y)<0.9?vec3(0,1,0):vec3(1,0,0),n));
-            vec3 center=(vertex(d*4)+vertex(d*4+1)+vertex(d*4+2)+vertex(d*4+3))*0.25*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
+            vec3 center=(lumen_cloudCorner(d*4)+lumen_cloudCorner(d*4+1)+lumen_cloudCorner(d*4+2)+lumen_cloudCorner(d*4+3))*0.25*CellSize+vec3(x,0,z)*CellSize+CloudOffset;
             return LumenQuadAttributes(n,vec4(t,1),vec2(0),center);
         }
         """;
@@ -199,10 +212,10 @@ public final class LegacyGeometryAdapter {
         return decoded+"\n"+mesh+"\nvec4 lumen_legacyVertex,lumen_legacyColor,lumen_legacyUV,lumen_legacyLight;vec3 lumen_legacyNormal;\n"+attributes+original+"\n"+(materialLookup==null?"":materialLookup)+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+(shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
     }
     /** Distant Horizons' Blaze3D LOD vertex; attribute names are Lumen's, so authored identifiers cannot collide. */
-    public static final VertexFormat DISTANT_HORIZONS_FORMAT=VertexFormat.builder(0).addAttribute("lumen_dhPosition",com.mojang.renderpearl.api.GpuFormat.RGB16_UINT)
-        .addAttribute("lumen_dhMeta",com.mojang.renderpearl.api.GpuFormat.R16_UINT).addAttribute("lumen_dhColor",com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)
-        .addAttribute("lumen_dhMaterial",com.mojang.renderpearl.api.GpuFormat.R8_UINT).addAttribute("lumen_dhNormal",com.mojang.renderpearl.api.GpuFormat.R8_UINT)
-        .addAttribute("lumen_dhTile",com.mojang.renderpearl.api.GpuFormat.R16_UINT).build();
+    public static final VertexFormat DISTANT_HORIZONS_FORMAT=VertexFormat.builder(0).addAttribute("lumen_dhPosition",com.mojang.blaze3d.GpuFormat.RGB16_UINT)
+        .addAttribute("lumen_dhMeta",com.mojang.blaze3d.GpuFormat.R16_UINT).addAttribute("lumen_dhColor",com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)
+        .addAttribute("lumen_dhMaterial",com.mojang.blaze3d.GpuFormat.R8_UINT).addAttribute("lumen_dhNormal",com.mojang.blaze3d.GpuFormat.R8_UINT)
+        .addAttribute("lumen_dhTile",com.mojang.blaze3d.GpuFormat.R16_UINT).build();
     /**
      * Iris's dh_terrain vertex ABI: camera-relative gl_Vertex, LOD color, face normal, 0..1 light coordinates
      * with identity texture matrices, and dhMaterialId. The view is the gbuffer view; the projection is dhProjection.

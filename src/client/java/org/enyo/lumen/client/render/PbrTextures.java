@@ -1,9 +1,9 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.*;import com.mojang.renderpearl.api.commands.*;import com.mojang.renderpearl.api.device.*;
-import com.mojang.renderpearl.api.textures.*;
+import com.mojang.blaze3d.systems.*;
+import com.mojang.blaze3d.textures.*;
 import java.io.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -177,12 +177,12 @@ public final class PbrTextures implements AutoCloseable {
         var material = maps.getOrDefault(albedo,fallback);
         if (material == null) throw new IllegalStateException("PBR textures were not prepared before drawing.");
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        pass.setUniform("LumenMaterialTexture",material.id.view,sampler);
+        pass.bindTexture("LumenMaterialTexture",material.id.view,sampler);
         var filtered=RenderSystem.getSamplerCache().getClampToEdge(pack.materials().linear()?FilterMode.LINEAR:FilterMode.NEAREST,material.normal.view.mipLevels()>1);
-        pass.setUniform("LumenNormalTexture",material.normal.view,filtered);
+        pass.bindTexture("LumenNormalTexture",material.normal.view,filtered);
         // LabPBR's metal/porosity/emission categories must not become invented values.
         var specular=pack.materials().textureFormat().equals("labpbr")?RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST,material.specular.view.mipLevels()>1):filtered;
-        pass.setUniform("LumenSpecularTexture",material.specular.view,specular);
+        pass.bindTexture("LumenSpecularTexture",material.specular.view,specular);
     }
     public GpuTextureView atlasView(String source){
         if(source.equals("BlockAtlas")){if(blockAtlas==null||blockAtlas.isClosed())throw new IllegalStateException("Block atlas is not initialized");return blockAtlas;}
@@ -200,7 +200,7 @@ public final class PbrTextures implements AutoCloseable {
             NativeImage mip=output;
             try{for(int level=0;level<resource.view.mipLevels();level++){
             remaining.incrementAndGet();int expected=mip.getPixel(0,0);final int checkedLevel=level;
-            var read=RenderSystem.getDevice().createBuffer(()->"Lumen animated PBR probe",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,4);
+            var read=RenderSystem.getDevice().createBuffer(()->"Lumen animated PBR probe",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,4);
             RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture,read,0,()->{
                 try(var mapped=read.map(true,false)){
                     var b=mapped.data();int actual=((b.get(3)&255)<<24)|((b.get(0)&255)<<16)|((b.get(1)&255)<<8)|(b.get(2)&255);

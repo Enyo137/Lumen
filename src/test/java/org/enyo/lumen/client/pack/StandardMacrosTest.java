@@ -33,4 +33,15 @@ class StandardMacrosTest {
         assertTrue(translated.indexOf("#extension")>translated.indexOf("#version"));
         LegacyShaderCompilerTest.compile("extensions",translated,LegacyShaderCompiler.Stage.FRAGMENT);
     }
+    @Test void connectedTexturesFollowContinuityAndInlineGlintStaysOffOn262(){
+        // No Continuity in the unit-test runtime.
+        assertFalse(StandardMacros.header().contains("IRIS_HAS_CONNECTED_TEXTURES"));
+        System.setProperty("lumen.connectedTexturesMacros","true");
+        try{assertTrue(StandardMacros.header().contains("#define IRIS_HAS_CONNECTED_TEXTURES 1\n"));}
+        finally{System.clearProperty("lumen.connectedTexturesMacros");}
+        // 26.2 has only the separate GLINT pass; packs must keep using gbuffers_armor_glint.
+        assertFalse(StandardMacros.header().contains("IRIS_INLINE_GLINT"));
+        assertTrue(StandardMacros.header().contains("#define IRIS_TAG_SUPPORT 2\n"));
+        assertTrue(StandardMacros.header().contains("#define IRIS_HAS_TRANSLUCENCY_SORTING 1\n"));
+    }
 }

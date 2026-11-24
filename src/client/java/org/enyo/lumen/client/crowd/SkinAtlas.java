@@ -1,9 +1,9 @@
 package org.enyo.lumen.client.crowd;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -65,12 +65,12 @@ public final class SkinAtlas {
         }
     }
 
-    private static com.mojang.renderpearl.api.buffers.@Nullable GpuBuffer staging;
+    private static com.mojang.blaze3d.buffers.@Nullable GpuBuffer staging;
 
-    private static com.mojang.renderpearl.api.buffers.GpuBuffer staging() {
+    private static com.mojang.blaze3d.buffers.GpuBuffer staging() {
         if (staging == null) {
             staging = RenderSystem.getDevice().createBuffer(() -> "Lumen crowd skin staging",
-                    com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST | com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_SRC, (long) SKIN * SKIN * 4);
+                    com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST | com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC, (long) SKIN * SKIN * 4);
         }
         return staging;
     }
@@ -96,7 +96,7 @@ public final class SkinAtlas {
     public static void dump(java.nio.file.Path file) {
         if (texture == null) return;
         var device = RenderSystem.getDevice();
-        var buffer = device.createBuffer(() -> "atlas dump", com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ | com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST, (long) SIZE * SIZE * 4);
+        var buffer = device.createBuffer(() -> "atlas dump", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ | com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST, (long) SIZE * SIZE * 4);
         device.createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, () -> {
             try (var view = buffer.slice().map(true, false); var image = new com.mojang.blaze3d.platform.NativeImage(SIZE, SIZE, false)) {
                 org.lwjgl.system.MemoryUtil.memCopy(org.lwjgl.system.MemoryUtil.memAddress(view.data()), image.getPointer(), (long) SIZE * SIZE * 4);

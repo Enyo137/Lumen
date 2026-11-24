@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.buffers.*;import com.mojang.renderpearl.api.buffers.*;
+import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -11,8 +11,26 @@ public final class LegacyFrameInputs implements AutoCloseable {
     /** Iris starts the celestial cycle at sunrise; Minecraft stores an angle from noon. */
     public static float celestialCycle(float radians){double cycle=radians/(2*Math.PI)+0.25;return (float)(cycle-Math.floor(cycle));}
     final GpuBuffer buffer=RenderSystem.getDevice().createBuffer(()->"LumenLegacyFrame",GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,SIZE);
-    /** Original extras, then dhProjection, its inverse, the previous frame's and near/far/render distance. */
-    private static final int SIZE=544+3*64+16;
+    /**
+     * Original extras, then dhProjection, its inverse, the previous frame's and near/far/render distance,
+     * then Iris's look/body vectors with cloudTime and rainfall, and the biome uniforms.
+     */
+    private static final int SIZE=544+3*64+16+3*16;
+    /** Iris's playerLookVector: the camera entity's world-space view direction (zero for non-living cameras). */
+    static Vector3f lookVector(float partialTick){
+        return net.minecraft.client.Minecraft.getInstance().getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity living
+            ?living.getViewVector(partialTick).toVector3f():new Vector3f();
+    }
+    /** Iris's playerBodyVector: the horizontal direction the camera entity's body faces. */
+    static Vector3f bodyVector(float partialTick){
+        return net.minecraft.client.Minecraft.getInstance().getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity living
+            ?living.calculateViewVector(0,net.minecraft.util.Mth.rotLerp(partialTick,living.yBodyRotO,living.yBodyRot)).toVector3f():new Vector3f();
+    }
+    /**
+     * Iris's cloudTime: vanilla's cloud scroll in blocks. CloudRenderer offsets x by
+     * {@code (gameTime % (textureWidth*400) + partialTick) * 0.03}; the vanilla texture is 256 wide.
+     */
+    static float cloudTime(long gameTicks,float partialTick){return (Math.floorMod(gameTicks,256L*400L)+partialTick)*0.03f;}
     private LegacyMaterialMap materials;
     private Matrix4f previousDistantProjection;
     void materials(LegacyMaterialMap materials){this.materials=materials;}
@@ -62,6 +80,16 @@ public final class LegacyFrameInputs implements AutoCloseable {
             data.putMat4f(distant).putMat4f(new Matrix4f(distant).invert()).putMat4f(previousDistantProjection==null?distant:previousDistantProjection);
             data.putVec4(planes==null?0.05f:planes.near(),planes==null?context.farPlane():planes.far(),planes==null?0:planes.renderDistance(),planes==null?0:1);
             previousDistantProjection=distant;
+            float partial=net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+            var biome=level==null?null:level.getBiome(net.minecraft.core.BlockPos.containing(context.camera().x,context.camera().y,context.camera().z));
+            var look=lookVector(partial);var body=bodyVector(partial);
+            data.putVec4(look.x,look.y,look.z,cloudTime(context.gameTicks(),partial));
+            data.putVec4(body.x,body.y,body.z,biome==null?0:LegacyBiomeInputs.rainfall(biome.value()));
+            // Same values as the custom-expression inputs (LegacyCustomUniforms), sampled at the camera.
+            data.putVec4(biome==null?-2:level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME).getId(biome.value()),
+                biome==null?0:LegacyBiomeInputs.category(biome::is),
+                biome==null?0:biome.value().getPrecipitationAt(net.minecraft.core.BlockPos.containing(context.camera().x,context.camera().y,context.camera().z),level.getSeaLevel()).ordinal(),
+                biome==null?0:biome.value().getBaseTemperature());
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data.get());
         }
     }
@@ -78,6 +106,7 @@ public final class LegacyFrameInputs implements AutoCloseable {
             mat4 shadowView;mat4 inverseShadowView;mat4 shadowProjection;mat4 inverseShadowProjection;
             vec4 vision;vec4 sunAndAltitude;vec4 endFlash;vec4 materialOrigin;vec4 heldIds;vec4 relativeEye;vec4 fluidUV[5];vec4 playerPosition;vec4 userSettings;vec4 moonPosition;vec4 survivalResources;vec4 playerFlags;vec4 worldInfo;vec4 playerState;
             mat4 dhProjection;mat4 dhProjectionInverse;mat4 dhPreviousProjection;vec4 distantPlanes;
+            vec4 playerLook;vec4 playerBody;vec4 biomeInputs;
         } lumenLegacyExtras;
         bool lumen_originalFluidUV(vec2 uv){
             for(int i=0;i<5;i++){vec4 r=lumenLegacyExtras.fluidUV[i];if(r.z>r.x&&r.w>r.y&&all(greaterThan(uv,r.xy))&&all(lessThan(uv,r.zw)))return true;}

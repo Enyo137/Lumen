@@ -1,10 +1,10 @@
 package org.enyo.lumen.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.FilterMode;
 import java.util.List;
 import java.util.Optional;
 import org.enyo.lumen.client.LumenClient;
@@ -32,11 +32,11 @@ public final class MipmapSmokeTest {
             List.of("Source"),List.of(GpuFormat.RGBA32_FLOAT),false);
         fill.compile();reduce.compile();var encoder=device.createCommandEncoder();
         try(var pass=encoder.createRenderPass(()->"Mipmap reference pattern",sourceView,Optional.empty())){
-            pass.setPipeline(NativePipelines.resolve(fill.pipeline));pass.draw(3,1,0,0);
+            pass.setPipeline(fill.pipeline);pass.draw(3,1,0,0);
         }
         try(var pass=encoder.createRenderPass(()->"Mipmap reduction",destView,Optional.empty())){
-            pass.setPipeline(NativePipelines.resolve(reduce.pipeline));
-            pass.setUniform("Source",sourceView,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));pass.draw(3,1,0,0);
+            pass.setPipeline(reduce.pipeline);
+            pass.bindTexture("Source",sourceView,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));pass.draw(3,1,0,0);
         }
         // An isolated paired GPU measurement avoids attributing whole-game variance to this kernel.
         var reference=width==1920?new ShaderProgram("mip-test/area-reference",ShaderProgram.FULLSCREEN_VERTEX,
@@ -45,10 +45,10 @@ public final class MipmapSmokeTest {
         if(reference!=null){
             reference.compile();
             for(int group=0;group<10;group++){
-                var pipeline=NativePipelines.resolve((group%2==0?reference:reduce).pipeline);
+                var pipeline=(group%2==0?reference:reduce).pipeline;
                 encoder.writeTimestamp(queries,group*2);
                 for(int repeat=0;repeat<32;repeat++)try(var pass=encoder.createRenderPass(()->"Mipmap paired GPU measurement",destView,Optional.empty())){
-                    pass.setPipeline(pipeline);pass.setUniform("Source",sourceView,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));pass.draw(3,1,0,0);
+                    pass.setPipeline(pipeline);pass.bindTexture("Source",sourceView,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));pass.draw(3,1,0,0);
                 }
                 encoder.writeTimestamp(queries,group*2+1);
             }

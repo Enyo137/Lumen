@@ -1,50 +1,38 @@
 package org.enyo.lumen.mixin.client;
 
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.llamalad7.mixinextras.injector.wrapoperation.*;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.*;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import java.util.*;
+import java.util.function.Supplier;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import org.enyo.lumen.client.LumenShaderManager;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
+import org.joml.Vector4fc;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * 26.3 draws prepared render types into a pass supplied by the caller. Lumen skips draws the shadow pass
- * cannot cast and attaches each draw's material ID after the pipeline is bound.
- */
 @Mixin(PreparedRenderType.class)
 public abstract class GeometryRenderPassMixin implements org.enyo.lumen.client.render.PreparedMaterialAccess {
     @Unique private int lumen$material=-1;
     public int lumen$material(){return lumen$material;}
     public void lumen$material(int id){lumen$material=id;}
     @Shadow public abstract RenderPipeline pipeline();
-    @Shadow private void draw(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,RenderPass pass,RenderPipeline pipeline){throw new AssertionError();}
-    @Unique private static boolean lumen$glintReplay;
-    /** 26.3 folds glint into item and entity pipelines; packs keep their glint stage through a second draw. */
-    @Inject(method="draw",at=@At("RETURN"))
-    private void lumen$fusedGlint(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,RenderPass pass,RenderPipeline pipeline,CallbackInfo ci){
-        if(lumen$glintReplay||!(pass instanceof org.enyo.lumen.client.render.WorldRenderPass))return;
-        var manager=LumenShaderManager.INSTANCE;var renderer=manager==null?null:manager.activeRenderer();
-        if(renderer==null)return;
-        var glint=renderer.fusedGlintPipeline(org.enyo.lumen.client.render.GeometryHooks.nativePipeline(pipeline));
-        if(glint==null)return;
-        lumen$glintReplay=true;
-        try{draw(info,pass,glint);}finally{lumen$glintReplay=false;}
-    }
-    @Inject(method="draw",at=@At("HEAD"),cancellable=true)
-    private void lumen$skipUnsupportedShadow(CallbackInfo ci){
+    @org.spongepowered.asm.mixin.injection.Inject(method="drawFromBuffer(Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/IndexType;III)V",at=@At("HEAD"),cancellable=true)
+    private void lumen$skipUnsupportedShadow(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         var shadow=org.enyo.lumen.client.render.ShadowRenderer.drawing;
         if(shadow!=null&&!shadow.owns(pipeline()))ci.cancel();
     }
-    @Inject(method="draw",at=@At(value="INVOKE",target="Lcom/mojang/renderpearl/api/commands/RenderPass;setPipeline(Lcom/mojang/renderpearl/api/pipeline/CompiledRenderPipeline;)V",shift=At.Shift.AFTER))
-    private void lumen$material(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,RenderPass pass,RenderPipeline pipeline,CallbackInfo ci){
-        if(org.enyo.lumen.client.render.GeometryHooks.guiRendering())return;
+    @WrapOperation(method = "drawFromBuffer(Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/IndexType;III)V",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/blaze3d/systems/RenderPass;"))
+    private RenderPass lumen$pass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+            Optional<Vector4fc> clearColor, GpuTextureView depth, OptionalDouble clearDepth, Operation<RenderPass> original) {
+        if(org.enyo.lumen.client.render.GeometryHooks.guiRendering())return original.call(encoder,label,color,clearColor,depth,clearDepth);
         var shadow=org.enyo.lumen.client.render.ShadowRenderer.drawing;
-        if(shadow!=null){shadow.bindDrawMaterial(pass,lumen$material);return;}
-        var manager=LumenShaderManager.INSTANCE;var renderer=manager==null?null:manager.activeRenderer();
-        if(renderer!=null)renderer.bindDrawMaterial(pass,lumen$material);
+        if(shadow!=null){var pass=shadow.pass(encoder);shadow.bindDrawMaterial(pass,lumen$material);org.enyo.lumen.client.render.TerrainPassHooks.registerGeometry(pass);return pass;}
+        var manager = LumenShaderManager.INSTANCE;
+        var pass = manager == null ? null : manager.geometryPass(pipeline(), encoder, label, color, clearColor, depth, clearDepth);
+        if(pass!=null)manager.activeRenderer().bindDrawMaterial(pass,lumen$material);
+        return pass == null ? original.call(encoder, label, color, clearColor, depth, clearDepth) : pass;
     }
 }

@@ -233,6 +233,42 @@ platform (`MC_OS_MAC_VK` on macOS, as Iris uses on Vulkan), and `MC_GL_VENDOR_*`
 Iris matches Vulkan's driver string, which begins with a version number and never
 matches. `MC_GL_VERSION` stays 460 and `MC_GLSL_VERSION` is 450.
 
+Iris feature flags follow Iris's `ShaderPack`: each flag in `iris.features.optional`
+that Lumen implements becomes `#define IRIS_FEATURE_<flag>` ahead of every program, and a
+flag in `iris.features.required` that Lumen does not implement blocks activation with the
+flag named. Implemented: `SSBO`, `CUSTOM_IMAGES`, `COMPUTE_SHADERS`, `ENTITY_TRANSLUCENT`,
+`BLOCK_EMISSION_ATTRIBUTE`, `PER_BUFFER_BLENDING`, `SEPARATE_HARDWARE_SAMPLERS`,
+`HIGHER_SHADOWCOLOR`, and `TESSELATION_SHADERS` (either spelling) when the GPU has
+tessellation. Not implemented, so packs keep their fallbacks: `FADE_VARIABLE` (chunk-fade
+attribute), `REVERSED_CULLING`, `CAN_DISABLE_WEATHER`. Before this, no feature macro was
+defined, so Complementary, Bliss, Bloop, BSL, Photon, Solas, Mellow and others ran their
+no-custom-images / no-emission-attribute paths. `IRIS_TAG_SUPPORT` is 2 (`%tag` and
+`%tag:prop=value` in block.properties; `%tag` in item and entity.properties) and
+`IRIS_HAS_TRANSLUCENCY_SORTING` is defined (Sodium and vanilla sort translucent terrain;
+Complementary otherwise drops fancy glass). `IRIS_HAS_CONNECTED_TEXTURES` is defined when
+Continuity is installed, exactly as Iris does; packs then skip their own connected-glass
+imitation (`-Dlumen.connectedTexturesMacros=true` selects those branches offline; the four
+installed packs that use it compile). `IRIS_INLINE_GLINT` is deliberately undefined on 26.2:
+it belongs to Minecraft 26.3's inline glint pipelines (`ITEM_CUTOUT_GLINT`,
+`ENTITY_SOLID_GLINT` and others) and Iris defines it only on its 26.3 branch. 26.2 draws glint
+only as the separate `GLINT` pass, so packs use `gbuffers_armor_glint`; defining the macro here
+would add glint inside the item program on top of that pass. The 26.3 line needs Iris's
+`GlintTransformer` contract instead: `mc_hasGlint()`, and `mc_sampleGlint()` returning
+`glintAlpha * texture(glintTexture, iris_glintCoord).rgb`, with the coordinate from the texture
+matrix applied to UV0, or UV3 for the special glint pipelines.
+
+Iris uniforms added from an installed-pack scan of uniforms that were silently zero:
+`playerLookVector`, `playerBodyVector`, `cloudTime` (vanilla's cloud scroll in blocks,
+`(gameTime mod 102400 + partialTick) * 0.03`), `biome`, `biome_category`,
+`biome_precipitation`, `temperature`, `rainfall` (previously custom-expression inputs only),
+`fogMode` (GL_LINEAR) and core-profile `normalMatrix`. The first three and `fogMode` are also
+custom-expression inputs. Names the scan found that Iris itself leaves unset (Voxy's `vx*`
+matrices without Voxy, pack-private names) keep OpenGL's zero initialization.
+
+The folder audit skips `dh_*` programs: they compile only while DH renders, through the DH
+adapter that supplies `dhMaterialId` and the DH macros, and `DistantHorizonsProgramsTest`
+covers them there. Compiling them raw reported hundreds of false failures.
+
 `MC_GL_<extension>` macros are defined only for extensions the device can execute:
 GLSL 4.50 core extensions always, float16/int8/int16/int64, 8/16-bit storage, int64
 atomics, typeless image loads, scalar layouts and subgroup operations when the GPU

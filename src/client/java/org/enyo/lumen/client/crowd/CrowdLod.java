@@ -61,7 +61,8 @@ public final class CrowdLod {
     static final int STALE_UPDATES_PER_FRAME = Integer.getInteger("lumen.crowd.staleUpdates", 150);
     private static long lastCrowdNanos = Long.MIN_VALUE / 2;
     private static int staleBudget;
-    private static boolean active, lod, crowded;
+    private static long lastInstancingNanos = Long.MIN_VALUE / 2;
+    private static boolean active, lod, crowded, instancing;
     private static int visiblePlayers, visiblePlayersLast;
     private static double camX, camY, camZ;
     private static float fwdX, fwdY, fwdZ;
@@ -109,6 +110,10 @@ public final class CrowdLod {
         var level = net.minecraft.client.Minecraft.getInstance().level;
         crowded = eligible && (visiblePlayersLast > CrowdOptions.LOD_THRESHOLD
                 || now - lastCrowdNanos < CROWD_KEEP_NANOS && level != null && level.players().size() > CrowdOptions.LOD_THRESHOLD);
+        int few = CrowdOptions.INSTANCING_THRESHOLD;
+        if (visiblePlayersLast >= few) lastInstancingNanos = now;
+        instancing = crowded || eligible && (visiblePlayersLast >= few
+                || now - lastInstancingNanos < CROWD_KEEP_NANOS && level != null && level.players().size() > few);
         staleBudget = STALE_UPDATES_PER_FRAME;
         lod = CrowdOptions.LOD && crowded;
         active = lod || CrowdOptions.OCCLUSION && crowded;
@@ -122,6 +127,9 @@ public final class CrowdLod {
         if (haveSnapshots && (!eligible || !CrowdOptions.LOD && !CrowdOptions.OCCLUSION)) { epoch++; haveSnapshots = false; }
     }
     public static boolean active() { return active; }
+
+    /** Enough players in view (now or a moment ago) for instancing to be worth it; see {@link CrowdOptions#INSTANCING_THRESHOLD}. */
+    public static boolean instancing() { return instancing; }
 
     /** More than the threshold of other players were in view last frame, with instancing on and no Lumen pack drawing entities. */
     public static boolean crowded() { return crowded; }
@@ -185,6 +193,9 @@ public final class CrowdLod {
             if (snap != null) snap.lastUsed = frame;
         }
     }
+
+    /** True while this frame's extraction follows a crowd plan (the occlusion pre-pass ran). */
+    public static boolean planning() { return planned; }
 
     /** This frame's plan bits for a player, or -1. */
     private static int planOf(Entity entity) {
@@ -314,7 +325,8 @@ public final class CrowdLod {
         } else if (submit instanceof ItemFeatureRenderer.Submit) {
             owner.submitted++;
             ITEM_OWNERS.put(submit, owner);
-        } else if (submit instanceof net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit) {
+        } else if (submit instanceof net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit
+                || submit instanceof net.minecraft.client.renderer.feature.NameTagFeatureRenderer.Submit) {
             // Its name tag: not stored, it is submitted again from the state on replayed frames (submitReplayTag).
         } else {
             owner.foreign = true;

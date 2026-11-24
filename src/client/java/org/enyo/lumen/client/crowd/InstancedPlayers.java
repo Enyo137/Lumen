@@ -2,17 +2,19 @@ package org.enyo.lumen.client.crowd;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.pipeline.BindGroupLayout;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -31,7 +33,7 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.UvMapping;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
@@ -54,7 +56,9 @@ public final class InstancedPlayers {
     enum Kind {
         SOLID, CUTOUT, ARMOUR, ITEM, TRANSLUCENT, TRIM, TRIM_GLINT,
         /** A held shield's base (solid, sprite-mapped), its banner pattern layers (translucent, ordered) and the glint over a patterned shield. */
-        SHIELD, PATTERN, SHIELD_GLINT;
+        SHIELD, PATTERN, SHIELD_GLINT,
+        /** The glint over an enchanted held item: Minecraft 26.2 draws it as a second (foil) pass over the item. */
+        ITEM_GLINT;
         /** Instances drawn back to front within the batch. */
         boolean sorted() { return this == TRANSLUCENT || this == PATTERN; }
     }
@@ -227,8 +231,12 @@ public final class InstancedPlayers {
     public static long instancesLastFrame;
     public static boolean DEBUG_ONCE;
 
-    /** The glint vanilla draws over enchanted trimmed armour (one shared render type). */
-    private static final RenderType TRIMMED_GLINT = RenderTypes.trimmedArmorGlint();
+    /** The glint vanilla draws over enchanted armour, a separate draw of the piece after it (one shared render type). */
+    private static final RenderType TRIMMED_GLINT = RenderTypes.armorEntityGlint();
+    /** The glint over a cutout held item (ItemFeatureRenderer.getFoilBuffer: not translucent). */
+    private static final RenderType ITEM_GLINT_TYPE = RenderTypes.glint();
+    /** -Dlumen.crowd.disableItemGlint=true: enchanted held items stay vanilla. */
+    private static final boolean ITEM_GLINT = !Boolean.getBoolean("lumen.crowd.disableItemGlint");
 
     public static boolean enabled() { return CrowdOptions.INSTANCING && !unusable; }
     /** Set if an instanced pipeline can't be compiled even from built-in shaders (see draw). */
@@ -239,7 +247,8 @@ public final class InstancedPlayers {
 
     /** FeatureRenderDispatcher.prepareFrame start. */
     public static void beginPrepare() {
-        preparing = enabled() && inLevelRender ? new Frame() : null;
+        // A few players stay on vanilla's path; instancing only starts with a crowd in view.
+        preparing = enabled() && inLevelRender && CrowdLod.instancing() ? new Frame() : null;
         if (preparing != null) {
             ItemMesh.trim();
             // Item meshes were freed: their batch keys go too (snapshots from before are no longer drawable).
@@ -290,13 +299,25 @@ public final class InstancedPlayers {
         var context = submit.displayContext();
         if (context != net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
                 && context != net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_LEFT_HAND) return false;
-        ItemMesh mesh = ItemMesh.of(submit.quads(), submit.foilType());
+        // Standard foil: the item itself, plus the glint vanilla draws over it in a second pass with the
+        // same vertices (a special foil uses a decal pose and stays vanilla).
+        var foil = submit.foilType();
+        boolean glint = foil == net.minecraft.client.renderer.item.ItemStackRenderState.FoilType.STANDARD;
+        if (glint && !ITEM_GLINT) return false;
+        ItemMesh mesh = ItemMesh.of(submit.quads(), glint ? net.minecraft.client.renderer.item.ItemStackRenderState.FoilType.NONE : foil);
         if (mesh == null) return false;
+        Owner owner = CrowdLod.ownerOfItem(submit);
         Batch batch = batch(frame, new BatchKey(mesh.pipeline, mesh, mesh.renderType, 0), Kind.ITEM, mesh, mesh.renderType, false);
         int at = batch.reserve(0f);
         mesh.write(submit.pose(), submit.lightCoords(), submit.overlayCoords(), submit.tintLayers(), batch.data, at);
-        Owner owner = CrowdLod.ownerOfItem(submit);
         if (owner != null) owner.note(batch, at);
+        if (glint) {
+            Batch g = batch(frame, new BatchKey(RenderPipelines.GLINT, mesh, ITEM_GLINT_TYPE, 0), Kind.ITEM_GLINT, mesh, ITEM_GLINT_TYPE, false);
+            int gat = g.reserve(0f);
+            mesh.write(submit.pose(), submit.lightCoords(), submit.overlayCoords(), submit.tintLayers(), g.data, gat);
+            // One vanilla submit, two batches: the snapshot must count both to stay replayable.
+            if (owner != null) { owner.note(g, gat); owner.submitted++; }
+        }
         return true;
     }
 
@@ -321,13 +342,13 @@ public final class InstancedPlayers {
         RenderType type = submit.renderType();
         CrowdRenderSetupAccess setup = (CrowdRenderSetupAccess) (Object) ((CrowdRenderTypeStateAccess) type).lumenCrowd$state();
         RenderPipeline vanillaPipeline = setup.lumenCrowd$pipeline();
-        UvMapping mapping = submit.uvMapping();
+        TextureAtlasSprite mapping = submit.sprite();
         Kind kind;
         if (shield) {
             // Every shield layer samples a sprite: the base (solid, or solid with fused glint), each
             // banner pattern layer (translucent, in order), and the glint over a patterned shield.
             if (mapping == null) return false;
-            if (vanillaPipeline == RenderPipelines.ENTITY_SOLID || vanillaPipeline == RenderPipelines.ENTITY_SOLID_GLINT) kind = Kind.SHIELD;
+            if (vanillaPipeline == RenderPipelines.ENTITY_SOLID) kind = Kind.SHIELD;
             else if (vanillaPipeline == RenderPipelines.BANNER_PATTERN) kind = Kind.PATTERN;
             else if (vanillaPipeline == RenderPipelines.GLINT) kind = Kind.SHIELD_GLINT;
             else return false;
@@ -342,11 +363,8 @@ public final class InstancedPlayers {
             kind = kindOf(vanillaPipeline);
         }
         if (kind == null) return false;
-        if (!CrowdOptions.TRIMS && (kind == Kind.TRIM || kind == Kind.TRIM_GLINT || kind == Kind.ARMOUR && hasTrim(submit.state()))) return false;
-        // Under Improved Transparency, FastOitFrameMixin draws instanced translucent pieces once, where
-        // classic transparency draws them; without it they would never be drawn, so leave them vanilla.
-        if ((kind == Kind.TRANSLUCENT || kind == Kind.PATTERN) && Minecraft.getInstance().gameRenderer.useImprovedTransparency()
-                && !org.enyo.lumen.client.render.FastTransparency.classicOverlays) return false;
+        // 26.2 uses the trimmed-armour glint for every enchanted piece, trimmed or not: it follows its armour's rule.
+        if (!CrowdOptions.TRIMS && (kind == Kind.TRIM || (kind == Kind.TRIM_GLINT || kind == Kind.ARMOUR) && hasTrim(submit.state()))) return false;
         Map<String, ?> textures = setup.lumenCrowd$textures();
         if (!(textures.get("Sampler0") instanceof CrowdTextureBindingAccess binding)) return false;
         // Armour, capes and shields bind their own textures; bodies sample the skin atlas.
@@ -691,8 +709,8 @@ public final class InstancedPlayers {
     }
 
     private static @Nullable Kind kindOf(RenderPipeline pipeline) {
-        // 26.3 fuses armour glint into the armour draw (entity shader with GLINT), so both are plain draws.
-        if (pipeline == RenderPipelines.ARMOR_CUTOUT_NO_CULL || pipeline == RenderPipelines.ARMOR_CUTOUT_NO_CULL_GLINT) return Kind.ARMOUR;
+        // 26.2 draws armour glint as a separate submit after the piece (TRIMMED_GLINT, see tryAccept).
+        if (pipeline == RenderPipelines.ARMOR_CUTOUT_NO_CULL) return Kind.ARMOUR;
         if (pipeline == RenderPipelines.ENTITY_SOLID) return Kind.SOLID;
         if (pipeline == RenderPipelines.ENTITY_CUTOUT) return Kind.CUTOUT;
         if (pipeline == RenderPipelines.ENTITY_TRANSLUCENT) return Kind.TRANSLUCENT;
@@ -704,7 +722,7 @@ public final class InstancedPlayers {
         Frame frame = preparing;
         preparing = null;
         // Several preparations run per frame (world, then passes with no players): only "disabled" resets the count.
-        if (frame == null) { if (!enabled()) instancesLastFrame = 0; CrowdLod.endPrepare(); return null; }
+        if (frame == null) { if (!enabled() || !CrowdLod.instancing()) instancesLastFrame = 0; CrowdLod.endPrepare(); return null; }
         if (frame.batches.isEmpty() && CrowdLod.REPLAYS.isEmpty()) { CrowdLod.endPrepare(); return null; }
         int ownPoses = resolvePoses(frame);
         long lodStart = System.nanoTime();
@@ -816,23 +834,26 @@ public final class InstancedPlayers {
     }
 
     /** After the solid phase of a prepared frame. */
-    public static void drawSolid(@Nullable Frame frame, RenderPass pass) {
+    public static void drawSolid(@Nullable Frame frame) {
         if (frame == null || frame.solidDrawn) return;
         frame.solidDrawn = true;
-        // Vanilla submits armour, then its trim, then the trimmed-armour glint in increasing order
-        // groups, so every trim follows all armour and every glint follows all trims.
+        try (Passes pass = new Passes()) {
         for (Batch batch : frame.batches.values()) {
             Kind k = batch.kind;
-            if (k != Kind.TRANSLUCENT && k != Kind.TRIM && k != Kind.TRIM_GLINT && k != Kind.PATTERN && k != Kind.SHIELD_GLINT) draw(frame, batch, pass);
+            if (k != Kind.TRANSLUCENT && k != Kind.TRIM && k != Kind.TRIM_GLINT && k != Kind.PATTERN && k != Kind.SHIELD_GLINT && k != Kind.ITEM_GLINT) draw(frame, batch, pass);
         }
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRIM) draw(frame, batch, pass);
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRIM_GLINT) draw(frame, batch, pass);
+        // Item glint: vanilla prepares every item of a group, then every item's foil pass.
+        for (Batch batch : frame.batches.values()) if (batch.kind == Kind.ITEM_GLINT) draw(frame, batch, pass);
+        }
     }
 
     /** With translucent models of a prepared frame. */
-    public static void drawTranslucent(@Nullable Frame frame, RenderPass pass) {
+    public static void drawTranslucent(@Nullable Frame frame) {
         if (frame == null || frame.translucentDrawn) return;
         frame.translucentDrawn = true;
+        try (Passes pass = new Passes()) {
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.TRANSLUCENT) draw(frame, batch, pass);
         // Shield banner patterns, layer by layer (each layer blends over the ones below), then the glint
         // over patterned shields, which vanilla submits in the order group after the last layer.
@@ -842,6 +863,43 @@ public final class InstancedPlayers {
             for (Batch batch : frame.batches.values()) if (batch.kind == Kind.PATTERN && batch.layer == layer) draw(frame, batch, pass);
         }
         for (Batch batch : frame.batches.values()) if (batch.kind == Kind.SHIELD_GLINT) draw(frame, batch, pass);
+        }
+    }
+
+    /**
+     * Minecraft 26.2 opens a render pass for every draw (PreparedRenderType.drawFromBuffer), on the
+     * render type's output target unless RenderSystem overrides it. The crowd's batches open one the
+     * same way and share it while consecutive batches draw to the same attachments.
+     */
+    private static final class Passes implements AutoCloseable {
+        private final @Nullable RenderPass fixed;
+        private @Nullable RenderPass pass;
+        private @Nullable GpuTextureView color, depth;
+
+        Passes() { this.fixed = null; }
+        /** Every batch into one given pass (the name-tag player depth). */
+        Passes(RenderPass fixed) { this.fixed = fixed; }
+
+        /** Null when there is no depth to draw into: crowd pipelines always depth-test, so such batches are skipped. */
+        @Nullable RenderPass forTarget(PreparedRenderType prepared) {
+            if (fixed != null) return fixed;
+            RenderTarget target = prepared.outputTarget().getRenderTarget();
+            GpuTextureView c = RenderSystem.outputColorTextureOverride != null ? RenderSystem.outputColorTextureOverride : target.getColorTextureView();
+            GpuTextureView d = RenderSystem.outputDepthTextureOverride != null ? RenderSystem.outputDepthTextureOverride
+                    : target.useDepth ? target.getDepthTextureView() : null;
+            if (d == null) return null;
+            if (pass != null && c == color && d == depth) return pass;
+            close();
+            color = c;
+            depth = d;
+            return pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Lumen crowd instanced", c,
+                    java.util.Optional.empty(), d, java.util.OptionalDouble.empty());
+        }
+
+        @Override public void close() {
+            if (pass != null) pass.close();
+            pass = null;
+        }
     }
 
     /** True when the frame instanced any player body or armour (items alone don't count). */
@@ -850,12 +908,13 @@ public final class InstancedPlayers {
     }
 
     /** Every batch of a frame, in its own pass (used for the name-tag player depth). */
-    public static void drawAll(Frame frame, RenderPass pass) {
+    public static void drawAll(Frame frame, RenderPass target) {
+        Passes pass = new Passes(target);
         // Glint writes no depth and only adds colour: nothing to contribute here.
-        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRIM_GLINT && batch.kind != Kind.SHIELD_GLINT && batch.kind != Kind.PATTERN) draw(frame, batch, pass);
+        for (Batch batch : frame.batches.values()) if (batch.kind != Kind.TRIM_GLINT && batch.kind != Kind.SHIELD_GLINT && batch.kind != Kind.ITEM_GLINT && batch.kind != Kind.PATTERN) draw(frame, batch, pass);
     }
 
-    private static void draw(Frame frame, Batch batch, RenderPass pass) {
+    private static void draw(Frame frame, Batch batch, Passes passes) {
         PreparedRenderType prepared = batch.prepared;
         if (prepared == null || batch.buffer == null || batch.count == 0) return;
         boolean poses = batch.mesh.usesPoses();
@@ -869,21 +928,25 @@ public final class InstancedPlayers {
             unusable = true;
             return;
         }
+        RenderPass pass = passes.forTarget(prepared);
+        if (pass == null) return;
         pass.pushDebugGroup(() -> "Lumen crowd instanced " + batch.kind);
         pass.setPipeline(compiled);
         if (prepared.scissorState().enabled()) {
             pass.enableScissor(prepared.scissorState().x(), prepared.scissorState().y(), prepared.scissorState().width(), prepared.scissorState().height());
+        } else {
+            pass.disableScissor();
         }
         RenderSystem.bindDefaultUniforms(pass);
         pass.setUniform("DynamicTransforms", prepared.dynamicTransforms());
         for (PreparedRenderType.Texture texture : prepared.textures()) {
-            pass.setUniform(texture.name(), batch.atlas && "Sampler0".equals(texture.name()) ? SkinAtlas.view() : texture.textureView(), texture.sampler());
+            pass.bindTexture(texture.name(), batch.atlas && "Sampler0".equals(texture.name()) ? SkinAtlas.view() : texture.textureView(), texture.sampler());
         }
         pass.setUniform("ActorbotInstances", batch.buffer.currentBuffer());
         if (poses) pass.setUniform("ActorbotPoses", frame.poses.currentBuffer());
         pass.setVertexBuffer(0, batch.mesh.vertices().slice());
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-        pass.setIndexBuffer(indices.getBuffer(), indices.type());
+        pass.setIndexBuffer(indices.getBuffer(batch.mesh.indexCount()), indices.type());
         pass.drawIndexed(batch.mesh.indexCount(), batch.count, 0, 0, 0);
         pass.popDebugGroup();
     }
@@ -900,8 +963,9 @@ public final class InstancedPlayers {
             String name = key.original().getLocation().getPath().replace('/', '_') + "_" + PIPELINES.size();
             RenderPipeline standard = buildPipeline(key, Identifier.fromNamespaceAndPath("lumen", "crowd/instanced/" + name), key.shader());
             org.enyo.lumen.client.render.PackProofPipelines.Adapted adapted = null;
-            String inputs = CrowdShaderInputs.forShader(key.shader());
-            Identifier packVertex = key.original().getShaders().get(ShaderType.VERTEX);
+            // A pack's glint.vsh reads raw UVs: posed glint layers take the glint inputs, not the skin-atlas ones.
+            String inputs = CrowdShaderInputs.forShader(key.original() == RenderPipelines.GLINT && key.poses() ? LayerMesh.GLINT_SHADER : key.shader());
+            Identifier packVertex = key.original().getVertexShader();
             if (inputs != null && packVertex != null) {
                 Identifier generated = Identifier.fromNamespaceAndPath("lumen", "core/crowd_adapted/" + name);
                 adapted = new org.enyo.lumen.client.render.PackProofPipelines.Adapted(
@@ -919,10 +983,12 @@ public final class InstancedPlayers {
         RenderPipeline.Builder builder = RenderPipeline.builder()
                 .withLocation(location)
                 .withVertexShader(vertexShader)
-                .withFragmentShader(o.getShaders().get(ShaderType.FRAGMENT))
+                .withFragmentShader(o.getFragmentShader())
                 .withPolygonMode(o.getPolygonMode())
                 .withCull(o.isCull())
                 .withShaderDefine("ACTORBOT_STRIDE", key.stride());
+        // A glint layer: the piece's own mesh and vertex shader through vanilla's glint fragment shader (glint UVs only).
+        if (o == RenderPipelines.GLINT) builder.withShaderDefine("LUMEN_GLINT_PASS");
         for (String flag : o.getShaderDefines().flags()) builder.withShaderDefine(flag);
         for (Map.Entry<String, String> e : o.getShaderDefines().values().entrySet()) {
             try { builder.withShaderDefine(e.getKey(), Integer.parseInt(e.getValue())); }
@@ -938,15 +1004,15 @@ public final class InstancedPlayers {
             if (key.separateV()) builder.withShaderDefine("ACTORBOT_SEPARATE_V_SCALE");
             builder.withBindGroupLayout(BindGroupLayout.builder().withUniform("ActorbotPoses", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build());
         }
-        List<ColorTargetState> targets = o.getColorTargetStates();
-        for (int i = 0; i < targets.size(); i++) {
-            if (targets.get(i) != null) builder.withColorTargetState(i, targets.get(i));
+        ColorTargetState[] targets = o.getColorTargetStates();
+        for (int i = 0; i < targets.length; i++) {
+            if (targets[i] != null) builder.withColorTargetState(i, targets[i]);
             else builder.withUnusedColorTargetState(i);
         }
         builder.withDepthStencilState(o.getDepthStencilState());
         // The glint layer keeps the armour mesh's entity layout (vanilla glint uses POSITION_TEX).
-        List<VertexFormat> bindings = key.entityFormat() ? RenderPipelines.ARMOR_CUTOUT_NO_CULL.getVertexFormatBindings() : o.getVertexFormatBindings();
-        for (int i = 0; i < bindings.size(); i++) if (bindings.get(i) != null) builder.withVertexBinding(i, bindings.get(i));
+        VertexFormat[] bindings = key.entityFormat() ? RenderPipelines.ARMOR_CUTOUT_NO_CULL.getVertexFormatBindings() : o.getVertexFormatBindings();
+        for (int i = 0; i < bindings.length; i++) if (bindings[i] != null) builder.withVertexBinding(i, bindings[i]);
         builder.withPrimitiveTopology(o.getPrimitiveTopology());
         return builder.build();
     }

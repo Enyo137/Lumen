@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.*;
 import net.minecraft.client.Minecraft;
@@ -40,6 +40,7 @@ final class LegacyCustomUniforms implements AutoCloseable {
     private boolean needs(String name){return required.contains(name)||required.contains(name+"Inverse");}
     boolean requires(String name){return required.contains(name);}
     private org.joml.Matrix4f matrix(String name){return matrixScratch.computeIfAbsent(name,ignored->new org.joml.Matrix4f());}
+    private static final boolean DIAGNOSTICS=Boolean.getBoolean("lumen.packMatrixDiagnostics");
     final GpuBuffer buffer;
     LegacyCustomUniforms(LegacyPack pack){
         expressions=new LegacyExpressions(pack.properties());
@@ -80,9 +81,12 @@ final class LegacyCustomUniforms implements AutoCloseable {
         if(needs("eyeBrightness"))vectors.put("eyeBrightness",new org.joml.Vector3f(level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,eye)*16,level==null?0:level.getBrightness(net.minecraft.world.level.LightLayer.SKY,eye)*16,0));
         var lightning=needs("lightningBoltPosition")?EnvironmentInputs.lightningPosition(level,context):null;
         if(needs("eyeBrightnessSmooth"))vectors.put("eyeBrightnessSmooth",environment.legacyEyeBrightnessSmooth());
+        float partial=client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        if(needs("playerLookVector"))vectors.put("playerLookVector",LegacyFrameInputs.lookVector(partial));
+        if(needs("playerBodyVector"))vectors.put("playerBodyVector",LegacyFrameInputs.bodyVector(partial));
         int biomeCategory=biome==null?0:LegacyBiomeInputs.category(biome::is);
         float rainfall=biome==null?0:LegacyBiomeInputs.rainfall(biome.value());
-        expressions.evaluateAndWrite(data,name->{
+        java.util.function.ToDoubleFunction<String> resolve=name->{
             var input=inputs.computeIfAbsent(name,ParsedInput::parse);
             if(input.constant()!=null)return input.constant();
             if(input.lightning()>=0)return lightning.get(input.lightning());
@@ -134,6 +138,7 @@ final class LegacyCustomUniforms implements AutoCloseable {
                 case "is_alive"->player!=null&&player.isAlive()?1:0;
                 case "is_wet"->player!=null&&player.isInWaterOrRain()?1:0;
                 case "endFlashIntensity"->context.nativeEffects().z;
+                case "cloudTime"->LegacyFrameInputs.cloudTime(context.gameTicks(),partial);case "fogMode"->9729;
                 case "temperature","biome_temperature"->biome==null?0:biome.value().getBaseTemperature();
                 case "rainfall"->rainfall;case "biome_category"->biomeCategory;
                 case "biome_precipitation"->biome==null?0:biome.value().getPrecipitationAt(eye,level.getSeaLevel()).ordinal();
@@ -142,7 +147,10 @@ final class LegacyCustomUniforms implements AutoCloseable {
                 case "blindness"->{var effect=player==null?null:player.getEffect(MobEffects.BLINDNESS);yield effect==null?0:Math.min(1,effect.getDuration()/20.0);}
                 default->throw new IllegalArgumentException("Unsupported custom-expression input: "+name);
             };
-        },delta,!valid);
+        };
+        expressions.evaluateAndWrite(data,resolve,delta,!valid);
+        // Diagnostic runs log what the pack actually receives (custom uniforms are invisible otherwise).
+        if(DIAGNOSTICS&&frame%200==100){var used=new java.util.TreeMap<String,Double>();for(String input:expressions.externalInputs())used.put(input,resolve.applyAsDouble(input));org.enyo.lumen.client.LumenClient.LOGGER.info("PACK_CUSTOM_UNIFORMS frame {}: inputs {} uniforms {}",frame,used,expressions.evaluate(resolve,0,false));}
         previousCamera.set(context.camera());
         previousView.set(matrices.get("gbufferModelView"));if(matrices.containsKey("gbufferProjection"))previousProjection.set(matrices.get("gbufferProjection"));
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data);

@@ -1,5 +1,4 @@
 package com.mojang.blaze3d.vulkan.glsl;
-import com.mojang.renderpearl.util.ShaderCompileException;
 
 import org.enyo.lumen.client.pack.*;
 import java.nio.file.*;

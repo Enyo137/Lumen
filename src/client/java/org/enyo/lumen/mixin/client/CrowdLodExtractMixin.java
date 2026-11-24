@@ -35,11 +35,15 @@ public class CrowdLodExtractMixin {
     }
 
     @WrapOperation(method = "extractVisibleEntities", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"))
+            target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z"))
     private boolean lumenCrowd$visible(LevelExtractor self, Entity entity, Frustum frustum, double camX, double camY, double camZ,
-            float partialTicks, long fade, Operation<Boolean> original) {
+            Operation<Boolean> original) {
         int planned = CrowdLod.plannedVisible(entity);
-        return planned < 0 ? original.call(self, entity, frustum, camX, camY, camZ, partialTicks, fade) : planned == 1;
+        if (planned >= 0) return planned == 1;
+        // Players while a crowd plan runs: called directly, as the pre-pass (CrowdOcclusion) already does for
+        // players in range. Operation.call boxes the three doubles: ~17 MB/s of garbage with 2,000 players.
+        if (CrowdLod.planning() && entity instanceof net.minecraft.client.player.AbstractClientPlayer) return self.isEntityVisible(entity, frustum, camX, camY, camZ);
+        return original.call(self, entity, frustum, camX, camY, camZ);
     }
 
     @WrapOperation(method = "extractVisibleEntities", at = @At(value = "INVOKE",

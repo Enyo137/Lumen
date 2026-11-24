@@ -1,12 +1,13 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.*;import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.blaze3d.pipeline.*;import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.blaze3d.systems.*;import com.mojang.renderpearl.api.commands.*;import com.mojang.renderpearl.api.device.*;
-import com.mojang.renderpearl.api.textures.*;
+import com.mojang.blaze3d.*;
+import com.mojang.blaze3d.pipeline.*;
+import com.mojang.blaze3d.shaders.*;
+import com.mojang.blaze3d.systems.*;
+import com.mojang.blaze3d.textures.*;
 import java.util.*;
 import net.minecraft.resources.Identifier;
+import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
 /** Development GPU proof: HDR accumulation and multiplicative transmission commute. */
 public final class TranslucentBlendProbe {
@@ -32,14 +33,13 @@ public final class TranslucentBlendProbe {
                 var pipeline=TranslucentShader.build(builder);pipelines.add(pipeline);
                 String body=i==0?"accumulation=vec4(0.75,0.0,0.0,0.25);revealage=0.25;":"accumulation=vec4(0.0,0.0,2.0,0.5);revealage=0.5;";
                 String source="#version 450\n#define LUMEN_NATIVE 1\nlayout(location=0) out vec4 accumulation;layout(location=1) out float revealage;void main(){"+body+"}";
-                try{NativePipelines.compile(pipeline,()->new LumenPipelineBuilder.Sources(ShaderProgram.FULLSCREEN_VERTEX,source,List.of()));}
-                catch(RuntimeException failure){throw new AssertionError("OIT blend proof did not compile",failure);}
+                if(!device.precompilePipeline(pipeline,(shader,type)->type==ShaderType.VERTEX?ShaderProgram.FULLSCREEN_VERTEX:source).isValid())throw new AssertionError("OIT blend proof did not compile");
             }
-            try(var pass=encoder.createRenderPass(RenderPassDescriptor.builder(()->"OIT order proof").withColorAttachment(accumView).withColorAttachment(revealView).withRenderArea(new RenderPass.RenderArea(0,0,1,1)).build())) {
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(pipelines.get(reverse?1:0)));pass.draw(3,1,0,0);
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(pipelines.get(reverse?0:1)));pass.draw(3,1,0,0);
+            try(var pass=encoder.createRenderPass(RenderPassDescriptor.create(()->"OIT order proof").withColorAttachment(accumView).withColorAttachment(revealView).withRenderArea(new RenderPass.RenderArea(0,0,1,1)))) {
+                pass.setPipeline(pipelines.get(reverse?1:0));pass.draw(3,1,0,0);
+                pass.setPipeline(pipelines.get(reverse?0:1));pass.draw(3,1,0,0);
             }
-            var buffer=device.createBuffer(()->"OIT order readback",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,16);
+            var buffer=device.createBuffer(()->"OIT order readback",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,16);
             encoder.copyTextureToBuffer(accum,buffer,0,()->{},0);
             encoder.copyTextureToBuffer(reveal,buffer,8,()->{
                 Throwable error=null;
@@ -48,7 +48,8 @@ public final class TranslucentBlendProbe {
                     for(int i=0;i<5;i++)if(Math.abs(Float.float16ToFloat(bytes.getShort(i*2))-expected[i])>0.002)throw new AssertionError("Independent HDR/add/revealage/order mismatch: reverse="+reverse+", channel="+i+", actual="+Float.float16ToFloat(bytes.getShort(i*2))+", expected="+expected[i]);
                 }catch(Throwable t){error=t;}finally {
                     buffer.close();accumView.close();revealView.close();accum.close();reveal.close();
-                    pipelines.forEach(NativePipelines::retire);
+                    var backend=((GpuDeviceAccessor)device).lumen$getBackend();
+                    if(backend instanceof NativePipelineCache cache)pipelines.forEach(pipeline->cache.lumen$retire(pipeline,ids));
                 }
                 complete.accept(error);
             },0);

@@ -3,22 +3,22 @@ package org.enyo.lumen.client.crowd;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.commands.GpuQueryPool;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.systems.GpuQueryPool;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.pipeline.BindGroupLayout;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.IndexType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Collection;
@@ -48,12 +48,16 @@ public final class NameTagOcclusion {
     private static final Identifier FRAGMENT = Identifier.fromNamespaceAndPath("lumen", "core/text_player_occluded");
     private static final Map<RenderPipeline, Variant> VARIANTS = new HashMap<>();
     private static @Nullable TextureTarget playerDepth;
+    /** A copy of the scene depth: the see-through pass keeps the main depth attached while tags sample it. */
+    private static @Nullable TextureTarget sceneCopy;
     private static @Nullable GpuTextureView sceneDepth;
     private static boolean ready;
+    /** Weak: the frame's batches must not stay alive until the next frame just for this check. */
+    private static java.lang.ref.WeakReference<InstancedPlayers.Frame> depthDrawnFor = new java.lang.ref.WeakReference<>(null);
     /** Frames on which tags were tested against player depth (for the smoke test). */
     public static long framesApplied;
 
-    /** LevelRenderer.executeSeeThrough, before its render pass: draws the instanced players' depth. */
+    /** Before the see-through name-tag phase: draws the instanced players' depth, once per prepared frame. */
     public static void prepare(FeatureRenderDispatcher.PreparedFrame frame, RenderTarget main) {
         ready = false;
         if (!CrowdOptions.NAME_TAG_OCCLUSION || !InstancedPlayers.enabled()) return;
@@ -61,42 +65,71 @@ public final class NameTagOcclusion {
         if (instances == null || !InstancedPlayers.hasPlayers(instances)) return;
         GpuTextureView depth = main.getDepthTextureView();
         if (depth == null) return;
+        // The phase runs once per submit order group. The players' depth is the same for all of them,
+        // but the scene depth is copied again each time: later groups have drawn more of the scene.
+        if (depthDrawnFor.refersTo(instances) && sceneDepth != null && sceneCopy != null
+                && sceneCopy.width == main.width && sceneCopy.height == main.height) {
+            sceneCopy.copyDepthFrom(main);
+            ready = true;
+            return;
+        }
         TextureTarget target = playerDepth;
         if (target == null) {
-            playerDepth = target = new TextureTarget("Lumen player depth for name tags", main.width, main.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            playerDepth = target = new TextureTarget("Lumen player depth for name tags", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
         } else if (target.width != main.width || target.height != main.height) {
             target.resize(main.width, main.height);
         }
-        // 26.3 depth is reversed (near = 1, far = 0, test GREATER_THAN_OR_EQUAL): clear to far.
+        TextureTarget copy = sceneCopy;
+        if (copy == null) {
+            sceneCopy = copy = new TextureTarget("Lumen scene depth for name tags", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+        } else if (copy.width != main.width || copy.height != main.height) {
+            copy.resize(main.width, main.height);
+        }
+        copy.copyDepthFrom(main);
+        // Depth is reversed (near = 1, far = 0, test GREATER_THAN_OR_EQUAL): clear to far.
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Lumen player depth for name tags",
                 target.getColorTextureView(), Optional.of(new Vector4f(0f)), target.getDepthTextureView(), OptionalDouble.of(0.0))) {
             RenderSystem.bindDefaultUniforms(pass);
             InstancedPlayers.drawAll(instances, pass);
         }
-        sceneDepth = depth;
+        sceneDepth = copy.getDepthTextureView();
+        depthDrawnFor = new java.lang.ref.WeakReference<>(instances);
         ready = true;
         framesApplied++;
     }
 
-    /** The see-through pass, with the tag pipelines swapped when player depth is ready. */
-    public static RenderPass wrap(RenderPass pass) {
-        return ready ? new Occluding(pass) : pass;
-    }
-
+    /** After the see-through name-tag phase. */
     public static void finish() {
         ready = false;
-        sceneDepth = null;
     }
 
-    private static @Nullable CompiledRenderPipeline variant(CompiledRenderPipeline compiled) {
-        RenderPipeline original;
-        if (compiled == RenderSystem.getCompiledPipeline(RenderPipelines.TEXT_SEE_THROUGH)) original = RenderPipelines.TEXT_SEE_THROUGH;
-        else if (compiled == RenderSystem.getCompiledPipeline(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH)) original = RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH;
-        else return null;
+    /**
+     * RenderPass.setPipeline (CrowdSeeThroughPassMixin): during the see-through name-tag phase, the
+     * occluding variant of a see-through text pipeline, else the pipeline itself. */
+    public static RenderPipeline pipeline(RenderPass pass, RenderPipeline pipeline) {
+        if (!ready) return pipeline;
+        RenderPipeline swapped = variant(pipeline);
+        return swapped == null ? pipeline : swapped;
+    }
+
+    /** After RenderPass.setPipeline: binds the depth textures an occluding variant samples. */
+    public static void bound(RenderPass pass, RenderPipeline pipeline) {
+        if (!ready || playerDepth == null || sceneDepth == null || !VARIANT_PIPELINES.contains(pipeline)) return;
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        pass.bindTexture("LumenPlayerDepth", playerDepth.getDepthTextureView(), nearest);
+        pass.bindTexture("LumenSceneDepth", sceneDepth, nearest);
+    }
+
+    private static final java.util.Set<RenderPipeline> VARIANT_PIPELINES = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private static @Nullable RenderPipeline variant(RenderPipeline pipeline) {
+        if (pipeline != RenderPipelines.TEXT_SEE_THROUGH && pipeline != RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH) return null;
         // A resource pack's own text fragment shader (with the depth test run first) when it replaced
         // vanilla's; null (keep vanilla's see-through text) only if nothing can build the variant.
-        Variant variant = VARIANTS.computeIfAbsent(original, NameTagOcclusion::variants);
-        return org.enyo.lumen.client.render.PackProofPipelines.get(variant.standard(), variant.adapted());
+        Variant variant = VARIANTS.computeIfAbsent(pipeline, NameTagOcclusion::variants);
+        RenderPipeline resolved = org.enyo.lumen.client.render.PackProofPipelines.get(variant.standard(), variant.adapted());
+        if (resolved != null) VARIANT_PIPELINES.add(resolved);
+        return resolved;
     }
 
     private record Variant(RenderPipeline standard, org.enyo.lumen.client.render.PackProofPipelines.@Nullable Adapted adapted) {}
@@ -114,7 +147,7 @@ public final class NameTagOcclusion {
     private static Variant variants(RenderPipeline o) {
         String name = o.getLocation().getPath().replace('/', '_');
         RenderPipeline standard = build(o, Identifier.fromNamespaceAndPath("lumen", "nametag/" + name), FRAGMENT);
-        Identifier packFragment = o.getShaders().get(ShaderType.FRAGMENT);
+        Identifier packFragment = o.getFragmentShader();
         var adapted = new org.enyo.lumen.client.render.PackProofPipelines.Adapted(
                 build(o, Identifier.fromNamespaceAndPath("lumen", "nametag_adapted/" + name), Identifier.fromNamespaceAndPath("lumen", "core/nametag_adapted/" + name)),
                 ShaderType.FRAGMENT, packFragment,
@@ -126,7 +159,7 @@ public final class NameTagOcclusion {
     private static RenderPipeline build(RenderPipeline o, Identifier location, Identifier fragment) {
         RenderPipeline.Builder builder = RenderPipeline.builder()
                 .withLocation(location)
-                .withVertexShader(o.getShaders().get(ShaderType.VERTEX))
+                .withVertexShader(o.getVertexShader())
                 .withFragmentShader(fragment)
                 .withPolygonMode(o.getPolygonMode())
                 .withCull(o.isCull());
@@ -140,61 +173,20 @@ public final class NameTagOcclusion {
         }
         for (BindGroupLayout layout : o.getBindGroupLayouts()) builder.withBindGroupLayout(layout);
         builder.withBindGroupLayout(BindGroupLayout.builder()
-                .withUniform("LumenPlayerDepth", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("LumenSceneDepth", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withSampler("LumenPlayerDepth")
+                .withSampler("LumenSceneDepth")
                 .build());
-        List<ColorTargetState> targets = o.getColorTargetStates();
-        for (int i = 0; i < targets.size(); i++) {
-            if (targets.get(i) != null) builder.withColorTargetState(i, targets.get(i));
+        ColorTargetState[] targets = o.getColorTargetStates();
+        for (int i = 0; i < targets.length; i++) {
+            if (targets[i] != null) builder.withColorTargetState(i, targets[i]);
             else builder.withUnusedColorTargetState(i);
         }
         // See-through text has no depth state (no test, no write); keep it that way.
         builder.withDepthStencilState(Optional.ofNullable(o.getDepthStencilState()));
-        List<VertexFormat> bindings = o.getVertexFormatBindings();
-        for (int i = 0; i < bindings.size(); i++) if (bindings.get(i) != null) builder.withVertexBinding(i, bindings.get(i));
+        VertexFormat[] bindings = o.getVertexFormatBindings();
+        for (int i = 0; i < bindings.length; i++) if (bindings[i] != null) builder.withVertexBinding(i, bindings[i]);
         builder.withPrimitiveTopology(o.getPrimitiveTopology());
         return builder.build();
-    }
-
-    /** Delegates everything; swaps the see-through text pipelines and binds the depth textures. */
-    private static final class Occluding implements RenderPass {
-        private final RenderPass pass;
-
-        Occluding(RenderPass pass) { this.pass = pass; }
-
-        @Override
-        public void setPipeline(CompiledRenderPipeline pipeline) {
-            CompiledRenderPipeline swapped = variant(pipeline);
-            if (swapped == null) { pass.setPipeline(pipeline); return; }
-            pass.setPipeline(swapped);
-            GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-            pass.setUniform("LumenPlayerDepth", playerDepth.getDepthTextureView(), nearest);
-            pass.setUniform("LumenSceneDepth", sceneDepth, nearest);
-        }
-
-        @Override public void pushDebugGroup(Supplier<String> label) { pass.pushDebugGroup(label); }
-        @Override public void popDebugGroup() { pass.popDebugGroup(); }
-        @Override public void writeTimestamp(GpuQueryPool pool, int index) { pass.writeTimestamp(pool, index); }
-        @Override public void setUniform(String name, @Nullable GpuTextureView view, @Nullable GpuSampler sampler) { pass.setUniform(name, view, sampler); }
-        @Override public void setUniform(String name, GpuBuffer value) { pass.setUniform(name, value); }
-        @Override public void setUniform(String name, GpuBufferSlice value) { pass.setUniform(name, value); }
-        @Override public void pushConstants(ByteBuffer value) { pass.pushConstants(value); }
-        @Override public void enableScissor(int x, int y, int width, int height) { pass.enableScissor(x, y, width, height); }
-        @Override public void disableScissor() { pass.disableScissor(); }
-        @Override public void setVertexBuffer(int slot, @Nullable GpuBufferSlice vertexBuffer) { pass.setVertexBuffer(slot, vertexBuffer); }
-        @Override public void setIndexBuffer(GpuBuffer indexBuffer, IndexType indexType) { pass.setIndexBuffer(indexBuffer, indexType); }
-        @Override public void drawIndexed(int indexCount, int instanceCount, int firstIndex, int vertexOffset, int firstInstance) { pass.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance); }
-        @Override public void multiDrawIndexed(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) { pass.multiDrawIndexed(drawParameters, instanceCount, firstInstance, drawCount); }
-        @Override public void multiDrawIndexed(PointerBuffer firstIndexOffsets, IntBuffer indexCounts, IntBuffer vertexOffsets, int drawCount) { pass.multiDrawIndexed(firstIndexOffsets, indexCounts, vertexOffsets, drawCount); }
-        @Override public void drawIndexedIndirect(GpuBufferSlice commands, int drawCount) { pass.drawIndexedIndirect(commands, drawCount); }
-        @Override public <T> void drawMultipleIndexed(Collection<Draw<T>> draws, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, Collection<String> dynamicUniforms, T uniformArgument) {
-            pass.drawMultipleIndexed(draws, defaultIndexBuffer, defaultIndexType, dynamicUniforms, uniformArgument);
-        }
-        @Override public void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance) { pass.draw(vertexCount, instanceCount, firstVertex, firstInstance); }
-        @Override public void multiDraw(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) { pass.multiDraw(drawParameters, instanceCount, firstInstance, drawCount); }
-        @Override public void multiDraw(IntBuffer firstVertices, IntBuffer vertexCounts, int drawCount) { pass.multiDraw(firstVertices, vertexCounts, drawCount); }
-        @Override public void drawIndirect(GpuBufferSlice commands, int drawCount) { pass.drawIndirect(commands, drawCount); }
-        @Override public void close() { pass.close(); }
     }
 
     private NameTagOcclusion() {}

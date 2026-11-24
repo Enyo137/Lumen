@@ -1,12 +1,12 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.*;import com.mojang.renderpearl.api.buffers.*;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.*;import com.mojang.renderpearl.api.commands.*;import com.mojang.renderpearl.api.device.*;
-import com.mojang.renderpearl.api.textures.*;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.IndexType;
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.buffers.*;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.*;
+import com.mojang.blaze3d.textures.*;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.*;
@@ -77,19 +77,19 @@ public final class ShadowRenderer implements AutoCloseable {
     }
     public void bindTextures(RenderPass pass) {
         var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST,true);
-        pass.setUniform("ShadowDepth",view,sampler);pass.setUniform("ShadowOpaqueDepth",opaqueView,sampler);
-        pass.setUniform("ShadowDepthCompare",view,comparisonSampler(false));pass.setUniform("ShadowOpaqueDepthCompare",opaqueView,comparisonSampler(false));
-        for(int i=0;i<colors.size();i++)pass.setUniform("ShadowColor"+i,colors.get(i).current().view,sampler);
+        pass.bindTexture("ShadowDepth",view,sampler);pass.bindTexture("ShadowOpaqueDepth",opaqueView,sampler);
+        pass.bindTexture("ShadowDepthCompare",view,comparisonSampler(false));pass.bindTexture("ShadowOpaqueDepthCompare",opaqueView,comparisonSampler(false));
+        for(int i=0;i<colors.size();i++)pass.bindTexture("ShadowColor"+i,colors.get(i).current().view,sampler);
     }
     public boolean rendered() { return rendered; }
     public int pipelineCount(){return programs.size();}
     public NativeShaderPack.Shadow spec() { return spec; }
     public LegacyMaterialMap materialIds(){return owner.legacyMaterialIds();}
     public void bindDrawMaterial(RenderPass pass,int id){owner.bindDrawMaterial(pass,id);}
-    com.mojang.renderpearl.api.buffers.GpuBuffer uniformBuffer(){return uniform;}
+    com.mojang.blaze3d.buffers.GpuBuffer uniformBuffer(){return uniform;}
     private final java.util.List<SharedResourcePool<Object,GpuTexture>.Lease> sharedTextures=new java.util.ArrayList<>();
     private GpuTexture sharedTexture(String role,int usage,GpuFormat format,int width,int height,int levels){var lease=owner.resources().texture(role,usage,format,width,height,levels);sharedTextures.add(lease);return lease.value();}
-    void resetHistory(com.mojang.renderpearl.api.commands.CommandEncoder encoder){colors.forEach(color->color.reset(encoder));}
+    void resetHistory(com.mojang.blaze3d.systems.CommandEncoder encoder){colors.forEach(color->color.reset(encoder));}
     public void prepare(FrameContext context) {
         this.context = context;
         if (depth == null) {
@@ -133,7 +133,7 @@ public final class ShadowRenderer implements AutoCloseable {
     public RenderPipeline pipeline(RenderPipeline original) {
         return pipeline(original,"terrain");
     }
-    void prepareTerrain(RenderPipeline original){boolean previous=translucent;translucent=original.getLocation().getPath().replace("_multidraw","").endsWith("translucent_terrain");try{pipeline(original);}finally{translucent=previous;}}
+    void prepareTerrain(RenderPipeline original){boolean previous=translucent;translucent=original.getLocation().getPath().endsWith("translucent_terrain");try{pipeline(original);}finally{translucent=previous;}}
     private RenderPipeline pipeline(RenderPipeline original,String stage) {
         return pipeline(original,stage,-1);
     }
@@ -150,7 +150,7 @@ public final class ShadowRenderer implements AutoCloseable {
     }
     /** Creates the caster for {@link #geometryPipeline} and starts its compiles on the worker pool; null when the original renders unchanged. */
     ShadowProgram prewarmGeometry(RenderPipeline original,GeometryStage stage){
-        if(!GeometryProgram.supported(original)||PipelineShaders.vertexPath(original).equals("core/glint"))return null;
+        if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return null;
         var program=program(original,stage==GeometryStage.ENTITY?"entities":"blockEntities");program.prewarm();return program;
     }
     void registerPipelines(ComputeGraph compute){programs.values().forEach(program->compute.register(program.pipeline));}
@@ -158,7 +158,7 @@ public final class ShadowRenderer implements AutoCloseable {
         return geometryPipeline(original,stage,-1);
     }
     public RenderPipeline geometryPipeline(RenderPipeline original,GeometryStage stage,int materialId){
-        if(!GeometryProgram.supported(original)||PipelineShaders.vertexPath(original).equals("core/glint"))return original;
+        if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return original;
         return pipeline(original,stage==GeometryStage.ENTITY?"entities":"blockEntities",materialId);
     }
     void bindLegacy(RenderPass pass,RenderPipeline pipeline){
@@ -167,13 +167,12 @@ public final class ShadowRenderer implements AutoCloseable {
         if(program!=null&&program.legacy!=null)owner.bindLegacyInputs(pass,program.legacy.name);
     }
     public RenderPass pass(CommandEncoder encoder) {
-        var descriptor=RenderPassDescriptor.builder(() -> "Lumen directional shadow casters")
+        var descriptor=RenderPassDescriptor.create(() -> "Lumen directional shadow casters")
                 .withDepthAttachment(depthAttachment, OptionalDouble.empty())
                 .withRenderArea(new RenderPass.RenderArea(0, 0, spec.resolution(), spec.resolution()));
         colors.forEach(color->descriptor.withColorAttachment(color.current().mips.getFirst()));
         owner.flushMips("shadow:casters"); // Caster inputs cannot build mip chains inside the pass.
-        owner.prepareShadowCaster();
-        var pass=encoder.createRenderPass(descriptor.build());owner.bindShadowCaster(pass);bind(pass);TerrainPassHooks.registerShadow(pass,this);return pass;
+        var pass=encoder.createRenderPass(descriptor);owner.bindShadowCaster(pass);bind(pass);TerrainPassHooks.registerShadow(pass,this);return pass;
     }
     public void render() {
         if (rendered) return;
@@ -197,6 +196,9 @@ public final class ShadowRenderer implements AutoCloseable {
         }
         if(camera.valid)owner.shadowMips(colors);
         depthMipsStale=camera.valid;opaqueMipsStale=camera.valid;
+        // Minecraft 26.2: not every pass that samples shadow maps goes through flushMips/input (passes
+        // opened by 26.2-only hooks bind them directly), so the chains are rebuilt right after drawing.
+        ensureAllMips();
         rendered = true;
     }
     void ensureMips(String source){
@@ -228,15 +230,15 @@ public final class ShadowRenderer implements AutoCloseable {
                 gl_FragDepth=(texelFetch(DepthSource,min(p,limit),0).r+texelFetch(DepthSource,min(p+ivec2(1,0),limit),0).r
                     +texelFetch(DepthSource,min(p+ivec2(0,1),limit),0).r+texelFetch(DepthSource,min(p+ivec2(1,1),limit),0).r)*0.25;}
             """,List.of("DepthSource"),List.of(GpuFormat.RGBA8_UNORM),false,
-            new com.mojang.renderpearl.api.pipeline.DepthStencilState(com.mojang.renderpearl.api.pipeline.CompareOp.ALWAYS_PASS,true),false);
+            new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.ALWAYS_PASS,true),false);
         depthMipProgram.compile();var device=RenderSystem.getDevice();
         // Per-level views live as long as the shadow maps instead of being recreated every frame.
         var views=mipViews.computeIfAbsent(texture,ignored->{var created=new ArrayList<GpuTextureView>();for(int level=0;level<mipLevels;level++)created.add(device.createTextureView(texture,level,1));return created;});
         if(unusedColorMips.isEmpty())for(int level=0;level<mipLevels;level++)unusedColorMips.add(device.createTextureView(unusedColor,level,1));
         for(int level=1;level<mipLevels;level++){var source=views.get(level-1);var dest=views.get(level);var color=unusedColorMips.get(level);
-            try(var pass=device.createCommandEncoder().createRenderPass(RenderPassDescriptor.builder(()->"Lumen shadow depth mip")
-                .withColorAttachment(color).withDepthAttachment(dest,OptionalDouble.empty()).withRenderArea(new RenderPass.RenderArea(0,0,spec.resolution()>>level,spec.resolution()>>level)).build())) {
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(depthMipProgram.pipeline));pass.setUniform("DepthSource",source,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));pass.draw(3,1,0,0);
+            try(var pass=device.createCommandEncoder().createRenderPass(RenderPassDescriptor.create(()->"Lumen shadow depth mip")
+                .withColorAttachment(color).withDepthAttachment(dest,OptionalDouble.empty()).withRenderArea(new RenderPass.RenderArea(0,0,spec.resolution()>>level,spec.resolution()>>level)))) {
+                pass.setPipeline(depthMipProgram.pipeline);pass.bindTexture("DepthSource",source,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));pass.draw(3,1,0,0);
             }
         }
     }
@@ -259,17 +261,25 @@ public final class ShadowRenderer implements AutoCloseable {
             }}
             visible.addAll(vanillaCasters);
             casterSections = visible.size();
-            chunks = client.levelRenderer.prepareChunkRenders(new Matrix4f(), translucent);
+            chunks = client.levelRenderer.prepareChunkRenders(new Matrix4f());
         } finally { visible.clear(); visible.addAll(savedVisible);savedVisible.clear(); }
-        var group = translucent ? net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup.TRANSLUCENT : net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup.OPAQUE;
-        for (var layer : group.layers()) { pipeline(layer.pipeline(false)); pipeline(layer.pipeline(true)); }
-        var atlas = client.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView();
-        // 26.3 draws chunk sections into a supplied pass; the shadow pass hook swaps in the caster programs.
+        var layers = translucent?List.of(ChunkSectionLayer.TRANSLUCENT):List.of(ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT);
+        layers.forEach(layer -> pipeline(layer.pipeline()));
+        var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+        var defaultBuffer = chunks.maxIndicesRequired() == 0 ? null : indices.getBuffer(chunks.maxIndicesRequired());
         try (var pass = pass(RenderSystem.getDevice().createCommandEncoder())) {
             RenderSystem.bindDefaultUniforms(pass);
-            chunks.renderGroup(group, pass, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), atlas, false);
+            pass.bindTexture("Sampler0", chunks.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.bindTexture("Sampler2", client.gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            for (var layer : layers) {
+                pass.setPipeline(pipeline(layer.pipeline()));
+                for (var draws : chunks.drawGroupsPerLayer().get(layer).values()) if (!draws.isEmpty()) {
+                    pass.drawMultipleIndexed(draws, defaultBuffer, defaultBuffer == null ? null : indices.type(), List.of("ChunkSection"), chunks.chunkSectionInfos());
+                }
+            }
         }
-    }    @Override public void close() {
+    }
+    @Override public void close() {
         programs.values().forEach(ShadowProgram::retire); programs.clear();
         owned.clear();casterSources.clear();colors.forEach(NamedTarget::close);colors.clear();if(geometry!=null){geometry.close();geometry=null;}
         if(comparisonNearest!=null)comparisonNearest.close();if(comparisonLinear!=null)comparisonLinear.close();comparisonNearest=null;comparisonLinear=null;

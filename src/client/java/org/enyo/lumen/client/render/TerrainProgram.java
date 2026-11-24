@@ -1,13 +1,17 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
+import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
 /** Retains the renderer's complete vertex/binding ABI and its native geometry transform. */
 public final class TerrainProgram {
@@ -15,6 +19,7 @@ public final class TerrainProgram {
     public final RenderPipeline pipeline;
     private final RenderPipeline original;
     private final NativeShaderPack.Terrain terrain;
+    private final List<Identifier> shaderIds;
     private final boolean enabled;
     private final boolean sodium;
     private final String layer;
@@ -52,15 +57,17 @@ public final class TerrainProgram {
         terrain=selectedTerrain;
         legacy=pack.legacy()==null?null:new LegacyDraw(pack,org.enyo.lumen.client.pack.LegacyDrawPrograms.select(pack.legacy(),layer.equals("translucent")?"gbuffers_water":layer.equals("cutout")?"gbuffers_terrain_cutout":"gbuffers_terrain_solid"),terrain.outputs(),sodium,false,-1,layer.equals("translucent")?17:layer.equals("cutout")?10:8);
         if(legacy!=null)legacy.nativeDefines(original);
-        if (!sodium && !Identifier.withDefaultNamespace("core/terrain").equals(PipelineShaders.vertex(original))) {
+        if (!sodium && !original.getVertexShader().equals(Identifier.withDefaultNamespace("core/terrain"))) {
             throw new IllegalStateException("Unsupported terrain vertex ABI: " + original.getLocation());
         }
         enabled = terrain.layers().contains(layer);
-        fragmentInputs = enabled ? ShaderReflection.inputs(fragment(), original.getShaderDefines(),
+        fragmentInputs = enabled ? com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(), original.getShaderDefines()),
                 terrain.outputs().size() + (legacy!=null&&terrain.outputs().size()==8?0:1),legacy==null?INPUTS:legacy.inputs()) : java.util.Set.of();
         String id = generation + "/terrain_" + index + (surface?"_surface_"+TranslucentHooks.layer():"");
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", id + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", id + "/fragment");
+        shaderIds = List.of(vertex, fragment);
         // Sodium installs its push-constant range by pipeline namespace. Keep that
         // namespace for cloned Sodium pipelines; shaders still have unique Lumen IDs.
         var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath(sodium ? "sodium" : "lumen", id))
@@ -68,55 +75,53 @@ public final class TerrainProgram {
                 .withCull(original.isCull()).withPolygonMode(original.getPolygonMode())
                 .withDepthStencilState(Optional.ofNullable(original.getDepthStencilState()))
                 .withPrimitiveTopology(original.getPrimitiveTopology());
-        if(dedicated)builder.withDepthStencilState(Optional.of(new com.mojang.renderpearl.api.pipeline.DepthStencilState(com.mojang.renderpearl.api.pipeline.CompareOp.GREATER_THAN_OR_EQUAL,surface)));
+        if(dedicated)builder.withDepthStencilState(Optional.of(new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL,surface)));
         original.getBindGroupLayouts().forEach(builder::withBindGroupLayout);
-        var lumenBindings = com.mojang.renderpearl.api.pipeline.BindGroupLayout.builder();
-        if (materials) for (String name : java.util.List.of("LumenMaterialTexture", "LumenNormalTexture", "LumenSpecularTexture")) lumenBindings.withUniform(name, com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER);
-        if (pack.shadow() != null) ShadowRenderer.samplers(pack.shadow()).forEach(name -> lumenBindings.withUniform(name, com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER));
-        if(dedicated) {lumenBindings.withUniform("LumenOpaqueColor",com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER);lumenBindings.withUniform("LumenOpaqueDepth",com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER);}
-        if(surface)lumenBindings.withUniform("LumenPreviousTranslucentDepth",com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER);
+        var lumenBindings = com.mojang.blaze3d.pipeline.BindGroupLayout.builder();
+        if (materials) for (String name : java.util.List.of("LumenMaterialTexture", "LumenNormalTexture", "LumenSpecularTexture")) lumenBindings.withSampler(name);
+        if (pack.shadow() != null) ShadowRenderer.samplers(pack.shadow()).forEach(lumenBindings::withSampler);
+        if(dedicated) {lumenBindings.withSampler("LumenOpaqueColor");lumenBindings.withSampler("LumenOpaqueDepth");}
+        if(surface)lumenBindings.withSampler("LumenPreviousTranslucentDepth");
         for (String name : List.of("LumenFrame", "LumenPass", "LumenCamera", "LumenWorld", "LumenShadow", "LumenEnvironment")) {
-            lumenBindings.withUniform(name, com.mojang.renderpearl.api.pipeline.UniformType.UNIFORM_BUFFER);
+            lumenBindings.withUniform(name, com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER);
         }
         if(legacy!=null)legacy.bindings(lumenBindings,original);
         builder.withBindGroupLayout(lumenBindings.build());
-        PipelineShaders.copyDefines(original.getShaderDefines(), builder);
+        original.getShaderDefines().flags().forEach(builder::withShaderDefine);
+        original.getShaderDefines().values().forEach((name, value) -> builder.withShaderDefine(name, Float.parseFloat(value)));
         var bindings = original.getVertexFormatBindings();
-        for (int binding = 0; binding < bindings.size(); binding++) if (bindings.get(binding) != null) builder.withVertexBinding(binding, bindings.get(binding));
+        for (int binding = 0; binding < bindings.length; binding++) if (bindings[binding] != null) builder.withVertexBinding(binding, bindings[binding]);
         if(legacy==null||terrain.outputs().size()<8)builder.withColorTargetState(0,dedicated&&(surface||!pack.translucent().sceneWrite())
-                ?new ColorTargetState(Optional.empty(),PipelineShaders.colorTarget(original).format(),0):PipelineShaders.colorTarget(original));
+                ?new ColorTargetState(Optional.empty(),original.getColorTargetState().format(),0):original.getColorTargetState());
         for (int output = 0; output < terrain.outputs().size(); output++) {
             var format=GpuFormat.valueOf(pack.targets().get(terrain.outputs().get(output)).format());
-            builder.withColorTargetState(output + (legacy!=null&&terrain.outputs().size()==8?0:1),legacy!=null?legacy.target(legacy.attachments.get(output),format,PipelineShaders.colorTarget(original).blendFunction()):new ColorTargetState(dedicated&&!surface?TranslucentShader.blend(pack.translucent().blends().get(terrain.outputs().get(output))):Optional.empty(),format,enabled?ColorTargetState.WRITE_ALL:0));
+            builder.withColorTargetState(output + (legacy!=null&&terrain.outputs().size()==8?0:1),legacy!=null?legacy.target(legacy.attachments.get(output),format,original.getColorTargetState().blendFunction()):new ColorTargetState(dedicated&&!surface?TranslucentShader.blend(pack.translucent().blends().get(terrain.outputs().get(output))):Optional.empty(),format,enabled?ColorTargetState.WRITE_ALL:0));
         }
-        if(legacy!=null&&terrain.outputs().size()<8)builder.withColorTargetState(0,legacy.target(0,PipelineShaders.colorTarget(original).format(),PipelineShaders.colorTarget(original).blendFunction()));
+        if(legacy!=null&&terrain.outputs().size()<8)builder.withColorTargetState(0,legacy.target(0,original.getColorTargetState().format(),original.getColorTargetState().blendFunction()));
         pipeline = dedicated||legacy!=null?TranslucentShader.build(builder):builder.build();
         if(legacy!=null)legacy.registerStages(pipeline);
         if(legacy!=null)LegacyMeshAttributes.register(pipeline);
     }
 
-    void prewarm() {
-        if(NativePipelines.current(pipeline))return;
-        String vertex=nativeShader(ShaderType.VERTEX),fragment=enabled?null:nativeShader(ShaderType.FRAGMENT);
-        NativePipelines.prewarm(pipeline,()->sources(vertex,fragment));
-    }
     void compile() {
-        if(NativePipelines.current(pipeline))return;
-        String vertex=nativeShader(ShaderType.VERTEX),fragment=legacy==null&&!enabled?nativeShader(ShaderType.FRAGMENT):null;
-        try{NativePipelines.compile(pipeline,()->sources(vertex,fragment));}
-        catch(RuntimeException failure){throw new IllegalStateException("Terrain shader compilation failed: " + original + "; inspect latest.log.",failure);}
+        if(compilation.valid())return;
+        ShaderSource source = (id, type) -> {
+            String nativeSource = PipelineShaders.nativeSource(original, type);
+            if(legacy!=null)return type==ShaderType.VERTEX?legacy.vertexSource(nativeSource,LegacyDraw.format(original),true,false):fragment();
+            if (type == ShaderType.VERTEX) {
+                if (!enabled) return nativeSource;
+                String vertex = StorageShader.decorate(deform(adaptVertex(nativeSource, sodium, fragmentInputs),terrain.vertexSource(),sodium),pack,null);
+                return sodium ? VegetationCulling.legacyVertex(vertex,false,false) : vertex;
+            }
+            if (!enabled) return nativeSource;
+            return fragment();
+        };
+        if (!RenderSystem.getDevice().precompilePipeline(pipeline, source).isValid()) {
+            throw new IllegalStateException("Terrain shader compilation failed: " + original + "; inspect latest.log.");
+        }
+        compilation.compiled();
     }
-    private String nativeShader(ShaderType type){
-        return PipelineShaders.nativeSource(original,type);
-    }
-    /** Both stages; pure translation, safe on the compile pool. */
-    private LumenPipelineBuilder.Sources sources(String nativeVertex,String nativeFragment){
-        if(legacy!=null)return new LumenPipelineBuilder.Sources(legacy.vertexSource(nativeVertex,LegacyDraw.format(original),true,false),fragment(),List.of());
-        if(!enabled)return new LumenPipelineBuilder.Sources(nativeVertex,nativeFragment,List.of());
-        String vertex=StorageShader.decorate(deform(adaptVertex(nativeVertex, sodium, fragmentInputs),terrain.vertexSource(),sodium),pack,null);
-        if(sodium)vertex=VegetationCulling.legacyVertex(vertex,false,false);
-        return new LumenPipelineBuilder.Sources(vertex,fragment(),List.of());
-    }
+    private final NativeCompilation compilation=new NativeCompilation();
 
     private String fragment() {
         if(legacy!=null)return legacy.fragmentSource();
@@ -152,7 +157,7 @@ public final class TerrainProgram {
         // Minecraft's SPIR-V linker compacts fragment input locations. Native
         // varyings unused by the replacement fragment must therefore become
         // ordinary globals, leaving one exact shared interface in both stages.
-        renamed = renamed.replaceAll("(?m)^(\\s*)(?:layout\\s*\\([^)]*\\)\\s*)?(?:flat\\s+|smooth\\s+|noperspective\\s+)?out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1$2");
+        renamed = renamed.replaceAll("(?m)^(\\s*)out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1$2");
         String data = sodium ? """
                 LumenTerrainPosition = _vert_position + u_RegionOffset + vec3((uvec3(_draw_id) >> uvec3(5u,0u,2u)) & uvec3(7u,3u,7u)) * 16.0""" + sodiumCameraOffset(source) + """
                 ;
@@ -194,7 +199,7 @@ public final class TerrainProgram {
     }
 
     void retire() {
-        LegacyGraphicsStages.unregister(pipeline);
-        NativePipelines.retire(pipeline);
+        var device = RenderSystem.tryGetDevice();
+        if (device != null && ((GpuDeviceAccessor)device).lumen$getBackend() instanceof NativePipelineCache cache) cache.lumen$retire(pipeline, shaderIds);
     }
 }

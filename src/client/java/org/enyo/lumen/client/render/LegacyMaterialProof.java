@@ -1,7 +1,7 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.ByteOrder;
@@ -16,7 +16,7 @@ import org.joml.*;
 public final class LegacyMaterialProof implements AutoCloseable {
     private final ComputeGraph graph;
     private final FrameUniforms uniforms=new FrameUniforms();
-    private final TextureTarget scene=new TextureTarget("Legacy material proof",4,1,GpuFormat.RGBA32_FLOAT,null);
+    private final TextureTarget scene=new TextureTarget("Legacy material proof",4,1,false,GpuFormat.RGBA32_FLOAT);
     private final ShaderProgram program;
     private final BlockPos origin;
     private boolean grown;
@@ -38,6 +38,15 @@ public final class LegacyMaterialProof implements AutoCloseable {
             tagged.block(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.parse("minecraft:white_wool")).defaultBlockState())!=6003||
             tagged.block(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.parse("minecraft:red_wool")).defaultBlockState())!=6002)
             throw new AssertionError("Original block tags, state filters or explicit mapping priority failed");
+        // Item/entity tags (IRIS_TAG_SUPPORT): exact names outrank tags, unprefixed tags are minecraft:.
+        var taggedObjects=new LegacyMaterialMap(Map.of("legacy.item.7000","%minecraft:redstone_ores","legacy.item.7001","minecraft:deepslate_redstone_ore",
+            "legacy.entity.7100","%skeletons"));
+        if(taggedObjects.item(net.minecraft.resources.Identifier.parse("minecraft:redstone_ore"))!=7000||
+            taggedObjects.item(net.minecraft.resources.Identifier.parse("minecraft:deepslate_redstone_ore"))!=7001||
+            taggedObjects.item(net.minecraft.resources.Identifier.parse("minecraft:stone"))!=-1||
+            taggedObjects.entity(net.minecraft.resources.Identifier.parse("minecraft:stray"))!=7100||
+            taggedObjects.entity(net.minecraft.resources.Identifier.parse("minecraft:zombie"))!=-1)
+            throw new AssertionError("Original item/entity tags or explicit mapping priority failed");
         if(ids.entity(net.minecraft.resources.Identifier.parse("minecraft:glow_squid"))!=105||ids.entity(net.minecraft.resources.Identifier.parse("betternether:firefly"))!=105||
             ids.item(net.minecraft.resources.Identifier.parse("minecraft:torch"))!=5||ids.item(net.minecraft.resources.Identifier.parse("minecraft:lantern"))!=5)throw new AssertionError("Original namespaced entity/item IDs failed");
         var legacy=new LegacyPack(Map.of(),properties,Map.of(),Map.of(),Map.of(),List.of());
@@ -77,7 +86,7 @@ public final class LegacyMaterialProof implements AutoCloseable {
         upload.flip();graph.uploadRegions("proof_regions",upload,regions);
         if(!reset&&!grown){graph.growImage(LegacyMaterialVolume.CELLS,graph.imageWidth(LegacyMaterialVolume.CELLS),graph.imageHeight(LegacyMaterialVolume.CELLS)*2);grown=true;}
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Legacy classification",scene.getColorTextureView(),Optional.empty())){
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));uniforms.bind(pass);pass.draw(3,1,0,0);
+            pass.setPipeline(program.pipeline);uniforms.bind(pass);pass.draw(3,1,0,0);
         }
         var buffer=RenderSystem.getDevice().createBuffer(()->"Legacy classification readback",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,64);
         RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(scene.getColorTexture(),buffer,0,()->{

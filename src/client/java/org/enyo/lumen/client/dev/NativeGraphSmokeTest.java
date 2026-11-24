@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.dev;
 
-import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.IOException;
@@ -36,7 +36,7 @@ final class NativeGraphSmokeTest {
 
     private static void verify(Minecraft client,int width,Vector4f color,int red,int green,int blue,Runnable next) {
         try {
-            var scene=new TextureTarget("Graph smoke",width,24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
+            var scene=new TextureTarget("Graph smoke",width,24,true,GpuFormat.RGBA8_UNORM);
             RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(scene.getColorTexture(),color,scene.getDepthTexture(),.5);
             LumenShaderManager.INSTANCE.render(scene);
             VulkanSmokeTest.read(client,scene,data -> {
@@ -61,7 +61,7 @@ final class NativeGraphSmokeTest {
                 """;
         var pack=new org.enyo.lumen.client.pack.NativeShaderPack("snapshot","Snapshot",example.vertexSource(),fragment);
         var renderer=new VulkanPackRenderer(pack);
-        var scene=new TextureTarget("Snapshot smoke",32,24,GpuFormat.RGBA8_UNORM,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT);
+        var scene=new TextureTarget("Snapshot smoke",32,24,true,GpuFormat.RGBA8_UNORM);
         var encoder=RenderSystem.getDevice().createCommandEncoder();
         encoder.clearColorAndDepthTextures(scene.getColorTexture(),new Vector4f(0,0,0,1),scene.getDepthTexture(),.75);
         renderer.captureWorld(scene);

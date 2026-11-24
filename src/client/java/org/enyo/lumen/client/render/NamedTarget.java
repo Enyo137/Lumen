@@ -1,10 +1,10 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import java.util.ArrayList;
 import java.util.List;
 import org.enyo.lumen.client.pack.NativeShaderPack;
@@ -52,9 +52,9 @@ final class NamedTarget implements AutoCloseable {
                 // Views are immutable for this image's lifetime, including ping-pong/history swaps.
                 // Cache descriptors, never the live passes or their command/descriptor storage.
                 for (int mip = 1; mip < mipLevels; mip++) image.mipPasses.add(
-                    com.mojang.renderpearl.api.commands.RenderPassDescriptor.builder(()->"Lumen mipmap")
+                    com.mojang.blaze3d.systems.RenderPassDescriptor.create(()->"Lumen mipmap")
                         .withColorAttachment(image.mips.get(mip))
-                        .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0,0,Math.max(1,width>>mip),Math.max(1,height>>mip))).build());
+                        .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0,0,Math.max(1,width>>mip),Math.max(1,height>>mip))));
             }
             reset(device.createCommandEncoder());
         } catch (RuntimeException exception) { close(); throw exception; }
@@ -119,7 +119,7 @@ final class NamedTarget implements AutoCloseable {
         final GpuTexture texture;
         GpuTextureView view;
         final List<GpuTextureView> mips = new ArrayList<>();
-        final List<com.mojang.renderpearl.api.commands.RenderPassDescriptor> mipPasses = new ArrayList<>();
+        final List<com.mojang.blaze3d.systems.RenderPassDescriptor> mipPasses = new ArrayList<>();
         boolean mipsStale;
         final SharedResourcePool<Object,GpuTexture>.Lease lease;
         Image(GpuTexture texture,SharedResourcePool<Object,GpuTexture>.Lease lease) { this.texture = texture;this.lease=lease; }

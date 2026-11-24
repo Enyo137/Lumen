@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.crowd;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -10,6 +10,7 @@ import net.minecraft.resources.Identifier;
  * Same vertices and pose record as the piece, so the layer lands exactly on it.
  */
 final class LayerMesh implements InstanceMesh {
+    /** The input layout a resource pack's glint.vsh is wrapped with (CrowdShaderInputs); no longer a shader of its own. */
     static final Identifier GLINT_SHADER = Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_glint");
 
     /** TRIM: entity stage with a sprite mapping (trims, shields, banner patterns). GLINT: glint stage. MAPPED_GLINT: glint stage with a sprite mapping (over patterned shields). */
@@ -24,7 +25,8 @@ final class LayerMesh implements InstanceMesh {
     @Override public int indexCount() { return piece.indexCount(); }
     /** A trim adds one texel: its V scale (texel 0 .z is the U scale). */
     @Override public int stride() { return type == Type.GLINT ? PlayerMesh.HEADER : PlayerMesh.HEADER + 1; }
-    @Override public Identifier vertexShader() { return type == Type.TRIM ? piece.vertexShader() : GLINT_SHADER; }
+    /** Glint layers use the piece's own vertex shader (with LUMEN_GLINT_PASS), so their depth EQUAL test matches it exactly. */
+    @Override public Identifier vertexShader() { return piece.vertexShader(); }
     @Override public boolean usesPoses() { return true; }
     @Override public boolean separateVScale() { return type != Type.GLINT; }
     /** The glint stage reads the piece's vertex layout, not vanilla glint's POSITION_TEX. */

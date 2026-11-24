@@ -1,6 +1,5 @@
 package org.enyo.lumen.mixin.client;
 
-import com.mojang.renderpearl.api.commands.RenderPass;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import org.enyo.lumen.client.crowd.FrameHolder;
 import org.enyo.lumen.client.crowd.InstancedPlayers;
@@ -19,16 +18,16 @@ public class CrowdPreparedFrameMixin implements FrameHolder {
     @Override public void lumenCrowd$setInstances(InstancedPlayers.@Nullable Frame frame) { lumenCrowd$instances = frame; }
 
     @Inject(method = "executeSolid", at = @At("TAIL"))
-    private void lumenCrowd$solid(RenderPass renderPass, CallbackInfo ci) {
-        InstancedPlayers.drawSolid(lumenCrowd$instances, renderPass);
+    private void lumenCrowd$solid(CallbackInfo ci) {
+        InstancedPlayers.drawSolid(lumenCrowd$instances);
     }
 
-    // Right after the first translucent-model phase: instanced translucent players join the
-    // translucent models, sorted back to front among themselves.
+    // Right after the translucent-model phase (shadows are phase 0): instanced translucent players
+    // join the translucent models, sorted back to front among themselves.
     @Inject(method = "executeTranslucent", at = @At(value = "INVOKE", shift = At.Shift.AFTER, ordinal = 1,
-            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executePhase(Lnet/minecraft/client/renderer/feature/phase/FeatureRenderPhase;Lnet/minecraft/client/renderer/feature/FeatureFrameContext;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
-    private void lumenCrowd$translucent(RenderPass renderPass, CallbackInfo ci) {
-        InstancedPlayers.drawTranslucent(lumenCrowd$instances, renderPass);
+            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executePhase(Lnet/minecraft/client/renderer/feature/phase/FeatureRenderPhase;Lnet/minecraft/client/renderer/feature/FeatureFrameContext;)V"))
+    private void lumenCrowd$translucent(CallbackInfo ci) {
+        InstancedPlayers.drawTranslucent(lumenCrowd$instances);
     }
 
     @Inject(method = "close", at = @At("HEAD"))

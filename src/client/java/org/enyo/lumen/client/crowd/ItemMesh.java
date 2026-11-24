@@ -6,9 +6,9 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,9 +38,105 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
     static final int HEADER = 7;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_item");
     private static final Object REJECTED = new Object();
-    /** Keyed by list identity (baked model lists are stable until a resource reload). */
-    private static final Map<List<BakedQuad>, Object[]> CACHE = new IdentityHashMap<>();
+    /**
+     * Keyed by the quads themselves (baked quads are shared until a resource reload). Minecraft 26.2
+     * gives every holder's render state its own quad list, refilled in place, so list identity alone
+     * would make one mesh per bot; equal contents share one mesh.
+     */
+    private static final Map<Object, Object[]> CACHE = new java.util.HashMap<>();
+    /** The cached key per meshes array: Seen entries share its quads instead of copying them. */
+    private static final Map<Object[], BakedQuad[]> KEY_OF = new IdentityHashMap<>();
+    /** Looks the cache up straight from a live list, without copying it (most lookups find an entry). */
+    private static final Probe PROBE = new Probe();
     private static final int CACHE_LIMIT = 4096;
+    /** Fast path per list: the contents it had when last looked up, and their meshes. Never owns meshes. */
+    private static final Map<List<BakedQuad>, Seen> SEEN = new IdentityHashMap<>();
+    private static final int SEEN_LIMIT = 16384;
+    /** Fast-path entries not looked up for this many frames are dropped (holders of players who left). */
+    private static final int SEEN_MAX_AGE = 256;
+    /** Mid-frame, past this many meshes new item models stay vanilla (trim can only clear between frames). */
+    private static final int CACHE_HARD_LIMIT = CACHE_LIMIT * 2;
+    private static int frame;
+    private static final class Seen {
+        BakedQuad[] quads;
+        Object[] byFoil;
+        int lastFrame;
+        Seen(BakedQuad[] quads, Object[] byFoil) { this.quads = quads; this.byFoil = byFoil; this.lastFrame = frame; }
+    }
+
+    /** Element identity, in order. */
+    private static final class QuadsKey {
+        final BakedQuad[] quads;
+        final int hash;
+        QuadsKey(BakedQuad[] quads, int hash) {
+            this.quads = quads;
+            this.hash = hash;
+        }
+        @Override public int hashCode() { return hash; }
+        @Override public boolean equals(Object o) {
+            if (o instanceof Probe p) return p.equals(this);
+            if (!(o instanceof QuadsKey k) || k.hash != hash || k.quads.length != quads.length) return false;
+            for (int i = 0; i < quads.length; i++) if (k.quads[i] != quads[i]) return false;
+            return true;
+        }
+    }
+
+    /** A lookup-only key over a live list; equal to the QuadsKey of the same quads. Never stored. */
+    private static final class Probe {
+        List<BakedQuad> quads;
+        int hash;
+        Probe set(List<BakedQuad> list) {
+            quads = list;
+            hash = hash(list);
+            return this;
+        }
+        @Override public int hashCode() { return hash; }
+        @Override public boolean equals(Object o) {
+            return o instanceof QuadsKey k && k.hash == hash && same(k.quads, quads);
+        }
+    }
+
+    private static int hash(List<BakedQuad> quads) {
+        int h = quads.size();
+        for (int i = 0, n = quads.size(); i < n; i++) h = h * 31 + System.identityHashCode(quads.get(i));
+        return h;
+    }
+
+    private static boolean same(BakedQuad[] seen, List<BakedQuad> quads) {
+        if (seen.length != quads.size()) return false;
+        for (int i = 0; i < seen.length; i++) if (seen[i] != quads.get(i)) return false;
+        return true;
+    }
+
+    private static Object @Nullable [] byFoil(List<BakedQuad> quads) {
+        Seen seen = SEEN.get(quads);
+        if (seen != null && same(seen.quads, quads)) {
+            seen.lastFrame = frame;
+            return seen.byFoil;
+        }
+        Probe probe = PROBE.set(quads);
+        Object[] byFoil = CACHE.get(probe);
+        BakedQuad[] snapshot;
+        if (byFoil == null) {
+            if (CACHE.size() >= CACHE_HARD_LIMIT) { probe.quads = null; return null; }
+            snapshot = quads.toArray(new BakedQuad[0]);
+            CACHE.put(new QuadsKey(snapshot, probe.hash), byFoil = new Object[ItemStackRenderState.FoilType.values().length]);
+            KEY_OF.put(byFoil, snapshot);
+        } else {
+            snapshot = KEY_OF.get(byFoil); // immutable: the cache key's own copy
+        }
+        probe.quads = null;
+        if (seen != null) {
+            // The same holder list, refilled with other quads: reuse its entry.
+            seen.quads = snapshot;
+            seen.byFoil = byFoil;
+            seen.lastFrame = frame;
+            return byFoil;
+        }
+        if (SEEN.size() >= SEEN_LIMIT) SEEN.clear(); // only the fast path; meshes stay in CACHE
+        SEEN.put(quads, new Seen(snapshot, byFoil));
+        return byFoil;
+    }
 
     final RenderType renderType;
     final RenderPipeline pipeline;
@@ -51,11 +147,9 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
 
     /** The mesh for these quads drawn with this foil, or null when they must stay vanilla. */
     static @Nullable ItemMesh of(List<BakedQuad> quads, ItemStackRenderState.FoilType foil) {
-        Object[] byFoil = CACHE.get(quads);
-        if (byFoil == null) {
-            if (CACHE.size() >= CACHE_LIMIT) clear();
-            CACHE.put(quads, byFoil = new Object[ItemStackRenderState.FoilType.values().length]);
-        }
+        // Never cleared here: batches of the frame being prepared may already use cached meshes (see trim).
+        Object[] byFoil = byFoil(quads);
+        if (byFoil == null) return null;
         Object mesh = byFoil[foil.ordinal()];
         if (mesh == null) {
             ItemMesh built = build(quads, foil);
@@ -67,6 +161,7 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
     /** Render thread, at the start of a frame's preparation (no batch refers to a mesh then). */
     static void trim() {
         if (CACHE.size() >= CACHE_LIMIT) clear();
+        if (++frame % SEEN_MAX_AGE == 0) SEEN.values().removeIf(seen -> frame - seen.lastFrame > SEEN_MAX_AGE);
     }
 
     /** Bumped whenever cached meshes are closed: crowd LOD snapshots from before then must not be drawn. */
@@ -78,6 +173,8 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
             for (Object mesh : byFoil) if (mesh instanceof ItemMesh m) m.close();
         }
         CACHE.clear();
+        KEY_OF.clear();
+        SEEN.clear();
     }
 
     /**
@@ -85,12 +182,13 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
      * order within the list is kept), no light emission, standard or no foil.
      */
     private static @Nullable ItemMesh build(List<BakedQuad> quads, ItemStackRenderState.FoilType foil) {
-        if (quads.isEmpty() || foil == ItemStackRenderState.FoilType.SPECIAL) return null;
+        // Minecraft 26.2 draws item glint as a separate foil pass, so glinted items stay vanilla.
+        if (quads.isEmpty() || foil != ItemStackRenderState.FoilType.NONE) return null;
         RenderType type = null;
         int tints = 0;
         for (BakedQuad quad : quads) {
             BakedQuad.MaterialInfo material = quad.materialInfo();
-            RenderType t = foil == ItemStackRenderState.FoilType.NONE ? material.itemRenderType() : material.itemGlintRenderType();
+            RenderType t = material.itemRenderType();
             if (type == null) type = t;
             else if (t != type) return null;
             if (material.lightEmission() != 0) return null;
@@ -101,7 +199,7 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         }
         CrowdRenderSetupAccess setup = (CrowdRenderSetupAccess) (Object) ((CrowdRenderTypeStateAccess) type).lumenCrowd$state();
         RenderPipeline pipeline = setup.lumenCrowd$pipeline();
-        if (pipeline != RenderPipelines.ITEM_CUTOUT && pipeline != RenderPipelines.ITEM_CUTOUT_GLINT) return null;
+        if (pipeline != RenderPipelines.ITEM_CUTOUT) return null;
         if (!setup.lumenCrowd$textures().containsKey("Sampler0")) return null;
         return new ItemMesh(quads, type, pipeline, tints);
     }
@@ -160,6 +258,8 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
     @Override public int indexCount() { return indexCount; }
     @Override public int stride() { return HEADER + tints; }
     @Override public Identifier vertexShader() { return SHADER; }
+    /** The entity layout the mesh is built in, also when drawn through the glint pipeline (POSITION_TEX). */
+    @Override public boolean keepsEntityVertexFormat() { return true; }
 
     @Override
     public void close() { vertices.close(); }

@@ -11,7 +11,18 @@ public final class LegacyDrawPrograms {
         case BLOCK_ENTITY,BLOCK_ENTITY_TRANSLUCENT,BEACON->12;
         case HAND->16;case HAND_TRANSLUCENT->23;case PARTICLE,PARTICLE_TRANSLUCENT->19;case CLOUD->20;case LINE->15;
         case WEATHER->21;case DAMAGED_BLOCK->13;case DISTANT->8;
-        case SKY_BASIC->2;case SKY_TEXTURED->3;
+        case SKY_BASIC->1;case SKY_TEXTURED->3;
+    };}
+    /** Iris {@code renderStage} phase ID for each vanilla sky render-pass label, or -1 if not a sky pass. */
+    public static int skyRenderStage(String label){return switch(label){
+        case "Sky disc","End sky"->1;
+        case "Sunrise sunset"->2;
+        case "End flash"->3;
+        case "Sky sun"->4;
+        case "Sky moon"->5;
+        case "Stars"->6;
+        case "Sky dark"->7;
+        default->-1;
     };}
     private LegacyDrawPrograms(){}
     public static String defaultAlphaTest(String name){return switch(name){
@@ -100,7 +111,7 @@ public final class LegacyDrawPrograms {
             String channels=normalized.group(1).equals("RGB")?"RGBA":normalized.group(1),bits=normalized.group(2),suffix=normalized.group(3);
             String kind=suffix==null?"UNORM":switch(suffix){case "_SNORM"->"SNORM";case "UI"->"UINT";case "I"->"SINT";case "F"->"FLOAT";default->throw new IOException(format);};
             String nativeFormat=channels+bits+"_"+kind;
-            try{com.mojang.renderpearl.api.GpuFormat.valueOf(nativeFormat);return nativeFormat;}catch(IllegalArgumentException e){throw new IOException("Unsupported legacy buffer format: "+format,e);}
+            try{com.mojang.blaze3d.GpuFormat.valueOf(nativeFormat);return nativeFormat;}catch(IllegalArgumentException e){throw new IOException("Unsupported legacy buffer format: "+format,e);}
         }
         return switch(format){
         case "RGBA2","RGBA4","RGB4","RGB5","RGB565","RGB5_A1","R3_G3_B2"->"RGBA8_UNORM";

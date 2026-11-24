@@ -10,7 +10,7 @@ class LegacyFontShaderTest {
             String adapted=LegacyFontShader.decorate(source);
             if(grayscale)adapted=adapted.replace("#version 450","#version 450\n#define IS_GRAYSCALE");
             assertTrue(adapted.contains("lumen_fontTexture(uv,-4.0)"));
-            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("glyph bias",adapted,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(compiled);}
+            try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("glyph bias",adapted,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(compiled);}
         }
     }
 }

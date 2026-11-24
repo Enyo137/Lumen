@@ -2,11 +2,11 @@ package org.enyo.lumen.client.render;
 
 import java.util.*;
 import java.nio.*;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.*;import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.blaze3d.systems.*;import com.mojang.renderpearl.api.commands.*;import com.mojang.renderpearl.api.device.*;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.*;
+import com.mojang.blaze3d.platform.CompareOp;
+import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -43,7 +43,7 @@ final class DistantRenderer implements AutoCloseable {
         fragment=fragment.replace("#define LumenGeometryTexture Sampler0","#define LUMEN_GEOMETRY_TEXTURED 0\n#define LUMEN_GEOMETRY_PORTAL 0");
         fragment=fragment.replaceAll("(?:(?:flat|smooth|noperspective)\\s+)?\\bin\\s+vec2\\s+LumenGeometryUV\\b","flat in vec2 LumenGeometryUV");
         fragment=StorageShader.decorate(fragment,pack,null);
-        var inputs=ShaderReflection.inputs(fragment,geometry.outputs().size()+1,GeometryProgram.INPUTS);
+        var inputs=com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(fragment,geometry.outputs().size()+1,GeometryProgram.INPUTS);
         if(!fragment.contains("gl_FragDepth")){
             fragment=fragment.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*\\)","void lumen_distant_fragment()");
             fragment+="\nnoperspective in float LumenDistantRawDepth;\nvoid main(){lumen_distant_fragment();gl_FragDepth=LumenDistantRawDepth>=1e-7?LumenDistantRawDepth:1e-7/(1+max(-LumenDistantRawDepth,0)*65536);}\n";
@@ -108,9 +108,9 @@ final class DistantRenderer implements AutoCloseable {
             data.flip();RenderSystem.getDevice().createCommandEncoder().writeToBuffer(vertices.slice(0,required),data);
             uploaded=List.copyOf(triangles);uploadX=ox;uploadY=oy;uploadZ=oz;vertexUploads++;
         }
-        program.compile();var descriptor=RenderPassDescriptor.builder(()->"Lumen distant terrain").withColorAttachment(scene.getColorTextureView(),Optional.empty()).withDepthAttachment(scene.getDepthTextureView(),OptionalDouble.empty()).withRenderArea(new RenderPass.RenderArea(0,0,scene.width,scene.height));
+        program.compile();var descriptor=RenderPassDescriptor.create(()->"Lumen distant terrain").withColorAttachment(scene.getColorTextureView(),Optional.empty()).withDepthAttachment(scene.getDepthTextureView(),OptionalDouble.empty()).withRenderArea(new RenderPass.RenderArea(0,0,scene.width,scene.height));
         for(String output:geometry.outputs())descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
-        try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())){pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));uniforms.bind(pass);pass.setVertexBuffer(0,vertices.slice());pass.draw(triangles.size()*3,1,0,0);}
+        try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)){pass.setPipeline(program.pipeline);uniforms.bind(pass);pass.setVertexBuffer(0,vertices.slice());pass.draw(triangles.size()*3,1,0,0);}
     }
     void register(ComputeGraph graph){graph.register(program.pipeline);}
     private static double height(net.minecraft.client.multiplayer.ClientLevel level,int x,int z,double fallback){var chunk=level.getChunkSource().getChunk(x>>4,z>>4,ChunkStatus.FULL,false);if(chunk==null)return fallback;var sample=DistantSurface.sample(level,chunk,x,z);return sample==null?fallback:sample.height();}

@@ -1,15 +1,15 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.blaze3d.systems.RenderPassDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.commands.CommandEncoder;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,6 +33,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private final Set<String> legacyInputSources = new java.util.HashSet<>();
     private final Map<List<String>,Set<String>> feedbackSources=new HashMap<>();
     public boolean legacyPack(){return pack.legacy()!=null;}
+    public boolean legacySkyFeatureEnabled(String key){
+        if(pack.legacy()==null)return true;
+        String value=pack.legacy().properties().get(key);
+        return value==null||(!value.strip().equalsIgnoreCase("false")&&!value.strip().equalsIgnoreCase("off"));
+    }
     private final List<ShaderProgram> programs = new ArrayList<>();
     private final Map<String, NamedTarget> targets = new LinkedHashMap<>();
     private final Map<String, StaticTexture> textures = new LinkedHashMap<>();
@@ -53,30 +58,30 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private ComputeGraph compute;
     private StaticTexture translucentDepth;
     private final List<StaticTexture> peeledDepths=new ArrayList<>();
-    private final Map<Integer,Map<com.mojang.renderpearl.api.pipeline.RenderPipeline,TerrainProgram>> peeledPrograms=new LinkedHashMap<>();
+    private final Map<Integer,Map<com.mojang.blaze3d.pipeline.RenderPipeline,TerrainProgram>> peeledPrograms=new LinkedHashMap<>();
     public int surfaceLayerCount(){return pack.translucent()==null?0:pack.translucent().surfaceLayers();}
     private StaticTexture surfaceDepth(int layer){return layer==0?translucentDepth:peeledDepths.get(layer-1);}
     private static String surfaceTarget(String name,int layer){return layer==0?name:"_lumen_layer_"+layer+"_"+name;}
     private boolean translucentChecked;
-    private final Map<com.mojang.renderpearl.api.pipeline.RenderPipeline,TerrainProgram> surfacePrograms=new java.util.IdentityHashMap<>();
+    private final Map<com.mojang.blaze3d.pipeline.RenderPipeline,TerrainProgram> surfacePrograms=new java.util.IdentityHashMap<>();
     private int sceneWidth, sceneHeight;
     private boolean historyValid;
     private boolean resetRequested;
     private boolean watchingWorld;
     private boolean framePrepared;
-    private final Map<com.mojang.renderpearl.api.pipeline.RenderPipeline, TerrainProgram> terrainPrograms = new java.util.IdentityHashMap<>();
-    private record GeometryKey(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,int materialId){}
+    private final Map<com.mojang.blaze3d.pipeline.RenderPipeline, TerrainProgram> terrainPrograms = new java.util.IdentityHashMap<>();
+    private record GeometryKey(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,int materialId,int renderStage){}
     private final Map<GeometryStage, Map<GeometryKey, GeometryProgram>> geometryPrograms = new java.util.EnumMap<>(GeometryStage.class);
-    private final Map<com.mojang.renderpearl.api.pipeline.RenderPipeline,TerrainProgram> terrainPipelines=new java.util.IdentityHashMap<>();
+    private final Map<com.mojang.blaze3d.pipeline.RenderPipeline,TerrainProgram> terrainPipelines=new java.util.IdentityHashMap<>();
     private StaticTexture legacyWhite;
     private StaticTexture legacyShadowEmpty;
-    private com.mojang.renderpearl.api.textures.GpuSampler legacyCompareNearest,legacyCompareLinear;
+    private com.mojang.blaze3d.textures.GpuSampler legacyCompareNearest,legacyCompareLinear;
     private StaticTexture legacyDepth;
     private ShaderProgram legacyDepthProgram;
     private ShaderProgram legacyDepthConversion;
     private final Map<String,StaticTexture> legacyDepthViews=new LinkedHashMap<>();
     private final Map<RenderPass,java.util.Set<String>> legacyFeedback=new java.util.IdentityHashMap<>();
-    private final Map<com.mojang.renderpearl.api.pipeline.RenderPipeline, GeometryProgram> geometryPipelines = new java.util.IdentityHashMap<>();
+    private final Map<com.mojang.blaze3d.pipeline.RenderPipeline, GeometryProgram> geometryPipelines = new java.util.IdentityHashMap<>();
     private final java.util.Set<GeometryStage> geometryObserved = java.util.EnumSet.noneOf(GeometryStage.class);
 
     private static final boolean GEOMETRY_DIAGNOSTICS=Boolean.getBoolean("lumen.geometrySmokeTest")||Boolean.getBoolean("lumen.packMatrixDiagnostics");
@@ -183,10 +188,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (compilation.valid()) return;
         initializeGraph(false);
         if (compute != null) while (!compute.prepareProgramStep()) { }
-        // Start every pipeline on the compile pool, then install them in order.
-        programs.stream().filter(java.util.Objects::nonNull).forEach(ShaderProgram::prewarm);
-        present.prewarm();
-        mipPrograms.values().forEach(ShaderProgram::prewarm);
         programs.stream().filter(java.util.Objects::nonNull).forEach(ShaderProgram::compile);
         present.compile();
         mipPrograms.values().forEach(ShaderProgram::compile);
@@ -199,7 +200,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             throw new IllegalStateException("This original pack still needs Lumen compatibility for " + String.join(", ", pack.legacy().runtimeBlockers()) + ". Its files have not been changed.");
         }
         if(pack.translucent()!=null&&!translucentChecked) {
-            var backend=(com.mojang.renderpearl.backend.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
+            var backend=(com.mojang.blaze3d.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
             try(var stack=org.lwjgl.system.MemoryStack.stackPush()) {
                 var features=org.lwjgl.vulkan.VkPhysicalDeviceFeatures.calloc(stack);
                 org.lwjgl.vulkan.VK12.vkGetPhysicalDeviceFeatures(backend.vkDevice().getPhysicalDevice(),features);
@@ -249,8 +250,8 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (preloadFinished) return true;
         if (!preloadStarted) {
             initializeGraph(true); preloadStarted = true;
-            if (pack.terrain() != null) for (var pipeline : net.minecraft.client.renderer.RenderPipelines.requiredPipelines()) {
-                if (org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline).equals("core/terrain")&&!org.enyo.lumen.client.render.PipelineShaders.orderIndependent(pipeline))
+            if (pack.terrain() != null) for (var pipeline : net.minecraft.client.renderer.RenderPipelines.getStaticPipelines()) {
+                if (org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline).equals("core/terrain"))
                     preloadWork.add(() -> { terrainPipeline(pipeline); if (shadows != null) shadows.prepareTerrain(pipeline); });
             }
             if (horizons != null) preloadWork.add(horizons::compile);
@@ -315,7 +316,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (compute != null) compute.releaseWorld();
         if (distant != null) distant.releaseWorld();
     }
-    public void preloadTerrainPipelines(List<com.mojang.renderpearl.api.pipeline.RenderPipeline> pipelines) {
+    public void preloadTerrainPipelines(List<com.mojang.blaze3d.pipeline.RenderPipeline> pipelines) {
         if (pack.terrain() == null) return;
         for (var pipeline : pipelines) {
             terrainPipeline(pipeline);
@@ -324,7 +325,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     /** Render-thread diagnostic access; handles belong to this renderer and expire on resize/reload. */
     public GpuTexture targetTexture(String name) { return targets.get(name).current().texture; }
-    public com.mojang.renderpearl.api.buffers.GpuBuffer originalStorageBuffer(int binding){return compute==null?null:compute.storageBuffer(binding);}
+    public com.mojang.blaze3d.buffers.GpuBuffer originalStorageBuffer(int binding){return compute==null?null:compute.storageBuffer(binding);}
     public PbrTextures materials() { return materials; }
     public LegacyMaterialMap legacyMaterialIds(){return legacyMaterialIds;}
     public GpuTexture translucentDepthTexture(int layer) { return surfaceDepth(layer).texture; }
@@ -351,11 +352,9 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(materials != null && framePrepared){if(pack.legacy()!=null)materials.request(id,texture);else materials.prepare(id,texture);}
     }
     public ShadowRenderer shadows() { return shadows; }
-    void registerShadowPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){if(compute!=null)compute.register(pipeline);}
-    /** Uniform uploads for the shadow caster pass; 26.3 requires them before the pass opens. */
-    void prepareShadowCaster(){uniforms.updatePass(pack.shadow().resolution(),pack.shadow().resolution(),-10);}
-    void bindShadowCaster(com.mojang.renderpearl.api.commands.RenderPass pass) {
-        uniforms.bind(pass);
+    void registerShadowPipeline(com.mojang.blaze3d.pipeline.RenderPipeline pipeline){if(compute!=null)compute.register(pipeline);}
+    void bindShadowCaster(com.mojang.blaze3d.systems.RenderPass pass) {
+        uniforms.updatePass(pack.shadow().resolution(),pack.shadow().resolution(),-10);uniforms.bind(pass);
         if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
         bindLegacyDefaults(pass);
     }
@@ -364,12 +363,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
     public boolean translucentEnabled() { return framePrepared&&pack.translucent()!=null; }
     public boolean translucentSurfaceEnabled() { return translucentEnabled()&&pack.translucent().surface()!=null; }
     public GpuTexture translucentDepthTexture() { return translucentDepth==null?null:translucentDepth.texture; }
-    public void renderShadows() { if (shadows != null && framePrepared && !shadows.rendered()) {shadows.render();var scene=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();for(int i:stage("shadow"))executePass(i,scene);} }
+    public void renderShadows() { if (shadows != null && framePrepared && !shadows.rendered()) {org.enyo.lumen.client.dev.GpuPassTimings.push("pack shadow geometry");try{shadows.render();}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}var scene=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();for(int i:stage("shadow"))executePass(i,scene);} }
     public org.joml.Vector2f jitter() { return pack.temporalJitter() ? TemporalJitter.sample(uniforms.frameIndex()) : new org.joml.Vector2f(); }
 
     public void captureOpaque(RenderTarget scene) {
         if(!framePrepared&&pack.legacy()!=null)return;
-        WorldRenderPass.suspend(); // 26.3 is still inside its shared world pass here; copies and Lumen passes need it closed.
         if(boatMasksEnabled())BoatWaterMask.upload(compute);
         if(distant!=null&&framePrepared)distant.draw(scene,preparedContext,uniforms,targets);
         invalidateFrozenInputs(); // Translucent draws see the finished opaque buffers.
@@ -400,7 +398,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             flushMips(program.name);
             horizons.uploadOrigins(draws);
             uniforms.updatePass(sceneWidth,sceneHeight,-1-GeometryStage.DISTANT.id);
-            var descriptor=RenderPassDescriptor.builder(()->"Lumen Distant Horizons "+program.name).withDepthAttachment(horizons.depthView(),java.util.OptionalDouble.empty())
+            var descriptor=RenderPassDescriptor.create(()->"Lumen Distant Horizons "+program.name).withDepthAttachment(horizons.depthView(),java.util.OptionalDouble.empty())
                 .withRenderArea(new RenderPass.RenderArea(0,0,sceneWidth,sceneHeight));
             if(program.sceneOutput)descriptor.withColorAttachment(scene.getColorTextureView(),Optional.empty());
             for(String output:program.outputs)descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
@@ -411,7 +409,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
                 uniforms.bind(pass);bindLegacyDefaults(pass);
                 if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
                 if(shadows!=null){shadows.bind(pass);shadows.bindTextures(pass);}
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));bindLegacyInputs(pass,program.name);
+                pass.setPipeline(program.pipeline);bindLegacyInputs(pass,program.name);
                 horizons.draw(pass,draws);distantHorizonsBuffers+=draws.size();
             }finally{legacyFeedback.remove(pass);}
             for(String output:program.outputs)invalidateMips(targets.get(output));
@@ -437,10 +435,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         prepareLegacyDepthPrograms();
         var converted=legacyDepthTarget("LegacyDepth",scene.width,scene.height);
-        try(var pass=device.createCommandEncoder().createRenderPass(RenderPassDescriptor.builder(()->"Lumen merge and convert original hand depth")
-                .withColorAttachment(legacyDepth.view).withColorAttachment(converted.view).build())){
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(legacyDepthProgram.pipeline));var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-            pass.setUniform("WorldDepth",snapshots.get("WorldDepth").view,sampler);pass.setUniform("HandDepth",scene.getDepthTextureView(),sampler);pass.draw(3,1,0,0);
+        try(var pass=device.createCommandEncoder().createRenderPass(RenderPassDescriptor.create(()->"Lumen merge and convert original hand depth")
+                .withColorAttachment(legacyDepth.view).withColorAttachment(converted.view)
+                .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0,0,scene.width,scene.height)))){
+            pass.setPipeline(legacyDepthProgram.pipeline);var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            pass.bindTexture("WorldDepth",snapshots.get("WorldDepth").view,sampler);pass.bindTexture("HandDepth",scene.getDepthTextureView(),sampler);pass.draw(3,1,0,0);
         }captured.add("LegacyDepth");
     }
     private void prepareLegacyDepthPrograms(){
@@ -466,7 +465,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var texture=source.texture();var target=legacyDepthTarget(name,texture.getWidth(0),texture.getHeight(0));
         prepareLegacyDepthConversion();
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Lumen convert original depth",target.view,Optional.empty())){
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(legacyDepthConversion.pipeline));pass.setUniform("Source",source,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));pass.draw(3,1,0,0);
+            pass.setPipeline(legacyDepthConversion.pipeline);pass.bindTexture("Source",source,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));pass.draw(3,1,0,0);
         }
     }
     private void prepareLegacyDepthConversion(){
@@ -568,9 +567,9 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }
             RenderSystem.getDevice().createCommandEncoder().submit();
             org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen preparation complete for {} in {} ms",pack.name(),(System.nanoTime()-started)/1_000_000);
-            var binaries=ShaderBinaryCache.runtime();
-            org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen shader binary cache: {} reused, {} compiled this session ({} on {} worker threads)",binaries.hits(),binaries.misses(),binaries.prewarmed(),ShaderBinaryCache.workers());
-            org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen equivalent native pipelines reused: {}",NativePipelines.reuseHits());
+            var backend=((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
+            if(backend instanceof NativePipelineCache cache)org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen shader binary cache: {} reused, {} compiled this session ({} on {} worker threads)",cache.lumen$shaderBinaryHits(),cache.lumen$shaderBinaryMisses(),ShaderBinaryCache.runtime().prewarmed(),ShaderBinaryCache.workers());
+            if(backend instanceof NativePipelineCache cache)org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen equivalent native pipelines reused: {}",cache.lumen$pipelineReuseHits());
         }
         executedStages.clear();
         if(!preparationComplete()){framePrepared=false;return;}
@@ -585,13 +584,16 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private interface Preparation extends Runnable { default void prewarm(){} }
     private final java.util.ArrayDeque<Preparation> effectPreparation=new java.util.ArrayDeque<>();
     private final java.util.Set<Preparation> effectPrewarmed=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private Preparation geometryStep(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,GeometryStage stage){
+    private Preparation geometryStep(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,GeometryStage stage){
+        return geometryStep(pipeline,stage,-1);
+    }
+    private Preparation geometryStep(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,GeometryStage stage,int renderStage){
         return new Preparation(){
-            public void run(){geometryPipeline(pipeline,stage);}
-            public void prewarm(){var program=geometryProgram(pipeline,stage);if(program!=null)program.prewarm();}
+            public void run(){geometryPipeline(pipeline,stage,-1,renderStage);}
+            public void prewarm(){var program=geometryProgram(pipeline,stage,renderStage);if(program!=null)program.prewarm();}
         };
     }
-    private Preparation shadowStep(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,GeometryStage stage){
+    private Preparation shadowStep(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,GeometryStage stage){
         return new Preparation(){
             public void run(){shadows.geometryPipeline(pipeline,stage,-1);}
             public void prewarm(){shadows.prewarmGeometry(pipeline,stage);}
@@ -603,14 +605,14 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if((effectsWarmed&&effectPreparation.isEmpty())||pack.legacy()==null)return;
         if(!effectsQueued){effectsQueued=true;
         effectPreparation.add(()->drawMaterials.prepareAll(legacyMaterialIds().renderedIds()));
-        for(var pipeline:net.minecraft.client.renderer.RenderPipelines.requiredPipelines()){
+        for(var pipeline:net.minecraft.client.renderer.RenderPipelines.getStaticPipelines()){
             String vertex=org.enyo.lumen.client.render.PipelineShaders.vertexPath(pipeline);GeometryStage stage=null;
-            if(pipeline.getShaderDefines().flags().contains("IS_GUI")||PipelineShaders.orderIndependent(pipeline))continue;
+            if(pipeline.getShaderDefines().flags().contains("IS_GUI"))continue;
             if(vertex.equals("core/particle"))stage=pipeline.getLocation().getPath().contains("weather")?GeometryStage.WEATHER:GeometryStage.PARTICLE;
             else if(vertex.equals("core/glint"))stage=GeometryStage.GLINT;
             else if(vertex.equals("core/item"))stage=GeometryStage.ENTITY;
             else if(vertex.equals("core/sky")||vertex.equals("core/stars"))stage=GeometryStage.SKY_BASIC;
-            else if(vertex.equals("core/clouds"))stage=GeometryStage.CLOUD;
+            else if(vertex.equals("core/rendertype_clouds"))stage=GeometryStage.CLOUD;
             else if(vertex.equals("core/rendertype_beacon_beam"))stage=GeometryStage.BEACON;
             else if(vertex.equals("core/rendertype_lightning"))stage=GeometryStage.LIGHTNING;
             else if(vertex.equals("core/rendertype_lines"))stage=GeometryStage.LINE;
@@ -619,7 +621,16 @@ public final class VulkanPackRenderer implements AutoCloseable {
             else if(pipeline.getLocation().getPath().contains("end_sky")||pipeline.getLocation().getPath().contains("end_flash"))stage=GeometryStage.SKY_TEXTURED;
             else if(pipeline.getLocation().getPath().contains("sunrise_sunset"))stage=GeometryStage.SKY_BASIC;
             if(stage!=null&&pack.geometry().containsKey(stage.key)){
-                var selected=stage;effectPreparation.add(geometryStep(pipeline,selected));
+                var selected=stage;
+                if(stage==GeometryStage.SKY_BASIC){
+                    int[] stages=vertex.equals("core/stars")?new int[]{6}:pipeline.getLocation().getPath().contains("sunrise_sunset")?new int[]{2}:new int[]{1,7};
+                    for(int rs:stages)effectPreparation.add(geometryStep(pipeline,selected,rs));
+                }else if(stage==GeometryStage.SKY_TEXTURED){
+                    int[] stages=pipeline.getLocation().getPath().contains("end_sky")?new int[]{1}:pipeline.getLocation().getPath().contains("end_flash")?new int[]{3}:new int[]{4,5,3};
+                    for(int rs:stages)effectPreparation.add(geometryStep(pipeline,selected,rs));
+                }else{
+                    effectPreparation.add(geometryStep(pipeline,selected));
+                }
                 if(stage==GeometryStage.PARTICLE&&pack.geometry().containsKey(GeometryStage.PARTICLE_TRANSLUCENT.key))effectPreparation.add(geometryStep(pipeline,GeometryStage.PARTICLE_TRANSLUCENT));
                 if(vertex.equals("core/item")&&shadows!=null)effectPreparation.add(shadowStep(pipeline,GeometryStage.ENTITY));
             }
@@ -657,26 +668,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         for(int i:stage(stage))executePass(i,scene);
     }
 
-    /** A world frame is prepared: Minecraft's world passes route through {@link WorldRenderPass}. */
-    public boolean worldFrameActive(){return framePrepared;}
-    public boolean terrainEnabled(){return pack.terrain()!=null;}
-    public boolean terrainReplaces(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){return pack.terrain()!=null&&TerrainProgram.replaces(pack,pipeline);}
-    /** The geometry stage of one of this renderer's geometry programs, or null. */
-    public GeometryStage geometryStageOf(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){var program=geometryPipelines.get(pipeline);return program==null?null:program.stage;}
-    /** Sky, particle, cloud and weather draws, identified by pipeline now that 26.3 shares their passes. */
-    public GeometryStage specialStage(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){
-        String vertex=PipelineShaders.vertexPath(pipeline),name=pipeline.getLocation().getPath();GeometryStage stage=null;
-        var target=PipelineShaders.colorTarget(pipeline);boolean blended=target!=null&&target.blendFunction().isPresent();
-        if(vertex.equals("core/particle"))stage=name.contains("weather")?GeometryStage.WEATHER:pack.legacy()!=null&&blended&&pack.geometry().containsKey(GeometryStage.PARTICLE_TRANSLUCENT.key)?GeometryStage.PARTICLE_TRANSLUCENT:GeometryStage.PARTICLE;
-        else if(vertex.equals("core/clouds"))stage=GeometryStage.CLOUD;
-        else if(name.contains("weather"))stage=GeometryStage.WEATHER;
-        else if(pack.legacy()!=null){
-            if(vertex.equals("core/sky")||vertex.equals("core/stars")||name.contains("sunrise_sunset"))stage=GeometryStage.SKY_BASIC;
-            else if(vertex.equals("core/position_tex")&&name.contains("celestial")||name.contains("end_sky")||name.contains("end_flash"))stage=GeometryStage.SKY_TEXTURED;
-        }
-        return stage!=null&&pack.geometry().containsKey(stage.key)?stage:null;
-    }
-    public com.mojang.renderpearl.api.commands.RenderPass terrainPass(com.mojang.renderpearl.api.commands.CommandEncoder encoder,
+    public com.mojang.blaze3d.systems.RenderPass terrainPass(com.mojang.blaze3d.systems.CommandEncoder encoder,
             java.util.function.Supplier<String> label, GpuTextureView color, Optional<org.joml.Vector4fc> clearColor,
             GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         if (pack.terrain() == null || !framePrepared) return null;
@@ -687,26 +679,25 @@ public final class VulkanPackRenderer implements AutoCloseable {
         boolean surface=translucent&&TranslucentHooks.surface();
         if(translucent&&!(captured.contains("OpaqueColor")&&captured.contains("OpaqueDepth")))throw new IllegalStateException("Opaque inputs must be captured before translucent draws.");
         flushMips(TranslucentHooks.translucentGroup()?"terrain:translucent":"terrain:opaque");
-        var descriptor = RenderPassDescriptor.builder(label)
+        var descriptor = RenderPassDescriptor.create(label)
                 .withDepthAttachment(surface?surfaceDepth(TranslucentHooks.layer()).view:depth,surface?java.util.OptionalDouble.empty():clearDepth)
-                .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
+                .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
         var outputs=translucent?(surface?pack.translucent().surface().outputs():pack.translucent().accumulation().outputs()):pack.terrain().outputs();
         if(pack.legacy()!=null)try{outputs=org.enyo.lumen.client.pack.LegacyDrawPrograms.terrainOutputs(pack.legacy(),TranslucentHooks.translucentGroup());}
         catch(java.io.IOException e){throw new IllegalArgumentException(e);}
         if(pack.legacy()==null||outputs.size()<8)descriptor.withColorAttachment(color,clearColor);
         for (String output : outputs) descriptor.withColorAttachment(targets.get(surface?surfaceTarget(output,TranslucentHooks.layer()):output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(outputs);
-        // 26.3 forbids buffer uploads inside a render pass.
-        uniforms.updatePass(sceneWidth, sceneHeight, -1);
-        var pass = pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
+        var pass = pack.legacy()==null?encoder.createRenderPass(descriptor):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
         TerrainPassHooks.register(pass, this);
         if (materials != null) TerrainPassHooks.registerMaterials(pass,materials);
+        uniforms.updatePass(sceneWidth, sceneHeight, -1);
         uniforms.bind(pass);
         bindLegacyDefaults(pass);
         if(translucent) {
-            pass.setUniform("LumenOpaqueColor",snapshots.get("OpaqueColor").view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            pass.setUniform("LumenOpaqueDepth",snapshots.get("OpaqueDepth").view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            if(surface)pass.setUniform("LumenPreviousTranslucentDepth",TranslucentHooks.layer()==0?snapshots.get("OpaqueDepth").view:surfaceDepth(TranslucentHooks.layer()-1).view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.bindTexture("LumenOpaqueColor",snapshots.get("OpaqueColor").view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.bindTexture("LumenOpaqueDepth",snapshots.get("OpaqueDepth").view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            if(surface)pass.bindTexture("LumenPreviousTranslucentDepth",TranslucentHooks.layer()==0?snapshots.get("OpaqueDepth").view:surfaceDepth(TranslucentHooks.layer()-1).view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
         }
         if (shadows != null) {
             shadows.bind(pass);
@@ -715,38 +706,35 @@ public final class VulkanPackRenderer implements AutoCloseable {
         return pass;
     }
 
-    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original, GeometryStage stage) {
-        return geometryPipeline(original,stage,-1);
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original, GeometryStage stage) {
+        return geometryPipeline(original,stage,-1,-1);
     }
-    public com.mojang.renderpearl.api.pipeline.RenderPipeline geometryPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original,GeometryStage stage,int materialId){
-        var program=geometryProgram(original,stage);
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int materialId){
+        return geometryPipeline(original,stage,materialId,-1);
+    }
+    public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int materialId,int renderStage){
+        var program=geometryProgram(original,stage,renderStage);
         if(program==null)return original;
         program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
         return program.pipeline;
     }
-    /** The glint replay for a 26.3 draw whose native pipeline folds glint in, or null when the pack has no glint stage. */
-    public com.mojang.renderpearl.api.pipeline.RenderPipeline fusedGlintPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original){
-        if(pack.legacy()!=null||!GeometryProgram.fusedGlint(original))return null;
-        var program=geometryProgram(original,GeometryStage.GLINT);
-        if(program==null||program.stage!=GeometryStage.GLINT)return null;
-        program.compile();return program.pipeline;
-    }
     /** The program {@link #geometryPipeline} would use, or null when the original renders unchanged. */
-    private GeometryProgram geometryProgram(com.mojang.renderpearl.api.pipeline.RenderPipeline original,GeometryStage stage){
+    private GeometryProgram geometryProgram(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int renderStage){
         stage=geometryStage(original,stage);
         if (!framePrepared || !pack.geometry().containsKey(stage.key) || !GeometryProgram.supported(original)) return null;
         var cache = geometryPrograms.computeIfAbsent(stage, ignored -> new java.util.HashMap<>());
         final var selected=stage;
-        var key=new GeometryKey(original,pack.legacy()==null?-1:LegacyDrawInputs.DYNAMIC);
+        int resolvedStage=renderStage>=0?renderStage:org.enyo.lumen.client.pack.LegacyDrawPrograms.renderStage(selected);
+        var key=new GeometryKey(original,pack.legacy()==null?-1:LegacyDrawInputs.DYNAMIC,resolvedStage);
         return cache.computeIfAbsent(key, value -> {
-            var created=new GeometryProgram(generation, cache.size(), value.pipeline(), selected, pack,value.materialId());
+            var created=new GeometryProgram(generation, cache.size(), value.pipeline(), selected, pack,value.materialId(),value.renderStage());
             if(compute!=null)compute.register(created.pipeline);
             geometryPipelines.put(created.pipeline, created);
             return created;
         });
     }
-    private GeometryStage geometryStage(com.mojang.renderpearl.api.pipeline.RenderPipeline original,GeometryStage fallback){
-        String vertex=org.enyo.lumen.client.render.PipelineShaders.vertexPath(original),name=original.getLocation().getPath();GeometryStage candidate=null;
+    private GeometryStage geometryStage(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage fallback){
+        String vertex=original.getVertexShader().getPath(),name=original.getLocation().getPath();GeometryStage candidate=null;
         if(vertex.equals("core/glint"))candidate=GeometryStage.GLINT;
         else if(pack.legacy()!=null&&vertex.equals("core/rendertype_lines"))candidate=GeometryStage.LINE;
         else if(pack.legacy()!=null&&vertex.equals("core/item")&&fallback==GeometryStage.ENTITY)candidate=GeometryStage.ITEM;
@@ -755,46 +743,40 @@ public final class VulkanPackRenderer implements AutoCloseable {
         else if(name.contains("eyes"))candidate=GeometryStage.EYES;
         else if(vertex.equals("core/rendertype_beacon_beam"))candidate=GeometryStage.BEACON;
         else if(vertex.equals("core/rendertype_lightning"))candidate=GeometryStage.LIGHTNING;
-        else if(org.enyo.lumen.client.render.PipelineShaders.colorTarget(original).blendFunction().isPresent())candidate=switch(fallback){
+        else if(original.getColorTargetState().blendFunction().isPresent())candidate=switch(fallback){
             case ENTITY->GeometryStage.ENTITY_TRANSLUCENT;case BLOCK_ENTITY->GeometryStage.BLOCK_ENTITY_TRANSLUCENT;case HAND->GeometryStage.HAND_TRANSLUCENT;default->null;};
         return candidate!=null&&pack.geometry().containsKey(candidate.key)?candidate:fallback;
     }
     public RenderPass specialPass(GeometryStage stage,CommandEncoder encoder,java.util.function.Supplier<String> label,GpuTextureView color,Optional<org.joml.Vector4fc> clear,GpuTextureView depth,java.util.OptionalDouble clearDepth) {
+        return specialPass(stage,-1,encoder,label,color,clear,depth,clearDepth);
+    }
+    public RenderPass specialPass(GeometryStage stage,int renderStage,CommandEncoder encoder,java.util.function.Supplier<String> label,GpuTextureView color,Optional<org.joml.Vector4fc> clear,GpuTextureView depth,java.util.OptionalDouble clearDepth) {
         if(!framePrepared||!pack.geometry().containsKey(stage.key)||depth==null||color.getWidth(0)!=sceneWidth||color.getHeight(0)!=sceneHeight)return null;
         flushMips("special:"+stage.key);
-        var descriptor=RenderPassDescriptor.builder(label).withDepthAttachment(depth,clearDepth)
+        var descriptor=RenderPassDescriptor.create(label).withDepthAttachment(depth,clearDepth)
             .withRenderArea(new RenderPass.RenderArea(0,0,sceneWidth,sceneHeight));
         if(pack.legacy()==null||pack.geometry().get(stage.key).outputs().size()<8)descriptor.withColorAttachment(color,clear);
         for(var output:pack.geometry().get(stage.key).outputs())descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
         var feedback=freezeLegacyInputs(pack.geometry().get(stage.key).outputs());
-        uniforms.updatePass(sceneWidth,sceneHeight,-1-stage.id); // Uploads must precede the pass.
-        var pass=pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);TerrainPassHooks.registerSpecial(pass,this,stage);TerrainPassHooks.registerGeometry(pass,this);
-        uniforms.bind(pass);
+        var pass=pack.legacy()==null?encoder.createRenderPass(descriptor):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);TerrainPassHooks.registerSpecial(pass,this,stage,renderStage);TerrainPassHooks.registerGeometry(pass,this);
+        uniforms.updatePass(sceneWidth,sceneHeight,-1-stage.id);uniforms.bind(pass);
         if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
         bindLegacyDefaults(pass);
         if(shadows!=null){shadows.bind(pass);shadows.bindTextures(pass);}return pass;
     }
 
-    public com.mojang.renderpearl.api.commands.RenderPass geometryPass(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,
-            com.mojang.renderpearl.api.commands.CommandEncoder encoder, java.util.function.Supplier<String> label,
+    public com.mojang.blaze3d.systems.RenderPass geometryPass(com.mojang.blaze3d.pipeline.RenderPipeline pipeline,
+            com.mojang.blaze3d.systems.CommandEncoder encoder, java.util.function.Supplier<String> label,
             GpuTextureView color, Optional<org.joml.Vector4fc> clearColor, GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         var program = geometryPipelines.get(pipeline);
         if (program == null || !framePrepared) return null;
         if (GEOMETRY_DIAGNOSTICS && geometryObserved.add(program.stage)) org.enyo.lumen.client.LumenClient.LOGGER.info("Geometry draw: {} {} (original={}, outputs={})", program.stage, pipeline,program.legacy==null?"native":program.legacy.name,program.geometry.outputs());
-        return stagePass(program.stage, encoder, label, color, clearColor, depth, clearDepth);
-    }
-    /** A pass with the attachments of one geometry stage; every program of the stage writes the same outputs. */
-    public com.mojang.renderpearl.api.commands.RenderPass stagePass(GeometryStage stage,
-            com.mojang.renderpearl.api.commands.CommandEncoder encoder, java.util.function.Supplier<String> label,
-            GpuTextureView color, Optional<org.joml.Vector4fc> clearColor, GpuTextureView depth, java.util.OptionalDouble clearDepth) {
-        var geometry = pack.geometry().get(stage.key);
-        if (geometry == null || !framePrepared) return null;
         if (color.getWidth(0) != sceneWidth || color.getHeight(0) != sceneHeight) {
             throw new IllegalStateException("Geometry color attachment dimensions do not match the prepared world frame.");
         }
-        flushMips("geometry:"+stage.key);
-        var descriptor = RenderPassDescriptor.builder(label)
-                .withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
+        flushMips("geometry:"+program.stage.key);
+        var descriptor = RenderPassDescriptor.create(label)
+                .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
         // See-through geometry deliberately has no depth attachment. Preserve that
         // choice instead of rejecting the pass or attaching the world's depth buffer.
         if (depth != null) {
@@ -803,13 +785,13 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }
             descriptor.withDepthAttachment(depth, clearDepth);
         }
-        if(pack.legacy()==null||geometry.outputs().size()<8)descriptor.withColorAttachment(color,clearColor);
-        for (String output : geometry.outputs()) descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
-        var feedback=freezeLegacyInputs(geometry.outputs());
-        uniforms.updatePass(sceneWidth, sceneHeight, -1 - stage.id); // Uploads must precede the pass.
-        var pass = pack.legacy()==null?encoder.createRenderPass(descriptor.build()):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
+        if(pack.legacy()==null||program.geometry.outputs().size()<8)descriptor.withColorAttachment(color,clearColor);
+        for (String output : program.geometry.outputs()) descriptor.withColorAttachment(targets.get(output).current().mips.getFirst());
+        var feedback=freezeLegacyInputs(program.geometry.outputs());
+        var pass = pack.legacy()==null?encoder.createRenderPass(descriptor):LegacyRenderArea.create(encoder,descriptor);legacyFeedback.put(pass,feedback);
         TerrainPassHooks.registerGeometry(pass,this);
         if (materials != null) TerrainPassHooks.registerMaterials(pass,materials);
+        uniforms.updatePass(sceneWidth, sceneHeight, -1 - program.stage.id);
         uniforms.bind(pass);
         bindLegacyDefaults(pass);
         if (shadows != null) {
@@ -819,7 +801,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         return pass;
     }
 
-    com.mojang.renderpearl.api.pipeline.RenderPipeline terrainPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline original) {
+    com.mojang.blaze3d.pipeline.RenderPipeline terrainPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original) {
         var cache=TranslucentHooks.surface()?(TranslucentHooks.layer()==0?surfacePrograms:peeledPrograms.computeIfAbsent(TranslucentHooks.layer(),ignored->new java.util.IdentityHashMap<>())):terrainPrograms;
         var program = cache.computeIfAbsent(original, key -> {
             var created=new TerrainProgram(generation, cache.size(), key, pack);
@@ -860,12 +842,12 @@ public final class VulkanPackRenderer implements AutoCloseable {
         else if(shadows!=null)shadows.colorWritten(source);
     }
     private void invalidateFrozenInputs(){frozenGeneration.clear();}
-    void bindLegacyPipeline(RenderPass pass,com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline){
+    void bindLegacyPipeline(RenderPass pass,com.mojang.blaze3d.pipeline.RenderPipeline pipeline){
         if(pack.legacy()==null)return;
         var terrain=terrainPipelines.get(pipeline);var geometry=geometryPipelines.get(pipeline);
         var draw=terrain!=null?terrain.legacy:geometry!=null?geometry.legacy:null;if(draw!=null)bindLegacyInputs(pass,draw.name);
     }
-    private com.mojang.renderpearl.api.textures.GpuSampler computeInputSampler(NativeShaderPack.Input value){
+    private com.mojang.blaze3d.textures.GpuSampler computeInputSampler(NativeShaderPack.Input value){
         if(value.source().endsWith("Compare"))return shadowComparison(value.linear());
         boolean linear=value.linear(),repeat=false;
         if(value.source().startsWith("texture:")){var texture=pack.textures().get(value.source().substring(8));linear=texture.linear();repeat=texture.repeat();}
@@ -882,10 +864,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
         for(var plan:plans){
             var view=plan.originalDepth()?legacyDepthInput(plan.source(),scene):
                 feedback.contains(plan.source())?targets.get(plan.source()).next().view:input(plan.source(),scene,false);
-            pass.setUniform(plan.name(),view,sampler(plan));
+            pass.bindTexture(plan.name(),view,sampler(plan));
         }
     }
-    private com.mojang.renderpearl.api.textures.GpuSampler sampler(InputPlan plan){
+    private com.mojang.blaze3d.textures.GpuSampler sampler(InputPlan plan){
         if(plan.compare())return shadowComparison(plan.linear());
         var filter=plan.linear()?FilterMode.LINEAR:FilterMode.NEAREST;
         return plan.repeat()?RenderSystem.getSamplerCache().getRepeat(filter,true):RenderSystem.getSamplerCache().getClampToEdge(filter,true);
@@ -894,7 +876,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(legacyWhite==null){var device=RenderSystem.getDevice();legacyWhite=new StaticTexture(resources.texture("constant/white",GpuTexture.USAGE_COPY_DST|GpuTexture.USAGE_TEXTURE_BINDING,GpuFormat.RGBA8_UNORM,1,1,1),true);legacyWhite.view=device.createTextureView(legacyWhite.texture);
             try(var image=new NativeImage(1,1,false)){image.setPixel(0,0,-1);device.createCommandEncoder().writeToTexture(legacyWhite.texture,image);}}
     }
-    private com.mojang.renderpearl.api.textures.GpuSampler shadowComparison(boolean linear){
+    private com.mojang.blaze3d.textures.GpuSampler shadowComparison(boolean linear){
         if(shadows!=null)return shadows.comparisonSampler(linear);
         if(linear){if(legacyCompareLinear==null)legacyCompareLinear=ShadowComparisonSampler.create(true);return legacyCompareLinear;}
         if(legacyCompareNearest==null)legacyCompareNearest=ShadowComparisonSampler.create(false);return legacyCompareNearest;
@@ -908,11 +890,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
         drawMaterials.bind(pass,-1);
         var nearest=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         // Textured native draws replace these defaults with their real atlas and lightmap.
-        pass.setUniform("Sampler0",legacyWhite.view,nearest);pass.setUniform("Sampler2",net.minecraft.client.Minecraft.getInstance().gameRenderer.lightmap(),nearest);
+        pass.bindTexture("Sampler0",legacyWhite.view,nearest);pass.bindTexture("Sampler2",net.minecraft.client.Minecraft.getInstance().gameRenderer.lightmap(),nearest);
     }
     void closedPass(RenderPass pass){legacyFeedback.remove(pass);}
 
-    public void prepareTerrainPipelines(java.util.List<com.mojang.renderpearl.api.pipeline.RenderPipeline> pipelines) {
+    public void prepareTerrainPipelines(java.util.List<com.mojang.blaze3d.pipeline.RenderPipeline> pipelines) {
         if(pack.terrain()==null)return;
         for(var pipeline:pipelines){
             if(pack.legacy()!=null&&!preparationComplete()){
@@ -920,7 +902,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }else if(framePrepared){terrainPipeline(pipeline);if(shadows!=null)shadows.prepareTerrain(pipeline);}
         }
     }
-    private final java.util.Set<com.mojang.renderpearl.api.pipeline.RenderPipeline> queuedTerrain=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<com.mojang.blaze3d.pipeline.RenderPipeline> queuedTerrain=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     public void render(RenderTarget scene, FrameContext context) {
         if (!framePrepared){if(context.worldIdentity()!=null)return;prepareFrame(scene, context);}
@@ -931,7 +913,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()!=null&&context.worldIdentity()==null&&scene.getDepthTextureView()!=null){convertLegacyDepth("LegacyDepth",scene.getDepthTextureView());captured.add("LegacyDepth");}
         if (shadows != null && !shadows.rendered()) {
             if (context.worldIdentity() != null) throw new IllegalStateException("Shadow caster stage did not execute.");
-            shadows.render();
+            org.enyo.lumen.client.dev.GpuPassTimings.push("pack shadow geometry");try{shadows.render();}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}
             for(int i:stage("shadow"))executePass(i,scene);
         }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -960,8 +942,8 @@ public final class VulkanPackRenderer implements AutoCloseable {
             encoder.copyTextureToTexture(result.current().texture, scene.getColorTexture(), 0, 0, 0, 0, 0, scene.width, scene.height);
         } else {
             try (var pass = encoder.createRenderPass(() -> "Lumen present", scene.getColorTextureView(), Optional.empty())) {
-                pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(present.pipeline));
-                pass.setUniform("Source", result.current().view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+                pass.setPipeline(present.pipeline);
+                pass.bindTexture("Source", result.current().view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                 pass.draw(3, 1, 0, 0);
             }
         }
@@ -974,6 +956,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
 
     private final java.util.Map<String,Integer> diagnosticPassFrames=new java.util.HashMap<>();
     private void executePass(int index,RenderTarget scene) {
+        if(!org.enyo.lumen.client.dev.GpuPassTimings.ENABLED){executePassUntimed(index,scene);return;}
+        var timed=pack.passes().get(index);org.enyo.lumen.client.dev.GpuPassTimings.push("pack "+timed.stage()+" "+timed.name());
+        try{executePassUntimed(index,scene);}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}
+    }
+    private void executePassUntimed(int index,RenderTarget scene) {
         var spec=pack.passes().get(index);var program=programs.get(index);
         if(spec.compute()!=null) {
             if(!spec.compute().beforeWorld()){int width=spec.stage().equals("shadow")?pack.shadow().resolution():scene.width;int height=spec.stage().equals("shadow")?pack.shadow().resolution():scene.height;uniforms.updatePass(width,height,index);compute.dispatch(spec.compute(),uniforms);invalidateFrozenInputs();}return;
@@ -982,17 +969,17 @@ public final class VulkanPackRenderer implements AutoCloseable {
         // memory barrier, and compute dispatches end with their own.
         var plan=passPlan(index);
         uniforms.updatePass(plan.vw(),plan.vh(),index);
-        var descriptor=RenderPassDescriptor.builder(()->"Lumen "+spec.stage()+" "+spec.name()).withRenderArea(new com.mojang.renderpearl.api.commands.RenderPass.RenderArea(plan.vx(),plan.vy(),plan.vw(),plan.vh()));
+        var descriptor=RenderPassDescriptor.create(()->"Lumen "+spec.stage()+" "+spec.name()).withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(plan.vx(),plan.vy(),plan.vw(),plan.vh()));
         if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.preserve()){encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.preservationBytes+=(long)target.width*target.height*target.current().texture.getFormat().blockSize();}}
         for(var target:plan.outputs())descriptor.withColorAttachment(target.next().mips.getFirst());
         // Resolve inputs first: building a stale mip chain needs its own render passes.
         var views=plan.views();
         for(int i=0;i<views.length;i++){var input=plan.inputs()[i];views[i]=input.originalDepth()?legacyDepthInput(input.source(),scene):input(input.source(),scene);}
-        try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-            pass.setPipeline(org.enyo.lumen.client.render.NativePipelines.resolve(program.pipeline));uniforms.bind(pass);if(shadows!=null)shadows.bind(pass);
-            for(int i=0;i<views.length;i++)pass.setUniform(plan.inputs()[i].name(),views[i],sampler(plan.inputs()[i]));
+        try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
+            pass.setPipeline(program.pipeline);uniforms.bind(pass);if(shadows!=null)shadows.bind(pass);
+            for(int i=0;i<views.length;i++)pass.bindTexture(plan.inputs()[i].name(),views[i],sampler(plan.inputs()[i]));
             if(pack.legacy()!=null){
-                var indices=RenderSystem.getSequentialBuffer(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS);
+                var indices=RenderSystem.getSequentialBuffer(com.mojang.blaze3d.PrimitiveTopology.QUADS);
                 pass.setIndexBuffer(indices.getBuffer(6),indices.type());pass.drawIndexed(6,1,0,0,0);
             }else pass.draw(3,1,0,0);
         }
@@ -1041,7 +1028,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private void diagnosticPassImage(String passName,String output){
         var image=targets.get(output).current().texture;
         long bytes=(long)image.getWidth(0)*image.getHeight(0)*image.getFormat().blockSize();
-        var buffer=RenderSystem.getDevice().createBuffer(()->"Pack pass diagnostic",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,bytes);
+        var buffer=RenderSystem.getDevice().createBuffer(()->"Pack pass diagnostic",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,bytes);
         String dimension=preparedContext.dimension().substring(preparedContext.dimension().indexOf(':')+1);
         var directory=net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().getParent().resolve(".work/pack-pass-diagnostics").resolve(pack.name().replaceAll("[^A-Za-z0-9._-]","_"));
         String filename=dimension+"-"+passName+"-"+output+"-"+image.getWidth(0)+"x"+image.getHeight(0)+"-"+image.getFormat()+".bin";
@@ -1173,8 +1160,8 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var areaProgram = mipProgram(format,false);
         var evenProgram = mipProgram(format,true);
         areaProgram.compile();evenProgram.compile();
-        var areaPipeline=NativePipelines.resolve(areaProgram.pipeline);
-        var evenPipeline=NativePipelines.resolve(evenProgram.pipeline);
+        var areaPipeline=areaProgram.pipeline;
+        var evenPipeline=evenProgram.pipeline;
         var image=target.current();
         var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -1182,7 +1169,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             int sourceWidth=Math.max(1,target.width>>(level-1)),sourceHeight=Math.max(1,target.height>>(level-1));
             try (var pass = encoder.createRenderPass(image.mipPasses.get(level-1))) {
                 pass.setPipeline(evenMipSize(sourceWidth,sourceHeight)?evenPipeline:areaPipeline);
-                pass.setUniform("Source", image.mips.get(level - 1), sampler);
+                pass.bindTexture("Source", image.mips.get(level - 1), sampler);
                 pass.draw(3, 1, 0, 0);
             }
         }
@@ -1193,10 +1180,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
         // lumen.benchmark.areaMips: A/B switch for frame-time comparisons.
         even=even&&!Boolean.getBoolean("lumen.benchmark.areaMips");
         even=even&&linearMipFormats.computeIfAbsent(format,key->{
-            var device=(com.mojang.renderpearl.backend.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
+            var device=(com.mojang.blaze3d.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
             try(var stack=org.lwjgl.system.MemoryStack.stackPush()){
                 var properties=org.lwjgl.vulkan.VkFormatProperties.calloc(stack);
-                org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties(device.vkDevice().getPhysicalDevice(),com.mojang.renderpearl.backend.vulkan.VulkanConst.toVk(key),properties);
+                org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties(device.vkDevice().getPhysicalDevice(),com.mojang.blaze3d.vulkan.VulkanConst.toVk(key),properties);
                 return (properties.optimalTilingFeatures()&org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)!=0;
             }
         });

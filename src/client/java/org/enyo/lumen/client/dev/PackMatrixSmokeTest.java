@@ -4,7 +4,7 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.atomic.*;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -23,7 +23,6 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
         if(reference&&!options.isEmpty())throw new IllegalArgumentException("Matrix option overrides currently require the Lumen backend");
         int settleTicks=Integer.getInteger("lumen.packMatrixSettleTicks",8);
         if(settleTicks<8||settleTicks>1200)throw new IllegalArgumentException("Matrix settling must be 8..1200 ticks");
-        if(Boolean.getBoolean("lumen.packMatrixSodium")&&!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium"))throw new AssertionError("Requested Sodium matrix but Sodium is not loaded");
         context.runOnClient(client->{if(reference?org.enyo.lumen.client.render.VulkanPackRenderer.isVulkan():!org.enyo.lumen.client.render.VulkanPackRenderer.isVulkan())throw new AssertionError("Pack matrix requires "+(reference?"the OpenGL Iris reference":"the Vulkan backend"));});
         Path source=Path.of(System.getProperty("lumen.packMatrixDirectory","C:/Users/codaf/AppData/Roaming/ModrinthApp/profiles/1.21.8/shaderpacks"));
         var results=new ArrayList<String>();var hashes=new LinkedHashMap<Path,byte[]>();
@@ -53,10 +52,11 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
                     level.setBlock(origin.offset(-4,0,2),Blocks.OAK_LEAVES.defaultBlockState(),3);level.setBlock(origin.offset(-4,0,3),Blocks.BIRCH_LEAVES.defaultBlockState(),3);
                     for(int x=-2;x<=2;x++)for(int z=2;z<=6;z++)level.setBlock(origin.offset(x,-1,z),Blocks.WATER.defaultBlockState(),3);
                     level.setBlock(origin.offset(0,-1,4),Blocks.KELP.defaultBlockState(),3);level.setBlock(origin.offset(4,0,4),Blocks.SHORT_GRASS.defaultBlockState(),3);
-                    var commands=server.getCommands();var commandSource=server.createCommandSourceStack();commands.performPrefixedCommand(commandSource,"time set noon");commands.performPrefixedCommand(commandSource,"gamemode creative @a");server.getPlayerList().getPlayers().forEach(player->player.setNoGravity(true));commands.performPrefixedCommand(commandSource,"item replace entity @a weapon.mainhand with minecraft:torch");commands.performPrefixedCommand(commandSource,"summon pig "+origin.getX()+" "+origin.getY()+" "+(origin.getZ()+5)+" {NoAI:1b}");
+                    var commands=server.getCommands();var commandSource=server.createCommandSourceStack();commands.performPrefixedCommand(commandSource,"time set "+System.getProperty("lumen.packMatrixTime","noon"));commands.performPrefixedCommand(commandSource,"gamerule advance_time false");commands.performPrefixedCommand(commandSource,"gamemode creative @a");server.getPlayerList().getPlayers().forEach(player->player.setNoGravity(true));commands.performPrefixedCommand(commandSource,"item replace entity @a weapon.mainhand with minecraft:torch");commands.performPrefixedCommand(commandSource,"summon pig "+origin.getX()+" "+origin.getY()+" "+(origin.getZ()+5)+" {NoAI:1b}");
                 });
                 world.getConnection().waitForClientboundPackets();world.getConnection().waitForChunksRender();
-                context.runOnClient(client->{client.player.setYRot(0);client.player.setXRot(20);});
+                context.runOnClient(client->{client.player.setYRot(Float.parseFloat(System.getProperty("lumen.packMatrixYaw","0")));client.player.setXRot(Float.parseFloat(System.getProperty("lumen.packMatrixPitch","20")));});
+                var dimensions=Arrays.stream(System.getProperty("lumen.packMatrixDimensions","minecraft:overworld,minecraft:the_nether,minecraft:the_end").split(",")).map(String::strip).filter(s->!s.isEmpty()).toList();
                 for(Path archive:packs){String file=archive.getFileName().toString();
                     boolean loadingScreen = Boolean.getBoolean("lumen.packMatrixLoadingScreen");
                     if (loadingScreen) {
@@ -64,7 +64,7 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
                         context.waitFor(client -> !(client.gui.screen() instanceof org.enyo.lumen.client.gui.ShaderLoadingScreen), 6000);
                     }
                     boolean selected=loadingScreen;
-                    for(String dimension:List.of("minecraft:overworld","minecraft:the_nether","minecraft:the_end")){
+                    for(String dimension:dimensions){
                         String heading=file+" / "+dimension;
                         try{
                             if (!selected) context.runOnClient(client->LumenShaderManager.INSTANCE.off());
@@ -100,20 +100,20 @@ public final class PackMatrixSmokeTest implements FabricClientGameTest {
                 try(var mapped=buffer.map(true,false)){
                     var data=mapped.data().order(java.nio.ByteOrder.nativeOrder());
                     if(data.remaining()!=bytes)throw new AssertionError("Incomplete final GPU image");
-                    if(image.getFormat()==com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT){for(int i=0;i<bytes;i+=2)if(!Float.isFinite(Float.float16ToFloat(data.getShort(i))))throw new AssertionError("Non-finite final GPU image");}
-                    else if(image.getFormat()!=com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)throw new AssertionError("Unexpected final image format: "+image.getFormat());
+                    if(image.getFormat()==com.mojang.blaze3d.GpuFormat.RGBA16_FLOAT){for(int i=0;i<bytes;i+=2)if(!Float.isFinite(Float.float16ToFloat(data.getShort(i))))throw new AssertionError("Non-finite final GPU image");}
+                    else if(image.getFormat()!=com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)throw new AssertionError("Unexpected final image format: "+image.getFormat());
                 }
                 catch(Throwable e){error.set(e);}finally{buffer.close();done.set(true);}
             },0);
         });
         context.waitFor(client->done.get(),400);if(error.get()!=null)throw new AssertionError(error.get());
-        if(!Boolean.getBoolean("lumen.packMatrixIrisReference")&&Boolean.getBoolean("lumen.packMatrixDiagnostics"))for(String name:List.of("colortex1","colortex2","WorldDepth","OpaqueDepth","GLWorldDepth","GLOpaqueDepth","GLLegacyDepth"))diagnostic(context,expected,name);
+        if(!Boolean.getBoolean("lumen.packMatrixIrisReference")&&Boolean.getBoolean("lumen.packMatrixDiagnostics"))for(String name:List.of("colortex1","colortex2","colortex3","colortex4","colortex5","colortex7","colortex13","WorldDepth","OpaqueDepth","GLWorldDepth","GLOpaqueDepth","GLLegacyDepth"))diagnostic(context,expected,name);
     }
     private static void diagnostic(ClientGameTestContext context,String pack,String name){
         var done=new AtomicBoolean();
         context.runOnClient(client->{
             var renderer=LumenShaderManager.INSTANCE.activeRenderer();
-            final com.mojang.renderpearl.api.textures.GpuTexture image;
+            final com.mojang.blaze3d.textures.GpuTexture image;
             try{image=name.startsWith("GL")?renderer.originalDepthTexture(name.substring(2)):name.endsWith("Depth")?renderer.snapshotTexture(name):renderer.targetTexture(name);}
             catch(RuntimeException unavailable){done.set(true);return;}
             var original=name.equals("colortex1")?renderer.originalStorageBuffer(0):null;

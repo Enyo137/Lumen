@@ -36,6 +36,19 @@ public final class StandardMacros {
         var device=RenderSystem.tryGetDevice();
         var text=new StringBuilder();
         text.append("#define IS_IRIS 1\n#define IRIS_VERSION 11104\n");
+        // Level 2: block.properties accepts %tags, including state-qualified %tag:prop=value
+        // selectors (LegacyMaterialMap), and item/entity.properties accept %tags too.
+        text.append("#define IRIS_TAG_SUPPORT 2\n");
+        // Sodium and vanilla 26.x both sort translucent terrain within sections; packs drop
+        // effects such as Complementary's fancy glass when this is missing.
+        text.append("#define IRIS_HAS_TRANSLUCENCY_SORTING 1\n");
+        // As Iris: block textures may be connected only when Continuity is installed. Packs then skip
+        // their own connected-glass imitation and check for real CTM sprites instead.
+        if(continuity())text.append("#define IRIS_HAS_CONNECTED_TEXTURES 1\n");
+        // IRIS_INLINE_GLINT is deliberately absent. Minecraft 26.2 draws glint only as a separate
+        // GLINT pass (gbuffers_armor_glint); inline glint pipelines (ITEM_CUTOUT_GLINT and others)
+        // arrived in 26.3, and Iris defines the macro only there. Defining it here would add glint
+        // inside the item program on top of the separate pass: double glint on every enchanted item.
         text.append("#define MC_VERSION ").append(minecraftVersion()).append('\n');
         text.append("#define MC_GL_VERSION 460\n#define MC_GLSL_VERSION 450\n");
         text.append("#define ").append(os()).append(" 1\n");
@@ -48,6 +61,15 @@ public final class StandardMacros {
         if(device!=null)detected=text.toString();
         return text.toString();
     }
+    /**
+     * Continuity provides connected textures (CTM) on Fabric; false outside a Fabric runtime (unit tests).
+     * {@code -Dlumen.connectedTexturesMacros=true} selects the CTM branches offline, like the DH audit switch.
+     */
+    static boolean continuity(){
+        if(Boolean.getBoolean("lumen.connectedTexturesMacros"))return true;
+        try{return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("continuity");}
+        catch(RuntimeException|LinkageError noLoader){return false;}
+    }
     /** Set at device creation when Lumen enabled VK_NV_shader_subgroup_partitioned. */
     public static volatile boolean partitionedSubgroups;
     /** Extensions whose {@code #extension} directives survive preprocessing; the same set as the macros. */
@@ -55,7 +77,7 @@ public final class StandardMacros {
         var cached=detectedExtensions;
         if(cached!=null)return cached;
         var device=RenderSystem.tryGetDevice();
-        if(device==null||!(((org.enyo.lumen.mixin.client.GpuDeviceAccessor)device).lumen$getBackend() instanceof com.mojang.renderpearl.backend.vulkan.VulkanDevice vulkan))return CORE_EXTENSIONS;
+        if(device==null||!(((org.enyo.lumen.mixin.client.GpuDeviceAccessor)device).lumen$getBackend() instanceof com.mojang.blaze3d.vulkan.VulkanDevice vulkan))return CORE_EXTENSIONS;
         var result=new ArrayList<>(CORE_EXTENSIONS);
         try(var stack=MemoryStack.stackPush()){
             var physical=vulkan.vkDevice().getPhysicalDevice();
@@ -91,12 +113,12 @@ public final class StandardMacros {
         detectedExtensions=List.copyOf(result);
         return detectedExtensions;
     }
-    /** Iris's encoding: 26.3 becomes 260300 and 1.21.11 becomes 12111. */
+    /** Iris's encoding: 26.2 becomes 260200 and 1.21.11 becomes 12111. */
     static String minecraftVersion() {
         String version;
-        try{version=net.minecraft.DetectedVersion.tryDetectVersion().name();}catch(RuntimeException|LinkageError unavailable){version="26.3";}
+        try{version=net.minecraft.DetectedVersion.tryDetectVersion().name();}catch(RuntimeException|LinkageError unavailable){version="26.2";}
         String[] parts=version.split("[.\\s-]");
-        if(parts.length<2||!parts[0].matches("\\d+")||!parts[1].matches("\\d+"))return "260300";
+        if(parts.length<2||!parts[0].matches("\\d+")||!parts[1].matches("\\d+"))return "260200";
         String bugfix=parts.length>2&&parts[2].matches("\\d+")?parts[2]:"0";
         return parts[0]+(parts[1].length()==1?"0":"")+parts[1]+(bugfix.length()==1?"0":"")+bugfix;
     }

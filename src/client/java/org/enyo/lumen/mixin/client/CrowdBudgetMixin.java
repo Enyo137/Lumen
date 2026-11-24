@@ -25,12 +25,12 @@ public class CrowdBudgetMixin {
     @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/FramerateLimiter;limitDisplayFPS(I)V", shift = At.Shift.AFTER))
     private void lumenCrowd$limiterEnd(boolean advanceGameTime, CallbackInfo ci) { CrowdBudget.idleEnd(); }
 
-    @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;present()V"))
+    @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/GpuSurface;present()V"))
     private void lumenCrowd$presentStart(boolean advanceGameTime, CallbackInfo ci) {
         // With vsync the swap waits for the display, which is idle time; without it, a wait there is the GPU's cost.
         if (((Minecraft) (Object) this).options.enableVsync().get()) CrowdBudget.idleStart();
     }
 
-    @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;present()V", shift = At.Shift.AFTER))
+    @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/GpuSurface;present()V", shift = At.Shift.AFTER))
     private void lumenCrowd$presentEnd(boolean advanceGameTime, CallbackInfo ci) { CrowdBudget.idleEnd(); }
 }

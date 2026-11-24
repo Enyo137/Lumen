@@ -17,7 +17,10 @@ public class LumenClient implements ClientModInitializer {
             LumenCommands.register();
             LumenKeyBindings.register();
             org.enyo.lumen.client.gui.LumenGui.register();
-            net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> {
+            // After the translucent features, as Iris runs deferred after every entity: players (entity-
+            // translucent skins) must be in depthtex1 and lit by deferred, or packs show them as ghosts
+            // under water and terrain.
+            net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register(context -> {
                 if (LumenShaderManager.INSTANCE != null) LumenShaderManager.INSTANCE.captureOpaque(context.gameRenderer().mainRenderTarget());
             });
             LOGGER.info("Lumen initialized. Native packs: shaderpacks; commands: /lumen");

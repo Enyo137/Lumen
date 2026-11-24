@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.dev;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.file.*;
 import java.util.*;

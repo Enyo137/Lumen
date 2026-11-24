@@ -1,8 +1,8 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTexture;
 import java.nio.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -59,7 +59,8 @@ final class EnvironmentInputs implements AutoCloseable {
         data.flip();RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data);
     }
     static Vector4f lightningPosition(net.minecraft.client.multiplayer.ClientLevel level,FrameContext context){
-        var bolt=new Vector4f();double closest=Double.POSITIVE_INFINITY;
+        // Not new Vector4f(): JOML defaults w to 1, which packs read as "a bolt exists" (Iris: w=0 without one).
+        var bolt=new Vector4f(0,0,0,0);double closest=Double.POSITIVE_INFINITY;
         if(level!=null)for(var entity:level.entitiesForRendering())if(entity instanceof net.minecraft.world.entity.LightningBolt){
             double distance=entity.distanceToSqr(context.camera().x,context.camera().y,context.camera().z);
             if(distance<closest){closest=distance;bolt.set((float)(entity.getX()-context.camera().x),(float)(entity.getY()-context.camera().y),(float)(entity.getZ()-context.camera().z),1);}

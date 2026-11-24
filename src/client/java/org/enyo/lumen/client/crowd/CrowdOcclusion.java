@@ -155,7 +155,6 @@ public final class CrowdOcclusion {
         Vec3 cam = camera.position();
         double camX = cam.x, camY = cam.y, camZ = cam.z;
         var tickRate = level.tickRateManager();
-        long fade = net.minecraft.util.Util.toMillis(mc.options.chunkSectionFadeInTime().get());
         List<AbstractClientPlayer> players = level.players();
         boxCount = 0;
         testCount = 0;
@@ -177,7 +176,7 @@ public final class CrowdOcclusion {
             boolean ahead = rx * f.x() + ry * f.y() + rz * f.z() > -3f;
             int vis = 0;
             if (ahead && d2 < occluderRange2) {
-                boolean visible = extractor.isEntityVisible(p, frustum, camX, camY, camZ, pt, fade);
+                boolean visible = extractor.isEntityVisible(p, frustum, camX, camY, camZ);
                 vis = CrowdLod.VIS_KNOWN | (visible ? CrowdLod.VIS_TRUE : 0);
                 if (visible) {
                     if (corners.length < (boxCount + 4) * 24) corners = Arrays.copyOf(corners, corners.length * 2);
@@ -325,8 +324,8 @@ public final class CrowdOcclusion {
     static void bobbedEye(float walk, float bob, Vector3fc left, Vector3fc up, Vector3fc forward, float[] out) {
         com.mojang.blaze3d.vertex.PoseStack stack = new com.mojang.blaze3d.vertex.PoseStack();
         stack.translate(Mth.sin((double) (walk * (float) Math.PI)) * bob * 0.5F, -Math.abs(Mth.cos((double) (walk * (float) Math.PI)) * bob), 0.0F);
-        stack.rotateDegrees(com.mojang.math.Axis.ZP, Mth.sin((double) (walk * (float) Math.PI)) * bob * 3.0F);
-        stack.rotateDegrees(com.mojang.math.Axis.XP, Math.abs(Mth.cos((double) (walk * (float) Math.PI - 0.2F)) * bob) * 5.0F);
+        stack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(Mth.sin((double) (walk * (float) Math.PI)) * bob * 3.0F));
+        stack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(Math.abs(Mth.cos((double) (walk * (float) Math.PI - 0.2F)) * bob) * 5.0F));
         org.joml.Vector3f eye = new org.joml.Matrix4f(stack.last().pose()).invert().transformPosition(new org.joml.Vector3f());
         // View space: x right (-left), y up, z back (-forward).
         out[0] = -left.x() * eye.x + up.x() * eye.y - forward.x() * eye.z;

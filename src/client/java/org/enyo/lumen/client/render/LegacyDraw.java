@@ -1,10 +1,10 @@
 package org.enyo.lumen.client.render;
 
-import com.mojang.blaze3d.pipeline.*;import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.BlendFactor;
-import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.*;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.platform.BlendFactor;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.io.IOException;
 import java.util.*;
 import java.util.regex.*;
@@ -46,7 +46,7 @@ final class LegacyDraw {
         pack.legacy().stageInputs().getOrDefault(name,Map.of()).keySet().forEach(samplerNames::remove);
     }
     LegacyDraw nativeDefines(RenderPipeline original){
-        aliases.put("blendFunc",org.enyo.lumen.client.render.PipelineShaders.colorTarget(original).blendFunction().map(b->"ivec4("+glBlendFactor(b.color().sourceFactor())+","+glBlendFactor(b.color().destFactor())+","+glBlendFactor(b.alpha().sourceFactor())+","+glBlendFactor(b.alpha().destFactor())+")").orElse("ivec4(0)"));
+        aliases.put("blendFunc",original.getColorTargetState().blendFunction().map(b->"ivec4("+glBlendFactor(b.color().sourceFactor())+","+glBlendFactor(b.color().destFactor())+","+glBlendFactor(b.alpha().sourceFactor())+","+glBlendFactor(b.alpha().destFactor())+")").orElse("ivec4(0)"));
         var names=new TreeSet<>(original.getShaderDefines().flags());names.addAll(original.getShaderDefines().values().keySet());
         String authored=vertex.source()+fragment.source();
         for(var stage:LegacyShaderCompiler.Stage.values())if(stage.intermediate()){
@@ -79,9 +79,9 @@ final class LegacyDraw {
         while(blocks.find())result.add(blocks.group(1));
         if(entityOverlay())result.add("lumen_legacyEntityOverlay");if(boatMask())result.add("lumen_waterMaskSurface");return result;
     }
-    static VertexFormat format(RenderPipeline pipeline){var formats=pipeline.getVertexFormatBindings();return formats.isEmpty()||formats.getFirst()==null?VertexFormat.builder(0).build():formats.getFirst();}
+    static VertexFormat format(RenderPipeline pipeline){var formats=pipeline.getVertexFormatBindings();return formats.length==0||formats[0]==null?VertexFormat.builder(0).build():formats[0];}
     void bindings(BindGroupLayout.Builder builder,RenderPipeline original){
-        var existing=new HashSet<String>();original.getBindGroupLayouts().forEach(layout->layout.uniforms().forEach(uniform->existing.add(uniform.name())));
+        var existing=new HashSet<String>();original.getBindGroupLayouts().forEach(layout->existing.addAll(layout.getSamplers()));
         bindings(builder,existing);
     }
     /** {@code existing} samplers are already declared by the native pipeline's own layouts. */
@@ -96,7 +96,7 @@ final class LegacyDraw {
         }
         samplers.keySet().stream().filter(samplerNames::containsKey).map(samplerNames::get).filter(sampler->!sampler.startsWith("Lumen")).forEach(names::add);
         if(vertex.uniforms().containsKey("atlasSize")||fragment.uniforms().containsKey("atlasSize"))names.add(sodium?"u_BlockTex":"Sampler0");
-        names.removeAll(existing);names.forEach(name->builder.withUniform(name,com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER));
+        names.removeAll(existing);names.forEach(builder::withSampler);
     }
     private String renameSamplers(String source,boolean vertexStage){
         source=isolateSamplerLocals(source,samplerNames.keySet());

@@ -1,32 +1,29 @@
 package org.enyo.lumen.mixin.client;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import org.enyo.lumen.client.crowd.NameTagOcclusion;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Player bodies hide see-through name tags behind them: see {@link NameTagOcclusion}. */
-@Mixin(LevelRenderer.class)
+/**
+ * Player bodies hide see-through name tags behind them: see {@link NameTagOcclusion}. Minecraft
+ * 26.2 draws see-through tags in their own phase of executeTranslucent (shadows, translucent
+ * models, see-through name tags, ...); the player depth is drawn just before that phase.
+ */
+@Mixin(FeatureRenderDispatcher.PreparedFrame.class)
 public abstract class CrowdNameTagOcclusionMixin {
-    @Inject(method = "executeSeeThrough", at = @At("HEAD"))
-    private void lumenCrowd$playerDepth(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget, CallbackInfo ci) {
-        NameTagOcclusion.prepare(featureFrame, mainTarget);
+    private static final String PHASE = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executePhase(Lnet/minecraft/client/renderer/feature/phase/FeatureRenderPhase;Lnet/minecraft/client/renderer/feature/FeatureFrameContext;)V";
+
+    @Inject(method = "executeTranslucent", at = @At(value = "INVOKE", ordinal = 2, target = PHASE))
+    private void lumenCrowd$playerDepth(CallbackInfo ci) {
+        NameTagOcclusion.prepare((FeatureRenderDispatcher.PreparedFrame) (Object) this, Minecraft.getInstance().gameRenderer.mainRenderTarget());
     }
 
-    @ModifyArg(method = "executeSeeThrough", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSeeThrough(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
-    private RenderPass lumenCrowd$occludingPass(RenderPass renderPass) {
-        return NameTagOcclusion.wrap(renderPass);
-    }
-
-    @Inject(method = "executeSeeThrough", at = @At("TAIL"))
-    private void lumenCrowd$finish(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget, CallbackInfo ci) {
+    @Inject(method = "executeTranslucent", at = @At(value = "INVOKE", ordinal = 2, shift = At.Shift.AFTER, target = PHASE))
+    private void lumenCrowd$finish(CallbackInfo ci) {
         NameTagOcclusion.finish();
     }
 }

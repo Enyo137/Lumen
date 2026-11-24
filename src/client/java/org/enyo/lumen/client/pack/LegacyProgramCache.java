@@ -16,7 +16,7 @@ final class LegacyProgramCache {
     LegacyProgramCache(Path directory){this.directory=directory;}
     private static byte[] digest(byte[] bytes){try{return MessageDigest.getInstance("SHA-256").digest(bytes);}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
     LegacyShaderCompiler.Program translate(String name,String source,LegacyShaderCompiler.Stage stage)throws IOException{
-        String key=HexFormat.of().formatHex(digest(("legacy-translation-v27\n"+stage+"\n"+StandardMacros.header()+source).getBytes(StandardCharsets.UTF_8)));
+        String key=HexFormat.of().formatHex(digest(("legacy-translation-v28\n"+stage+"\n"+(LegacyShaderCompiler.FULLSCREEN_PROGRAM.matcher(name).matches()?"fullscreen\n":"")+StandardMacros.header()+source).getBytes(StandardCharsets.UTF_8)));
         var owner=new java.util.concurrent.CompletableFuture<LegacyShaderCompiler.Program>();
         var existing=pending.putIfAbsent(key,owner);
         if(existing!=null){try{return existing.join();}catch(java.util.concurrent.CompletionException e){if(e.getCause() instanceof IOException io)throw io;if(e.getCause() instanceof RuntimeException runtime)throw runtime;throw e;}}

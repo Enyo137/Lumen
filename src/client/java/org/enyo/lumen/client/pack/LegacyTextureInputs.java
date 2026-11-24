@@ -40,7 +40,7 @@ final class LegacyTextureInputs {
         int componentBytes=switch(pixelType){case "UNSIGNED_BYTE","BYTE"->1;case "HALF_FLOAT","UNSIGNED_SHORT","SHORT"->2;case "FLOAT","UNSIGNED_INT","INT"->4;default->throw new IOException("Unsupported raw pixel type: "+pixelType);};
         String componentSuffix=switch(pixelType){case "UNSIGNED_BYTE","UNSIGNED_SHORT"->pixelFormat.endsWith("INTEGER")?"UINT":"UNORM";case "BYTE","SHORT"->pixelFormat.endsWith("INTEGER")?"SINT":"SNORM";case "HALF_FLOAT","FLOAT"->"FLOAT";case "UNSIGNED_INT"->"UINT";default->"SINT";};
         int targetChannels=format.startsWith("RGBA")?4:format.startsWith("RG")?2:1;
-        if(!format.endsWith(componentSuffix)||com.mojang.renderpearl.api.GpuFormat.valueOf(format).blockSize()!=targetChannels*componentBytes)throw new IOException("Raw pixel conversion is not implemented: "+pixelType+" to "+format);
+        if(!format.endsWith(componentSuffix)||com.mojang.blaze3d.GpuFormat.valueOf(format).blockSize()!=targetChannels*componentBytes)throw new IOException("Raw pixel conversion is not implemented: "+pixelType+" to "+format);
         byte[] source=reader.read(path),data;
         try{
             int pixels=Math.multiplyExact(Math.multiplyExact(size[0],size[1]),size[2]);

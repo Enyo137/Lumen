@@ -45,7 +45,7 @@ class VegetationRenderingTest {
         var pack=new org.enyo.lumen.client.pack.ShaderPackRepository(root).load("pack");
         String source=new LegacyDraw(pack,"gbuffers_terrain",pack.terrain().outputs(),true,false,-1,10).fragmentSource();
         assertTrue(source.contains("if(!(albedo.a>0.1))discard;"),source);
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("early alpha",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){assertNotNull(compiled);}
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("early alpha",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){assertNotNull(compiled);}
     }
     @Test void unknownPacksUseVanillaMipsAndOptInIsExplicit(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
         assertTrue(VegetationPackPolicy.supports(root,""));assertFalse(VegetationPackPolicy.supports(root,"missing"));
@@ -79,7 +79,7 @@ class VegetationRenderingTest {
         try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler()) {
             for(int i=0;i<2;i++) {
                 String source="#version 450\n"+LegacyMeshAttributes.source(com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK,false,i==0)+"\nvoid main(){LumenQuadAttributes q=lumen_quadAttributes();gl_Position=vec4(q.normal+q.center,1);}";
-                try(var compiled=compiler.createIntermediary("quad work "+i,source,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){words[i]=compiled.spirv().remaining()/4;}
+                try(var compiled=compiler.createIntermediary("quad work "+i,source,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){words[i]=compiled.spirv().remaining()/4;}
             }
         }
         System.out.println("Quad reconstruction SPIR-V words: full="+words[0]+", no tangent="+words[1]);

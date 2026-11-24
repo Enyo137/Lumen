@@ -5,7 +5,7 @@ import net.caffeinemc.mods.sodium.api.config.structure.ConfigBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
-/** Loaded by Sodium's optional entrypoint, never by the vanilla client. */
+/** Exposes Lumen's shader settings in Sodium's video options. */
 public final class LumenSodiumConfig implements ConfigEntryPoint {
     @Override public void registerConfigLate(ConfigBuilder builder) {
         builder.registerOwnModOptions().setName("Lumen")

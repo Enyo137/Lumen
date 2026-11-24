@@ -60,6 +60,13 @@ public final class CrowdOptions {
     public static final boolean LOD_FORCED_OFF = ALL_OFF || Boolean.getBoolean("lumen.crowd.disableLod");
     public static boolean LOD = !LOD_FORCED_OFF;
     public static int LOD_THRESHOLD = Integer.getInteger("lumen.crowd.lodThreshold", 100);
+    /**
+     * Instancing (and with it parallel posing and name-tag occlusion) only runs with at least this
+     * many other players in view: a handful of players draws the plain vanilla way, where instancing
+     * saves nothing worth having. Held for a few seconds after the crowd leaves view, like crowd LOD.
+     * -Dlumen.crowd.instancingThreshold=N (0: always instance).
+     */
+    public static int INSTANCING_THRESHOLD = Integer.getInteger("lumen.crowd.instancingThreshold", 32);
     /** Name tags of crowd-LOD players show within this many blocks (0: none). Players drawn in full keep vanilla's tags. */
     public static int CROWD_TAG_DISTANCE = Integer.getInteger("lumen.crowd.tagDistance", 0);
 

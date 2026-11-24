@@ -2,7 +2,6 @@ package org.enyo.lumen.client.dev;
 
 import java.util.List;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -33,7 +32,7 @@ final class CrowdCombat {
                 float yaw = (float) Math.toDegrees(Math.atan2(-Math.cos(a), -Math.sin(a))) ;
                 bot.moveOrInterpolateTo(target, yaw, (float) (Math.sin(a * 0.7) * 20));
                 bot.lerpHeadTo(yaw + (float) (Math.sin(a * 1.3) * 30), 3);
-                if ((i + tick) % 8 == 0) bot.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                if ((i + tick) % 8 == 0) bot.swing(InteractionHand.MAIN_HAND, false);
                 if ((i * 7 + tick) % 30 == 0) bot.animateHurt(yaw);
             }
         });

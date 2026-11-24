@@ -6,19 +6,36 @@ import static org.junit.jupiter.api.Assertions.*;
 class LegacyShaderCompilerTest {
     @Test void overwriteMetadataTracksInitializedAttachmentsAndCoverageHazards()throws Exception{
         var safe=LegacyShaderCompiler.translate("composite.fsh","void main(){gl_FragData[0].rgb=vec3(1);gl_FragData[2]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
+        // Without DRAWBUFFERS the targets are the written indices [0,2]; directives follow native locations.
+        assertEquals(List.of(0,2),safe.drawBuffers());
+        assertTrue(safe.source().contains("layout(location=1) out vec4 lumen_legacyOutput2;"));
         assertEquals("true",safe.directives().get("lumen.initializedOutput.0"));
-        assertEquals("true",safe.directives().get("lumen.initializedOutput.2"));
-        assertFalse(safe.directives().containsKey("lumen.initializedOutput.1"));
+        assertEquals("true",safe.directives().get("lumen.initializedOutput.1"));
+        assertFalse(safe.directives().containsKey("lumen.initializedOutput.2"));
         for(String hazard:List.of("discard;","gl_SampleMask[0]=0;")){
             var unsafe=LegacyShaderCompiler.translate("composite.fsh","void main(){"+hazard+"gl_FragColor=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
             assertFalse(unsafe.directives().containsKey("lumen.initializedOutput.0"));
         }
     }
+    @Test void fullscreenProgramsDropDeclaredTargetsTheyNeverWrite()throws Exception{
+        // Bliss nether/end composite: three targets declared, only indices 1 and 2 written.
+        var partial=LegacyShaderCompiler.translate("world-1/composite3.fsh","/* RENDERTARGETS:3,14,12 */\nvoid main(){gl_FragData[1]=vec4(1);gl_FragData[2]=vec4(.5);}",LegacyShaderCompiler.Stage.FRAGMENT);
+        assertEquals(List.of(14,12),partial.drawBuffers());
+        assertTrue(partial.source().contains("layout(location=0) out vec4 lumen_legacyOutput1;"));
+        assertTrue(partial.source().contains("layout(location=1) out vec4 lumen_legacyOutput2;"));
+        assertEquals("true",partial.directives().get("lumen.initializedOutput.1"));
+        // Fully written lists are unchanged.
+        var full=LegacyShaderCompiler.translate("composite.fsh","/* RENDERTARGETS:3,14 */\nvoid main(){gl_FragData[0]=vec4(1);gl_FragData[1]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
+        assertEquals(List.of(3,14),full.drawBuffers());
+        // Geometry programs keep their declared targets; the geometry adapter fills gaps itself.
+        var geometry=LegacyShaderCompiler.translate("gbuffers_terrain.fsh","/* RENDERTARGETS:3,14,12 */\nvoid main(){gl_FragData[1]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
+        assertEquals(List.of(3,14,12),geometry.drawBuffers());
+    }
     @Test void originalPostprocessingKeepsAuthoredMrtLocations()throws Exception{
         var authored=LegacyShaderCompiler.translate("deferred.fsh","#version 330\n/* RENDERTARGETS:0,5,6 */\nlayout(location=2) out vec4 Indirect;layout(location=0) out vec4 Color;layout(location=1) out vec4 Shadow;void main(){Indirect=vec4(.25);Shadow=vec4(.5);Color=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         String source=LegacyPostPrograms.bridge(authored,false,new LegacyExpressions(Map.of()),Map.of(),true);
         assertTrue(source.contains("#define LUMEN_NATIVE 1"));
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var fragment=compiler.createIntermediary("original MRT",source,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var fragment=compiler.createIntermediary("original MRT",source,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT)){
             com.mojang.blaze3d.vulkan.glsl.LumenOutputLocations.restore(fragment,source);
             for(var output:fragment.outputs())assertEquals(Integer.parseInt(output.name().substring("lumen_legacyOutput".length())),fragment.spirv().asIntBuffer().get(output.locationOffset()));
         }
@@ -56,6 +73,23 @@ class LegacyShaderCompilerTest {
     @Test void decorativeCommentsAndReorderedImageQualifiersCompile()throws Exception{
         var p=LegacyShaderCompiler.translate("qualifiers.csh","#version 430\n//**//**// settings\nlayout(local_size_x=1) in;uniform layout(rg8) restrict writeonly image2D destination;void main(){imageStore(destination,ivec2(0),vec4(1));}",LegacyShaderCompiler.Stage.COMPUTE);
         assertEquals("image2D",p.samplers().get("destination"));compile("qualifiers",p.source(),LegacyShaderCompiler.Stage.COMPUTE);
+    }
+    @Test void irisPlayerCloudBiomeFogAndNormalUniformsAreBound()throws Exception{
+        var p=LegacyShaderCompiler.translate("iris inputs.fsh","""
+            #version 330 compatibility
+            uniform vec3 playerLookVector;uniform vec3 playerBodyVector;uniform float cloudTime;uniform float rainfall;uniform float temperature;
+            uniform int biome;uniform int biome_category;uniform int biome_precipitation;uniform int fogMode;uniform mat3 normalMatrix;
+            #if IRIS_TAG_SUPPORT >= 2 && defined IRIS_HAS_TRANSLUCENCY_SORTING
+            void main(){gl_FragColor=vec4(playerLookVector+playerBodyVector+normalMatrix*vec3(cloudTime+rainfall+temperature),float(biome+biome_category+biome_precipitation+fogMode));}
+            #endif
+            """,LegacyShaderCompiler.Stage.FRAGMENT);
+        for(boolean fullscreen:new boolean[]{true,false}){
+            String source=LegacyPostPrograms.bridge(p,false,new LegacyExpressions(Map.of()),Map.of(),fullscreen);
+            for(String bound:List.of("vec3 playerLookVector=vec3(lumenLegacyExtras.playerLook.xyz)","float cloudTime=float(lumenLegacyExtras.playerLook.w)",
+                "int biome_precipitation=int(int(lumenLegacyExtras.biomeInputs.z))","int fogMode=int(9729)","mat3 normalMatrix=mat3("))assertTrue(source.contains(bound),bound);
+            assertFalse(source.contains("normalMatrix=mat3(0)"));
+            compile("iris inputs "+fullscreen,source,LegacyShaderCompiler.Stage.FRAGMENT);
+        }
     }
     @Test void unboundOptionalUniformUsesOpenGlZeroInitialization()throws Exception{
         var p=LegacyShaderCompiler.translate("optional.fsh","#version 130\nuniform float optionalPackInput;void main(){gl_FragColor=vec4(optionalPackInput);}",LegacyShaderCompiler.Stage.FRAGMENT);
@@ -111,7 +145,7 @@ class LegacyShaderCompilerTest {
     @Test void modernFullscreenInputsAreGeneratedAndGeometryVaryingsAvoidNativeAttributes()throws Exception{
         var vertex=LegacyShaderCompiler.translate("modern.vsh","#version 330\nin vec3 vaPosition;in vec2 vaUV0;out vec2 uv;void main(){uv=vaUV0;gl_Position=vec4(vaPosition.xy*2-1,0,1);}",LegacyShaderCompiler.Stage.VERTEX);
         String fullscreen=LegacyPostPrograms.bridge(vertex,true,new LegacyExpressions(Map.of()),Map.of(),true);
-        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("modern fullscreen",fullscreen,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)){
+        try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("modern fullscreen",fullscreen,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){
             assertTrue(compiled.inputs().isEmpty());
         }
         var geometry=LegacyShaderCompiler.translate("normal.vsh","#version 330\nout vec3 Normal;void main(){Normal=gl_Normal;gl_Position=ftransform();}",LegacyShaderCompiler.Stage.VERTEX);

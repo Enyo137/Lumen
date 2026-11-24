@@ -18,9 +18,7 @@ final class ShadowGeometryRenderer implements AutoCloseable {
     ShadowGeometryRenderer() {
         var c=Minecraft.getInstance();features=new FeatureRenderDispatcher(buffers,c.getModelManager(),c.getAtlasManager(),c.font,c.gameRenderer.gameRenderState());
     }
-    private ShadowRenderer shadow;
     void prepare(ShadowRenderer shadow) {
-        this.shadow=shadow;
         var c=Minecraft.getInstance();if(c.level==null)return;
         var camera=c.gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         var pose=new PoseStack();var pos=shadow.context.camera();float tick=c.getDeltaTracker().getGameTimeDeltaPartialTick(false);
@@ -58,9 +56,8 @@ final class ShadowGeometryRenderer implements AutoCloseable {
         var renderer=(net.minecraft.client.renderer.blockentity.BlockEntityRenderer<net.minecraft.world.level.block.entity.BlockEntity,net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState>)(Object)Minecraft.getInstance().levelRenderer.blockEntityRenderDispatcher().getRenderer(entity);
         if(renderer==null)return null;var state=renderer.createRenderState();renderer.extractRenderState(entity,state,tick,camera,null);return state;
     }
-    // 26.3 executes features into a supplied pass; the shadow pass maps each draw to its caster program.
-    void opaque() {if(frame!=null)try(var pass=shadow.pass(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder())){com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(pass);frame.executeSolid(pass);}}
-    void translucent() {if(frame!=null)try(var pass=shadow.pass(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder())){com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(pass);frame.executeTranslucent(pass);frame.executeTranslucentAfterTerrain(pass);}}
+    void opaque() {if(frame!=null)frame.executeSolid();}
+    void translucent() {if(frame!=null){frame.executeTranslucent();frame.executeTranslucentAfterTerrain();}}
     void finish() {if(frame!=null){frame.close();frame=null;}buffers.endFrame();}
     @Override public void close(){finish();features.close();buffers.close();}
 }

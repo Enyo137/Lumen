@@ -2,7 +2,7 @@ package org.enyo.lumen.client.dev;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import java.util.concurrent.CompletableFuture;
 
 /** Development-only readback at world-pass completion, before hand depth is cleared. */
@@ -25,10 +25,13 @@ public final class TerrainDepthParity {
     public static void compare(float[] original,float[] optimized){
         if(original.length!=optimized.length)throw new AssertionError("Terrain comparison resized");
         int mismatches=0;float maximum=0;
+        boolean hasGeometry=false;
         for(int i=0;i<original.length;i++){
+            hasGeometry |= original[i] > 0;
             float difference=Math.abs(original[i]-optimized[i]);
             if(!Float.isFinite(difference)||difference>1e-6f){mismatches++;maximum=Math.max(maximum,difference);}
         }
+        if(!hasGeometry)throw new AssertionError("The terrain baseline only contains cleared depth");
         if(mismatches>0)throw new AssertionError("Terrain depth differs at "+mismatches+" pixels, max="+maximum);
     }
     private TerrainDepthParity(){}

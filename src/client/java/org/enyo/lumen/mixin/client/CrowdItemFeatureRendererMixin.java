@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ItemFeatureRenderer.class)
 public abstract class CrowdItemFeatureRendererMixin {
-    @Shadow private void prepareSubmit(ItemFeatureRenderer.Submit submit) { throw new AssertionError(); }
+    @Shadow private void prepareSubmit(ItemFeatureRenderer.Submit submit, boolean foil) { throw new AssertionError(); }
 
     @Inject(method = "buildGroup", at = @At("HEAD"), cancellable = true)
     private void lumenCrowd$buildGroup(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits, CallbackInfo ci) {
@@ -34,6 +34,8 @@ public abstract class CrowdItemFeatureRendererMixin {
         }
         if (kept == null) return; // nothing instanced: fully vanilla
         ci.cancel();
-        for (ItemFeatureRenderer.Submit s : kept) prepareSubmit(s);
+        // As vanilla: every main (or outline) submit, then every foil (glint) submit.
+        for (ItemFeatureRenderer.Submit s : kept) prepareSubmit(s, false);
+        for (ItemFeatureRenderer.Submit s : kept) prepareSubmit(s, true);
     }
 }

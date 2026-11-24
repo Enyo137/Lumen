@@ -33,16 +33,26 @@ Use Java 25 and `./gradlew build` (Windows: `.\gradlew.bat build`). Gradle selec
 installed JDK 25 for its daemon (`gradle/gradle-daemon-jvm.properties`), even when `JAVA_HOME`
 points to an older JDK. The installed-pack compatibility audit is opt-in:
 `./gradlew test -PpackAuditDirectory=<shaderpacks folder>`. Install
-`build/libs/lumen-1.0.jar` with Fabric Loader and Fabric API (0.161.0+26.3) for Minecraft 26.3,
-or run `./gradlew runClient`. Compiling the optional Sodium settings integration
-uses the Sodium 0.9.2+mc26.3 JAR from your Downloads folder (`sodium-fabric-0.9.2+mc26.3.jar`). On another
-machine, pass `-Psodium_api_jar=<path-to-sodium.jar>`. Sodium is not bundled.
+`build/libs/lumen-1.0.jar` with Fabric Loader, Fabric API and Sodium 0.9.2 or newer
+for the same Minecraft version. The 26.2 development build uses
+`sodium-fabric-0.9.2+mc26.2.jar` from your Downloads folder for compilation and
+`./gradlew runClient`. Override its location with `-Psodium_api_jar=<path-to-sodium.jar>`.
+Install Sodium as a separate mod in player profiles.
 
 Select Vulkan in Minecraft's video settings and restart. Confirm
 `Lumen renderer: backend=Vulkan` in the log; the game can fall back to OpenGL.
-Lumen stays inactive on OpenGL and does not force a backend switch. Sodium is
-optional. On 26.2 the settings UI was verified with Iris 1.11.4 and Sodium 0.9.2
-installed together on Vulkan; broader simultaneous gameplay needs validation.
+Lumen shader packs require Vulkan. On 26.2 the settings UI was verified with Iris
+1.11.4 and Sodium 0.9.2 installed together on Vulkan.
+
+Lumen includes particle light caching, faster quad building, and compatible draw
+batching with or without a shader pack. Vulkan also batches clears for animated GUI
+items when several icons need updating. **Lumen Settings → Particles** lets you
+limit quad particle render distance. The default is Unlimited. Fabric rejects
+launches that include Lumen with standalone ImmediatelyFast or Particle Core.
+
+`./gradlew runImmediateRenderingSmoke` checks draw boundaries and quad output,
+captures animated icons, and logs timings for building 2,048 particle quads. Add
+`-PimmediateBaseline` to run the same fixture with the new paths disabled.
 
 Open **Video Settings → Lumen → Shader Packs** in Sodium's sidebar, beneath Iris
 when installed. **Pack Settings** provides profiles, boolean toggles and numeric
@@ -51,8 +61,7 @@ until Apply. The pack screen uses a scrolling selection panel with a Shaders tog
 Open Packs Folder and Apply/Cancel/Done controls. Reload is available through
 `/lumen reload`. Press **K** in a world to toggle shaders off or restore the last
 selected pack, including its saved options. Rebind **Lumen Shaders → Toggle Shaders**
-in Minecraft's Controls screen. The remembered pack survives restarts. Without
-Sodium, use **Lumen Shader Packs** in vanilla Video Settings. Selection is saved
+in Minecraft's Controls screen. The remembered pack survives restarts. Selection is saved
 on OpenGL too, but Lumen renders packs only after switching to Vulkan and restarting.
 
 Menu selection saves the pack without starting GPU compilation. Joining a world
@@ -135,8 +144,8 @@ suppression while menus are open, and rebinding.
 
 `./gradlew runGuiSmoke` opens an isolated Vulkan client and checks the sidebar,
 pack selection, profiles, invalid-input rejection, defaults, reload, Off and return
-navigation. Put optional Sodium/Iris JARs in `run-gui-smoke/mods` to test integration;
-without Sodium it checks the vanilla Video Settings button. Screenshots and logs
+navigation. Add Iris to `run-gui-smoke/mods` to test it alongside Sodium.
+Screenshots and logs
 are saved beneath `run-gui-smoke`.
 
 `./gradlew build` runs automated tests covering native/legacy parsing, custom expressions, validation, include
@@ -170,18 +179,18 @@ resize, removal clearing and Off. See the geometry document for stage limits.
 reference, compute/graphics barriers, HDR, trilinear sampling, 2D image atomics,
 persistence/reset, camera movement, resize, real geometry stores, reloads and lamp
 removal. It also reads original blockstate IDs through the GPU section table,
-including distant loaded blocks and changed sections. Optional Sodium/Iris JARs
-go in `run-compute-smoke/mods`.
+including distant loaded blocks and changed sections. Add Iris to `run-compute-smoke/mods`
+to test it alongside Sodium.
 
 `./gradlew runWaterSmoke` checks HDR blend order, real overlapping water/glass,
 transmission, nearest depth/normals, opaque occlusion, optics/underwater, reload,
 resize, hand/item priority, animated nether portals, clearing and Off.
-Optional Sodium/Iris JARs go in `run-water-smoke/mods`.
+Add Iris to `run-water-smoke/mods` to test it alongside Sodium.
 
 `./gradlew runPbrSmoke` verifies real Vulkan material IDs, exact raw texture
 channels, tangent frames including mirrored/degenerate UVs, resource companions,
-reloads, profiles, held chest, resize and Off. Optional Sodium/Iris JARs go in
-`run-pbr-smoke/mods`. These checks passed on vanilla and Sodium with Iris installed.
+reloads, profiles, held chest, resize and Off. Add Iris to `run-pbr-smoke/mods` to
+test it alongside Sodium.
 
 ## References
 

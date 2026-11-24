@@ -1,14 +1,14 @@
 package org.enyo.lumen.client.render;
 import java.util.*;
 import java.nio.*;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.blaze3d.systems.*;import com.mojang.renderpearl.api.commands.*;import com.mojang.renderpearl.api.device.*;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.systems.*;
 /** Immutable buffers let material IDs share pipelines without overwriting queued draws. */
 final class LegacyDrawInputs implements AutoCloseable {
     static final int DYNAMIC=Integer.MIN_VALUE;
     static final String ID="int(lumenLegacyDraw.material.x)";
     static final String GLSL="layout(std140) uniform LumenDrawMaterial {ivec4 material;} lumenLegacyDraw;\n";
-    private final Map<Integer,com.mojang.renderpearl.api.buffers.GpuBufferSlice> buffers=new HashMap<>();
+    private final Map<Integer,com.mojang.blaze3d.buffers.GpuBufferSlice> buffers=new HashMap<>();
     private final List<GpuBuffer> allocations=new ArrayList<>();
     void prepare(int id){buffer(id);}
     void prepareAll(Collection<Integer> ids){
@@ -25,7 +25,7 @@ final class LegacyDrawInputs implements AutoCloseable {
             for(int i=0;i<count;i++)buffers.put(missing.get(first+i),page.slice((long)i*stride,16));
         }
     }
-    private com.mojang.renderpearl.api.buffers.GpuBufferSlice buffer(int id){
+    private com.mojang.blaze3d.buffers.GpuBufferSlice buffer(int id){
         return buffers.computeIfAbsent(id,value->{
             var data=ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder()).putInt(value).putInt(0).putInt(0).putInt(0);data.flip();
             var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen draw material "+value,GpuBuffer.USAGE_UNIFORM,data);

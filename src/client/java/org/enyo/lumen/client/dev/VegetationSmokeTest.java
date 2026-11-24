@@ -1,5 +1,7 @@
 package org.enyo.lumen.client.dev;
 
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -8,36 +10,12 @@ import org.enyo.lumen.client.*;
 
 /** Repeatable, isolated flower-field captures. Screenshots require human visual review. */
 public final class VegetationSmokeTest implements FabricClientGameTest {
-    /**
-     * Sodium sorts translucent terrain only while Improved Transparency (OIT) is off
-     * (SodiumOitSortingMixin). Sodium never sorts in a development environment unless its debug
-     * switch is on, so the switch is turned on for the check and restored after it.
-     */
-    private static void checkOitSorting(ClientGameTestContext context){
-        boolean debugBefore=context.computeOnClient(client->net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled);
-        context.runOnClient(client->{net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled=true;client.options.improvedTransparency().set(true);});
-        context.waitTicks(5);
-        boolean sortingWithOit=context.computeOnClient(client->sodiumSorts());
-        context.runOnClient(client->client.options.improvedTransparency().set(false));
-        context.waitTicks(5);
-        boolean sortingWithout=context.computeOnClient(client->sodiumSorts());
-        context.runOnClient(client->{net.caffeinemc.mods.sodium.client.SodiumClientMod.options().debug.terrainSortingEnabled=debugBefore;});
-        context.waitTicks(5);
-        LumenClient.LOGGER.info("LUMEN_OIT_SORTING: Sodium sorts translucent terrain with Improved Transparency {}, without {}",sortingWithOit,sortingWithout);
-        if(sortingWithOit||!sortingWithout)throw new AssertionError("Sodium translucent sorting should be off only while Improved Transparency is on");
-    }
-    private static boolean sodiumSorts(){
-        try{
-            var field=net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.class.getDeclaredField("useTranslucencySorting");
-            field.setAccessible(true);
-            return field.getBoolean(net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.instance());
-        }catch(ReflectiveOperationException e){throw new AssertionError(e);}
-    }
     @Override public void runTest(ClientGameTestContext context) {
         if(!Boolean.getBoolean("lumen.vegetationSmokeTest"))return;
         context.runOnClient(client->{if(!org.enyo.lumen.client.render.VulkanPackRenderer.isVulkan())throw new AssertionError("Benchmark requires native Vulkan; fallback is a failure");});
         if(!FabricLoader.getInstance().isModLoaded("sodium"))throw new AssertionError("Vegetation test requires Sodium");
         if(FabricLoader.getInstance().isModLoaded("distanthorizons"))throw new AssertionError("Remove DH from the isolated profile");
+        context.runOnClient(client -> verifyCacheLayout());
         int renderDistance=Integer.getInteger("lumen.benchmark.renderDistance",12);
         int sampleTicks=Integer.getInteger("lumen.benchmark.sampleTicks",60);
         int warmupTicks=Integer.getInteger("lumen.benchmark.warmupTicks",40);
@@ -51,8 +29,8 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
         context.waitFor(client->initialReload.isDone(),1200);initialReload.join();context.waitFor(client->client.gui.overlay()==null,1200);
         if(FabricLoader.getInstance().isModLoaded("sodium-extra"))context.runOnClient(client->{
             var id=net.minecraft.resources.Identifier.fromNamespaceAndPath("sodium","blocks/block_layer_opaque");
-            String vertex=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);
-            String fragment=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT);
+            String vertex=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.blaze3d.shaders.ShaderType.VERTEX);
+            String fragment=org.enyo.lumen.client.render.PipelineShaders.nativeSource(id,com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
             for(String varying:new String[]{"v_PlanarDistance","v_SodiumExtraCylindricalDistance"})
                 if(!vertex.contains(varying)||!fragment.contains(varying))throw new AssertionError("Sodium Extra fog interface lost: "+varying);
             LumenClient.LOGGER.info("LUMEN_VEGETATION: Sodium Extra fog varyings preserved in both stages");
@@ -62,12 +40,6 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
             settings.getSettings().worldgenLoadContext().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET).getOrThrow(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL))));
         try(var world=builder.create()) {
             world.getConnection().waitForChunksRender(false);
-            checkOitSorting(context);
-            if(org.enyo.lumen.client.render.TerrainOptions.OCCLUSION){
-                context.runOnClient(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.start());
-                context.waitFor(client->org.enyo.lumen.client.render.TerrainOcclusionSmokeTest.complete(),1200);
-                LumenClient.LOGGER.info("LUMEN_TERRAIN_QUERY_PROOF: PASS (visible/hidden boxes, unchanged color and depth)");
-            }
             var origin=new net.minecraft.core.BlockPos(0,100,0);
             context.runOnClient(client->{client.options.renderDistance().set(renderDistance);client.options.broadcastOptions();});
             world.getServer().runOnServer(server->{
@@ -121,13 +93,27 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
                         world.getConnection().waitForClientboundPackets();context.waitTicks(10);
                         context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=false;org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=false;});context.waitTicks(5);
                         var baseline=context.computeOnClient(client->TerrainDepthParity.capture());context.waitFor(client->baseline.isDone(),600);
+                        long wouldSkipBefore=context.computeOnClient(client->org.enyo.lumen.client.render.TerrainOcclusion.wouldSkip);
+                        long rejectedBefore=context.computeOnClient(client->org.enyo.lumen.client.render.TerrainOcclusion.rejected);
                         context.runOnClient(client->{org.enyo.lumen.client.render.TerrainOptions.OCCLUSION=testOcclusion;org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS=true;});context.waitTicks(30);
+                        if (testOcclusion && terrain && renderDistance >= 24 && distance == 24) {
+                            context.waitFor(client->org.enyo.lumen.client.render.TerrainOcclusion.wouldSkip>wouldSkipBefore,600);
+                            long skipped=context.computeOnClient(client->org.enyo.lumen.client.render.TerrainOcclusion.rejected)-rejectedBefore;
+                            if ((skipped>0)!=org.enyo.lumen.client.render.TerrainOcclusion.SKIP_DRAWS) {
+                                throw new AssertionError("Terrain query mode drew an unexpected number of batches: "+skipped);
+                            }
+                        }
                         var optimized=context.computeOnClient(client->TerrainDepthParity.capture());context.waitFor(client->optimized.isDone(),600);
                         TerrainDepthParity.compare(baseline.join(),optimized.join());
                         LumenClient.LOGGER.info("LUMEN_TERRAIN_DEPTH_PARITY: PASS ({} pixels)",baseline.join().length);
                     }
                     context.runOnClient(client->VegetationFrameTimings.reset(name+"-still"));context.waitTicks(sampleTicks);context.runOnClient(client->VegetationFrameTimings.report());
-                    context.runOnClient(client->LumenClient.LOGGER.info("LUMEN_TERRAIN_QUERIES issued={}, results={}, rejectedDraws={}",org.enyo.lumen.client.render.TerrainOcclusion.queries,org.enyo.lumen.client.render.TerrainOcclusion.results,org.enyo.lumen.client.render.TerrainOcclusion.rejected));
+                    context.runOnClient(client->LumenClient.LOGGER.info(
+                            "LUMEN_TERRAIN_QUERIES issued={}, results={}, hidden={}, expired={}, wouldSkip={}, rejectedDraws={}, candidateDrawCommands={}",
+                            org.enyo.lumen.client.render.TerrainOcclusion.queries, org.enyo.lumen.client.render.TerrainOcclusion.results,
+                            org.enyo.lumen.client.render.TerrainOcclusion.hiddenResults, org.enyo.lumen.client.render.TerrainOcclusion.expiredResults,
+                            org.enyo.lumen.client.render.TerrainOcclusion.wouldSkip, org.enyo.lumen.client.render.TerrainOcclusion.rejected,
+                            org.enyo.lumen.client.render.TerrainOcclusion.candidateDrawCommands));
                     if(Boolean.getBoolean("lumen.benchmark.compareTerrain")&&pack.isBlank()){
                         boolean occlusion=org.enyo.lumen.client.render.TerrainOptions.OCCLUSION;
                         boolean lists=org.enyo.lumen.client.render.TerrainOptions.DRAW_LISTS;
@@ -169,6 +155,36 @@ public final class VegetationSmokeTest implements FabricClientGameTest {
         }
         if(Integer.getInteger("lumen.vegetationMips",4)>0 && org.enyo.lumen.client.render.VegetationOptions.coverage && org.enyo.lumen.client.render.VegetationDiagnostics.oxeyeMips.get()==0)throw new AssertionError("Oxeye coverage correction was never executed");
         LumenClient.LOGGER.info("VEGETATION_MIPS: oxeye levels={}, summed correction elapsed={} ms",org.enyo.lumen.client.render.VegetationDiagnostics.oxeyeMips.get(),org.enyo.lumen.client.render.VegetationDiagnostics.mipNanos.get()/1e6);
+        VegetationSwapProof.run(context);
         LumenClient.LOGGER.info("LUMEN_VEGETATION: PASS (scene and reload exercised; visual review required)");
+    }
+
+    private static void verifyCacheLayout() {
+        boolean compact = org.enyo.lumen.client.render.TerrainOptions.CACHE_LOCALITY;
+        int expectedSlots = compact ? 5 : 33;
+        try {
+            var region = new RenderRegion(0, 0, 0, null);
+            for (String name : java.util.List.of("sectionRenderData", "cachedBatches")) {
+                var field = RenderRegion.class.getDeclaredField(name);
+                field.setAccessible(true);
+                var map = field.get(region);
+                var keys = map.getClass().getDeclaredField("key");
+                keys.setAccessible(true);
+                int slots = ((Object[]) keys.get(map)).length;
+                if (slots != expectedSlots) throw new AssertionError(name + " has " + slots + " slots, expected " + expectedSlots);
+            }
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError("Cannot inspect Sodium region maps", exception);
+        }
+        long slab = SectionRenderDataUnsafe.allocateHeap(RenderRegion.REGION_SIZE);
+        try {
+            int alignment = compact ? 64 : 8;
+            if (slab % alignment != 0) throw new AssertionError("Section slab is not aligned to " + alignment + " bytes");
+            if (SectionRenderDataUnsafe.heapPointer(slab, 1) - slab != 48) throw new AssertionError("Section record stride changed");
+            LumenClient.LOGGER.info("LUMEN_TERRAIN_CACHE: verified {} map slots, {}-byte alignment and 48-byte records",
+                    expectedSlots, alignment);
+        } finally {
+            SectionRenderDataUnsafe.freeHeap(slab);
+        }
     }
 }

@@ -2,7 +2,7 @@ package org.enyo.lumen.client.render;
 
 import java.util.*;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.*;
@@ -13,8 +13,6 @@ import org.enyo.lumen.mixin.client.SodiumShadowAccessor;
 
 /** Builds fresh caster lists from resident regions; scene visibility and face culling are not reused. */
 final class SodiumShadowRenderer {
-    private boolean[] savedDrawFlags;
-    private boolean[] shadowDrawFlags;
     private final ShadowPreparation preparation=new ShadowPreparation();
     private final ArrayList<ChunkRenderList> lists=new ArrayList<>();
     private final Map<net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion,ChunkRenderList> storage=new IdentityHashMap<>();
@@ -62,32 +60,20 @@ final class SodiumShadowRenderer {
         var transform = new CameraTransform(position.x, position.y, position.z);
         updateUniforms(uniforms, matrices, nativeFog, transform);
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        // Region mixin routes these invalidations and preparation to shadow-owned batches.
-        var drawFlags=((org.enyo.lumen.mixin.client.SodiumDrawFlagsAccessor)manager.getChunkRenderer()).lumen$drawFlags();
-        if(savedDrawFlags==null||savedDrawFlags.length!=drawFlags.length){savedDrawFlags=new boolean[drawFlags.length];shadowDrawFlags=new boolean[drawFlags.length];}
-        System.arraycopy(drawFlags,0,savedDrawFlags,0,drawFlags.length);
-        try {
-            if(reuse)System.arraycopy(shadowDrawFlags,0,drawFlags,0,drawFlags.length);
-            else {
+        // Sodium 0.9.2 for 26.2 fills a region's cached batch inside render() when it is empty. The
+        // region mixin routes these to shadow-owned batches, so the opaque shadow pass's caster
+        // lists and batches carry over to the translucent shadow pass while nothing changed.
+        if(!reuse){
             lists.forEach(list -> list.getRegion().clearAllCachedBatches());
-            // prepare() builds every terrain pass. Keep these batches through translucency.
-            manager.getChunkRenderer().prepare(iterable, transform, true);
             if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.shadowPreparations++;
-            System.arraycopy(drawFlags,0,shadowDrawFlags,0,drawFlags.length);
-            preparation.prepared(manager,ShadowBatchEpoch.revision());
-            }
-            // Sodium 0.9.2 for 26.3 draws into a supplied pass; no OIT stage selects its classic path.
-            try (var renderPass = shadow.pass(RenderSystem.getDevice().createCommandEncoder())) {
-                RenderSystem.bindDefaultUniforms(renderPass);
-                for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
-                    // Translucent meshes may use local sorted indices. The renderer's
-                    // boolean selects those indices; face culling is disabled separately.
-                    manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), renderPass, sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo(), null);
-                }
-            }
-        } finally {
-            System.arraycopy(savedDrawFlags,0,drawFlags,0,drawFlags.length);
         }
+        for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
+            // Translucent meshes may use local sorted indices. The renderer's
+            // boolean selects those indices; face culling is disabled separately.
+            manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo());
+        }
+        // Recorded after drawing: render() itself may invalidate a region whose buffers went away.
+        preparation.prepared(manager,ShadowBatchEpoch.revision());
     }
     void finish(){
         preparation.finish();

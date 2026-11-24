@@ -32,6 +32,8 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             world.getConnection().waitForChunksRender();var origin=context.computeOnClient(c->c.player.blockPosition());
             world.getServer().runOnServer(s->{var level=s.overworld();
                 for(int x=-32;x<=32;x++)for(int z=-32;z<=32;z++)level.setBlock(origin.offset(x,-1,z),Blocks.QUARTZ_BLOCK.defaultBlockState(),3);
+                for(int x=-2;x<=2;x++)for(int y=0;y<=3;y++)for(int z=-1;z<=4;z++)
+                    level.setBlock(origin.offset(x,y,z),Blocks.AIR.defaultBlockState(),3);
                 level.setBlock(origin.offset(-4,0,-4),Blocks.OAK_LOG.defaultBlockState().setValue(BlockStateProperties.AXIS,Direction.Axis.X),3);
                 level.setBlock(origin.offset(-3,0,-4),Blocks.OAK_LOG.defaultBlockState().setValue(BlockStateProperties.AXIS,Direction.Axis.Y),3);
                 level.setBlock(origin.offset(4,0,-4),Blocks.TORCH.defaultBlockState(),3);
@@ -40,12 +42,30 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
                 s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"effect give @a minecraft:night_vision 60 0 true");
                 s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"item replace entity @a weapon.mainhand with minecraft:torch");
                 s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"summon pig "+(origin.getX()+3)+" "+origin.getY()+" "+(origin.getZ()+3)+" {NoAI:1b}");
-                s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"particle minecraft:flame "+origin.getX()+" "+(origin.getY()+2)+" "+(origin.getZ()+4)+" 1 1 1 0.01 200 force");
             });
             world.getConnection().waitForClientboundPackets();world.getConnection().waitForChunksRender();
             context.runOnClient(c->{c.player.setYRot(0);c.player.setXRot(35);try{LumenShaderManager.INSTANCE.select("Lumen-Engine");}catch(Exception e){throw new AssertionError(e);}});
             context.waitTicks(15);var baseline=read(context);verify(baseline,true,0);
-            try{verifyTarget(context,"particleData",1);verifyTarget(context,"weatherData",20);verifyTarget(context,"entityData",20);}
+            context.runOnClient(client -> {
+                var point = client.gameRenderer.mainCamera().position().add(client.player.getViewVector(1).scale(1.25));
+                for (int i = 0; i < 16; i++) {
+                    double offset = (i - 8) * 0.035;
+                    var particle = client.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.FLAME,
+                            point.x + offset, point.y, point.z, 0, 0, 0);
+                    if (particle != null) particle.setLifetime(100);
+                }
+            });
+            context.waitTicks(3);
+            try{
+                int particlePixels = 0;
+                for (int attempt = 0; attempt < 5 && particlePixels == 0; attempt++) {
+                    particlePixels = targetCoverage(context, "particleData");
+                    if (particlePixels == 0) context.waitTicks(2);
+                }
+                if (particlePixels == 0) throw new AssertionError("Special stage missing pixels: particleData=0, engine particles="
+                        + context.computeOnClient(client -> client.particleEngine.countParticles()));
+                verifyTarget(context,"weatherData",20);verifyTarget(context,"entityData",20);
+            }
             catch(AssertionError stageFailure){
                 // Still run the independent animation diagnostic when a transient
                 // particle fixture fails; retain the original stage assertion.
@@ -69,7 +89,7 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             if(baseline.get("environmentProbe").getFloat(16+8)<1||baseline.get("environmentProbe").getFloat(32)<1)throw new AssertionError("Held light or potion flags missing");
             var firstJitter=baseline.get("environmentProbe").getFloat(8*16);boolean advanced=false;Map<String,ByteBuffer> next=baseline;
             for(int attempt=0;attempt<8&&!advanced;attempt++){context.waitTicks(1);next=read(context);advanced=firstJitter!=next.get("environmentProbe").getFloat(8*16)||baseline.get("environmentProbe").getFloat(8*16+4)!=next.get("environmentProbe").getFloat(8*16+4);}
-            if(!advanced)throw new AssertionError("Jitter sequence did not advance: "+firstJitter+" -> "+next.get("environmentProbe").getFloat(8*16)+" "+next.get("environmentProbe").getFloat(8*16+4)+" "+next.get("environmentProbe").getFloat(8*16+8));
+            if(!advanced)throw new AssertionError("Jitter sequence did not advance");
             if(next.get("environmentProbe").getFloat(4*16+12)!=1)throw new AssertionError("Depth smoothing never received center depth");
             context.runOnClient(c->c.level.setSkyFlashTime(8));context.waitTicks(1);if(read(context).get("environmentProbe").getFloat(5*16+4)!=1)throw new AssertionError("Lightning input missing");
             world.getServer().runOnServer(s->{
@@ -99,7 +119,7 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
             });
             world.getConnection().waitForClientboundPackets();
             context.runOnClient(c->c.level.destroyBlockProgress(4242,origin.offset(0,-1,5),5));
-            for(var stage:List.of(GeometryStage.GLINT,GeometryStage.EYES,GeometryStage.BEACON,GeometryStage.DAMAGED_BLOCK)){try{context.waitFor(c->LumenShaderManager.INSTANCE.activeRenderer().geometryPipelineCount(stage)>0,200);}catch(AssertionError e){throw new AssertionError("Stage never drew: "+stage,e);}}
+            for(var stage:List.of(GeometryStage.GLINT,GeometryStage.EYES,GeometryStage.BEACON,GeometryStage.DAMAGED_BLOCK))context.waitFor(c->LumenShaderManager.INSTANCE.activeRenderer().geometryPipelineCount(stage)>0,200);
             verifyTarget(context,"specialData",20);context.takeScreenshot("lumen-specialized-layouts");
             context.runOnClient(c->c.level.destroyBlockProgress(4242,origin.offset(0,-1,5),-1));
             context.runOnClient(c->c.player.setXRot(0));
@@ -158,21 +178,25 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
         context.runOnClient(c->{var renderer=LumenShaderManager.INSTANCE.activeRenderer();if(renderer==null)throw new AssertionError(LumenShaderManager.INSTANCE.status());
             for(String name:List.of("lumen_materials","lumen_attributes","lumen_quads","lumen_quad_data","lightA","environmentProbe"))renderer.compute().readImage(name,b->{var copy=ByteBuffer.allocate(b.remaining()).order(ByteOrder.nativeOrder());copy.put(b).flip();data.put(name,copy);done.incrementAndGet();});
             var texture=renderer.targetTexture("stateData");int size=texture.getWidth(0)*texture.getHeight(0)*16;
-            var buffer=com.mojang.blaze3d.systems.RenderSystem.getDevice().createBuffer(()->"Baked tangent terrain probe",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var buffer=com.mojang.blaze3d.systems.RenderSystem.getDevice().createBuffer(()->"Baked tangent terrain probe",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
             com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var copy=ByteBuffer.allocate(size).order(ByteOrder.nativeOrder());copy.put(mapped.data()).flip();data.put("stateData",copy);}finally{buffer.close();done.incrementAndGet();}},0);
         });context.waitFor(c->done.get()==7,400);return data;
     }
     private static void verifyTarget(ClientGameTestContext context,String name,int minimum) {
+        int pixels = targetCoverage(context, name);
+        if(pixels<minimum)throw new AssertionError("Special stage missing pixels: "+name+"="+pixels);
+    }
+    private static int targetCoverage(ClientGameTestContext context,String name) {
         var done=new AtomicBoolean();var pixels=new AtomicInteger();
         context.runOnClient(c->{var texture=LumenShaderManager.INSTANCE.activeRenderer().targetTexture(name);int size=texture.getWidth(0)*texture.getHeight(0)*16;
-            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Special rendering coverage",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Special rendering coverage",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
             device.createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var bytes=mapped.data().order(ByteOrder.nativeOrder());for(int i=0;i<size;i+=16)if(bytes.getFloat(i+12)>0.5)pixels.incrementAndGet();}finally{buffer.close();done.set(true);}},0);
-        });context.waitFor(c->done.get(),400);if(pixels.get()<minimum)throw new AssertionError("Special stage missing pixels: "+name+"="+pixels.get());
+        });context.waitFor(c->done.get(),400);return pixels.get();
     }
     private static void verifyFarDistant(ClientGameTestContext context){
         var done=new AtomicBoolean();var pixels=new AtomicInteger();
         context.runOnClient(c->{var renderer=LumenShaderManager.INSTANCE.activeRenderer();var texture=renderer.targetTexture("distantData");int size=texture.getWidth(0)*texture.getHeight(0)*16;float far=renderer.nativeFarPlane();
-            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Far distant coverage",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,size);
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();var buffer=device.createBuffer(()->"Far distant coverage",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,size);
             device.createCommandEncoder().copyTextureToBuffer(texture,buffer,0,()->{try(var mapped=buffer.map(true,false)){var data=mapped.data().order(ByteOrder.nativeOrder());for(int i=0;i<size;i+=16)if(data.getFloat(i)==43&&data.getFloat(i+8)>far)pixels.incrementAndGet();}finally{buffer.close();done.set(true);}},0);
         });context.waitFor(c->done.get(),400);if(pixels.get()<20)throw new AssertionError("Geometry beyond the native far plane did not render: "+pixels.get());
         LumenClient.LOGGER.info("Distant geometry beyond native far plane: {} pixels",pixels.get());
@@ -182,8 +206,8 @@ public final class EngineWorldSmokeTest implements FabricClientGameTest {
         for(int i=0;i<materials.capacity()/4;i++) {int id=materials.getInt(i*4);if(id==501)xLogs++;if(id==502)yLogs++;if(id==701)torch++;if((ranges.getInt(i*4)>>>24)>0)baked++;if(Float.float16ToFloat(light.getShort(i*8))>0.1)emitting++;}
         if(emitter?(xLogs!=1||yLogs!=1||torch!=1||emitting<7):(xLogs!=0||yLogs!=2||torch!=0||emitting!=0))throw new AssertionError("Off-camera state/voxel mismatch: "+xLogs+"/"+yLogs+"/"+torch+"/"+emitting);
         if(baked<10)throw new AssertionError("Baked model ranges absent");
-        int matched=0,drawn=0;var terrain=data.get("stateData");for(int i=0;i<terrain.capacity();i+=16){if(terrain.getFloat(i+8)>0.5)matched++;if(terrain.getFloat(i)!=0||terrain.getFloat(i+4)!=0||terrain.getFloat(i+12)!=0)drawn++;}
-        if(matched<100)throw new AssertionError("Baked tangent/model surface matching absent: "+matched+" of "+drawn+" material pixels");
+        int matched=0;var terrain=data.get("stateData");for(int i=0;i<terrain.capacity();i+=16)if(terrain.getFloat(i+8)>0.5)matched++;
+        if(matched<100)throw new AssertionError("Baked tangent/model surface matching absent: "+matched);
         if(data.get("environmentProbe").getFloat(7*16)!=dimension)throw new AssertionError("Environment dimension mismatch");
     }
 }
