@@ -7,7 +7,6 @@ import org.joml.Vector3d;
 import org.joml.Vector4f;
 import org.joml.Vector2f;
 
-/** Snapshot of the actual extracted world camera, taken before postprocessing. */
 public record FrameContext(Matrix4f projection, Matrix4f view, Vector3d camera, String dimension,
         Object worldIdentity, long gameTicks, float rain, float thunder, float sunAngle, float moonAngle,
         float starAngle, int moonPhase, int skyColor, float starBrightness,
@@ -19,7 +18,7 @@ public record FrameContext(Matrix4f projection, Matrix4f view, Vector3d camera, 
         this(projection,view,camera,dimension,worldIdentity,gameTicks,rain,thunder,sunAngle,moonAngle,starAngle,moonPhase,skyColor,starBrightness,
             fogColor,fogDistances,farPlane,fluid,jitter,nativeEffects,endFlashDirection,new Matrix4f(projection));
     }
-    /** Preserve native clip coordinates while presenting Iris's perspective/view split. */
+
     public Matrix4f legacyView(){return new Matrix4f(baseProjection).invert().mul(projection).mul(view);}
     public FrameContext(Matrix4f projection,Matrix4f view,Vector3d camera,String dimension,Object worldIdentity,long gameTicks,
             float rain,float thunder,float sunAngle,float moonAngle,float starAngle,int moonPhase,int skyColor,float starBrightness,

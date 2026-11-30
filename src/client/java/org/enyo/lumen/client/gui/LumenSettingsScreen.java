@@ -2,7 +2,6 @@ package org.enyo.lumen.client.gui;
 
 import net.minecraft.client.gui.screens.Screen;
 
-/** Lumen's settings hub (Mod Menu's config button): every settings page in one place. */
 public final class LumenSettingsScreen extends LumenScreen {
     public LumenSettingsScreen(Screen parent) { super(parent, "Lumen Settings"); }
 

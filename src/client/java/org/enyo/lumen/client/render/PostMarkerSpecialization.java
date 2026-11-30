@@ -21,27 +21,10 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Resource packs that replace a post shader (most often post/transparency, which runs on every pixel
- * while Improved Transparency is on) commonly pass effect state through "marker" texels: particles
- * drawn at fixed screen positions that the shader reads with texelFetch. Every pixel re-reads and
- * decodes them every frame, even when no effect is active; Mythos' transparency.fsh cost ~1 ms per
- * frame at 1440p that way, against vanilla's 0.3 ms.
- *
- * <p>Lumen builds a second version of such a shader in which every texelFetch from a colour input
- * returns that layer's clear colour inside a small corner region (both vertical ends, since texel
- * rows may be stored either way up) and reads normally outside it. With the region known to be
- * clear, the GPU compiler folds the marker decoding away. Each frame Lumen copies the region back;
- * only while every byte of it is clear (so the substitution returns exactly what the real read
- * would) is the cheap version bound. Otherwise the pack's own shader runs, unchanged. The copy
- * arrives a frame or two late, so an effect can start that much late; nothing else differs.
- *
- * <p>{@code -Dlumen.post.markerSpecialization=false} turns this off. Render thread only.
- */
 public final class PostMarkerSpecialization {
     private static final Logger LOGGER = LoggerFactory.getLogger("lumen");
     public static volatile boolean ENABLED = !"false".equals(System.getProperty("lumen.post.markerSpecialization"));
-    /** Texels from each corner checked for markers; texelFetch inside it is substituted. */
+
     static final int REGION_WIDTH = 512, REGION_HEIGHT = 32;
     private static final int SLOTS = 4;
     private static final Map<PostPass, State> STATES = new WeakHashMap<>();
@@ -73,14 +56,12 @@ public final class PostMarkerSpecialization {
         }
     }
 
-    /** The pipeline to bind for this post pass this frame. */
     public static RenderPipeline choose(PostPass pass, RenderPipeline pipeline, List<PostPass.Input> inputs, String name) {
         if (!ENABLED) return pipeline;
         State state = state(pass, pipeline, inputs, name);
         return state.specialized != null && state.clear ? state.specialized : pipeline;
     }
 
-    /** After the pass has drawn (its render pass closed): copy back the marker regions of its inputs. */
     public static void afterPass(PostPass pass, Map<Identifier, ResourceHandle<RenderTarget>> targets) {
         State state = STATES.get(pass);
         if (state == null || state.specialized == null) return;
@@ -90,7 +71,7 @@ public final class PostMarkerSpecialization {
             if (state.slots[i] == null) state.slots[i] = new Slot(state.inputs.size() * 2);
             if (state.slots[i].pending == 0) { slot = state.slots[i]; break; }
         }
-        if (slot == null) return; // every copy still in flight: keep the last answer
+        if (slot == null) return;
         var textures = new ArrayList<GpuTexture>();
         for (PostPass.TargetInput input : state.inputs) {
             GpuTexture texture = input.texture(targets).texture();
@@ -132,7 +113,6 @@ public final class PostMarkerSpecialization {
         }
     }
 
-    /** {passes with a marker-clear variant, of which currently bound}. */
     public static int[] status() {
         int variants = 0, bound = 0;
         for (State state : STATES.values()) if (state.specialized != null) { variants++; if (state.clear) bound++; }
@@ -196,14 +176,11 @@ public final class PostMarkerSpecialization {
     private static Pattern fetches(String sampler) { return Pattern.compile("\\btexelFetch\\s*\\(\\s*" + sampler + "\\s*,"); }
     private static Pattern declaration(String sampler) { return Pattern.compile("(?m)^\\h*uniform\\s+sampler2D\\s+" + sampler + "\\s*;"); }
 
-    /** The pack's shader with every texelFetch from these samplers going through a clear-region check. */
     static String specialize(String source, List<String> samplers) {
         String result = source;
         for (String sampler : samplers) {
             result = fetches(sampler).matcher(result).replaceAll("lumen_markerFetch_" + sampler + "(");
-            // Rows 0..REGION_HEIGHT in texelFetch space are one of the two strips read back (whichever way up
-            // the backend stores rows); both are verified clear, so this is exact. No textureSize: with
-            // literal coordinates the whole test folds to a constant.
+
             String helper = "\nvec4 lumen_markerFetch_" + sampler + "(ivec2 p, int lod) {\n"
                     + "    // Lumen: this region is known to be clear (all zero) whenever this variant is bound.\n"
                     + "    if (lod == 0 && p.x >= 0 && p.x < " + REGION_WIDTH + " && p.y >= 0 && p.y < " + REGION_HEIGHT + ") return vec4(0.0);\n"
@@ -212,8 +189,7 @@ public final class PostMarkerSpecialization {
             if (!declared.find()) throw new IllegalStateException("No sampler2D declaration for " + sampler);
             result = result.substring(0, declared.end()) + helper + result.substring(declared.end());
         }
-        // Markers are usually read in loops over slots; unrolled, every coordinate is a literal and the
-        // compiler folds the marker decoding away. Only loops with literal bounds; a hint otherwise.
+
         Matcher loops = LITERAL_LOOP.matcher(result);
         if (loops.find()) {
             result = LITERAL_LOOP.matcher(result).replaceAll("[[unroll]] $0");

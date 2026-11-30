@@ -8,12 +8,6 @@ import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Each animation frame is filtered independently; nonstandard resource-pack mip semantics win.
- * Static plant sprites keep both mip chains (vanilla and coverage-corrected), so switching between a
- * pack that keeps authored mips and one that uses Lumen's coverage is an atlas re-upload of these few
- * sprites (VegetationAtlasSwap) instead of a full resource reload. Animated ones still need the reload.
- */
 @Mixin(SpriteContents.class)
 public abstract class VegetationMipMixin implements VegetationMipVariants {
     @Shadow @Final private Identifier name;

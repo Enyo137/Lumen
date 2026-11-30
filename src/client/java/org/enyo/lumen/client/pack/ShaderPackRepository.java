@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipFile;
 
-/** Loads folder/ZIP packs without leaving files open during GPU work. */
 public final class ShaderPackRepository {
     private static final int MAX_FILE_BYTES = 64 * 1024 * 1024;
     private final Path directory;
@@ -87,8 +86,7 @@ public final class ShaderPackRepository {
             }
             return read(fileName, new SourceReader(){public byte[] read(String relative)throws IOException{
                 validatePath(relative);
-                // Most program slots are absent. Avoid thousands of filesystem probes.
-                // Symlink paths still use the real-path containment check below.
+
                 if(!available.contains(relative)&&links.stream().noneMatch(link->relative.equals(link)||relative.startsWith(link+"/")))throw new java.io.FileNotFoundException("Missing pack file: "+relative);
                 Path candidate=root.resolve(relative);
                 if(!Files.isRegularFile(candidate))throw new java.io.FileNotFoundException("Missing pack file: "+relative);
@@ -140,8 +138,7 @@ public final class ShaderPackRepository {
     }
 
     private NativeShaderPack read(String fileName, SourceReader reader, java.util.Map<String, String> overrides, String dimension) throws IOException {
-        // Includes and property preprocessing repeatedly request the same files.
-        // This snapshot belongs to one load, so reload/fingerprint invalidation stays intact.
+
         var files=new java.util.HashMap<String,byte[]>();var missing=new java.util.HashSet<String>();
         SourceReader snapshot=new SourceReader(){public byte[] read(String path)throws IOException{
             validatePath(path);

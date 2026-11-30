@@ -4,7 +4,6 @@ import java.util.*;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 
-/** Dirty versions contain no world references and are bounded independently of GPU volumes. */
 public final class WorldGeometryChanges {
     private static final Map<ClientLevel, Versions> worlds = new WeakHashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger watchers=new java.util.concurrent.atomic.AtomicInteger();

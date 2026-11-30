@@ -9,11 +9,6 @@ import jdk.jfr.Recording;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
-/**
- * {@code /lumen record [seconds]}: a Java Flight Recorder capture of the running game (every mod,
- * packets, ticks, rendering, GC), saved to {@code <game dir>/lumen-profiles/}. For finding what
- * costs frame time on a real server, which the crowd bench can't reproduce.
- */
 public final class LumenRecorder {
     private static Recording recording;
 

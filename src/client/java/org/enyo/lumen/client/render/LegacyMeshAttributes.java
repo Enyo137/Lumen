@@ -7,7 +7,6 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Quad attributes derived from the exact mesh submitted to the native renderer. */
 public final class LegacyMeshAttributes {
     private static final Set<RenderPipeline> PIPELINES=Collections.newSetFromMap(new WeakHashMap<>());
     private LegacyMeshAttributes(){}
@@ -37,9 +36,7 @@ public final class LegacyMeshAttributes {
         String source= """
             layout(std430,set=2,binding=0) readonly buffer LumenNativeMesh {uint words[];} lumenMesh;
             """+(sodium?"":"layout(push_constant) uniform LumenVertexSlice {layout(offset=64) uint lumenVertexBase;layout(offset=68) uint lumenQuadOrigin;};\n")+
-            // Sodium's shared arenas allocate from their end, which need not be
-            // divisible by four vertices. Each command in a batch has its own
-            // base vertex; a single push constant cannot describe all of them.
+
             "uint lumen_quadFirst(){uint vertex=uint(gl_VertexIndex);return vertex-((vertex-"+(sodium?"uint(gl_BaseVertexARB)":"lumenQuadOrigin")+")&3u);}\n"+
             "vec3 lumen_quadPosition(uint vertex){uint b=lumenVertexBase+vertex*"+(format.getVertexSize()/4)+"u;"+positions+"}\n"+
             "vec2 lumen_quadUV(uint vertex){uint b=lumenVertexBase+vertex*"+(format.getVertexSize()/4)+"u;"+uvs+"}\n"+

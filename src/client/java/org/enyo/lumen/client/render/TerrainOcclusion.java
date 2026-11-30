@@ -33,11 +33,10 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** Counts hidden Sodium solid batches using delayed Vulkan queries for an identical view. */
 public final class TerrainOcclusion {
     private static final int LIMIT = 16;
     private static final int UNIFORM_BYTES = 64 + LIMIT * 32;
-    // Sodium's compact vertices cover [-8, 24] relative to each 16-block section.
+
     private static final float MARGIN = 9;
     private static final boolean SODIUM = FabricLoader.getInstance().isModLoaded("sodium");
     public static final boolean SKIP_DRAWS = Boolean.getBoolean("lumen.terrain.occlusionSkip");
@@ -100,7 +99,6 @@ public final class TerrainOcclusion {
         active = true;
     }
 
-    /** Called before Sodium builds the solid batches for the main target. */
     public static void beginSolid(RenderTarget target, Matrix4fc projection, Matrix4fc modelView,
             double x, double y, double z) {
         matchingView = false;
@@ -121,7 +119,7 @@ public final class TerrainOcclusion {
         matchingView = true;
         try {
             poll();
-            // This hook runs before Sodium opens its pass, where Vulkan permits the reset.
+
             if (VISIBILITY.stable() && scannedEpoch != VISIBILITY.epoch()) prepareQueries();
         } catch (RuntimeException failure) {
             fail(failure);
@@ -166,7 +164,6 @@ public final class TerrainOcclusion {
         return SKIP_DRAWS;
     }
 
-    /** Appends the boxes to Sodium's existing solid pass after its last draw. */
     public static void drawQueries(RenderPass pass) {
         var slot = recording;
         if (!currentSolid() || slot == null || !VISIBILITY.stable()) return;
@@ -304,7 +301,7 @@ public final class TerrainOcclusion {
             ((NativePipelineCache) device).lumen$retire(pipeline, List.of(SHADER));
             pipeline = null;
         }
-        // The backend queues these buffers before it drains its device work.
+
         for (var slot : SLOTS) if (slot != null && slot.uniform != null) slot.uniform.close();
     }
 
@@ -315,7 +312,6 @@ public final class TerrainOcclusion {
         for (var slot : SLOTS) if (slot != null) Arrays.fill(slot.regions, null);
     }
 
-    /** Called after the backend has drained device work. */
     public static void close() {
         unload();
         for (var slot : SLOTS) {

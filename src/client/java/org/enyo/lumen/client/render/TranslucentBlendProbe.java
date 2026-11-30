@@ -9,7 +9,6 @@ import java.util.*;
 import net.minecraft.resources.Identifier;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
-/** Development GPU proof: HDR accumulation and multiplicative transmission commute. */
 public final class TranslucentBlendProbe {
     private TranslucentBlendProbe() { }
     public static void verify(java.util.function.Consumer<Throwable> complete) {

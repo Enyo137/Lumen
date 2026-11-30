@@ -46,7 +46,7 @@ class ShaderPackRepositoryTest {
             }
         }
         assertEquals("fragment", new ShaderPackRepository(directory).load("Test.zip").fragmentSource());
-        Files.delete(archive); // Also verifies no archive handle remains open on Windows.
+        Files.delete(archive);
     }
 
     @Test void rejectsPackTraversal() throws IOException {

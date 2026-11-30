@@ -10,11 +10,6 @@ import java.util.Iterator;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/**
- * 64x64 player skins copied GPU-to-GPU into one 4096x4096 texture (4096 slots), so players with
- * different skins can share a draw. Texels are copied unchanged and sampled with the skin's own
- * sampler, so each player still sees its own skin's texels.
- */
 public final class SkinAtlas {
     static final int SIZE = 4096;
     static final int SKIN = 64;
@@ -27,7 +22,6 @@ public final class SkinAtlas {
     private static final BitSet USED = new BitSet(SLOTS);
     private static int sweep;
 
-    /** Render thread, outside render passes. Returns the slot holding {@code skin}, or -1. */
     static int slot(GpuTexture skin) {
         Integer known = SLOT_OF.get(skin);
         if (known != null) return known;
@@ -42,8 +36,7 @@ public final class SkinAtlas {
             if (free >= SLOTS) return -1;
         }
         ensureTexture();
-        // Not copyTextureToTexture: on the 26.3 GL backend its blit treats width/height as the end
-        // corner, so copies to a non-zero destination are stretched. A GPU staging buffer avoids it.
+
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.copyTextureToBuffer(skin, staging(), 0L, () -> {}, 0);
         encoder.copyBufferToTexture(staging.slice(0L, (long) SKIN * SKIN * 4), 0, 0, SKIN, SKIN, texture,
@@ -54,7 +47,6 @@ public final class SkinAtlas {
         return free;
     }
 
-    /** Skins whose texture was released (player gone, skin reloaded) give their slot back. */
     private static void reclaimClosed() {
         for (Iterator<Map.Entry<GpuTexture, Integer>> it = SLOT_OF.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<GpuTexture, Integer> e = it.next();
@@ -92,7 +84,6 @@ public final class SkinAtlas {
         view = device.createTextureView(texture);
     }
 
-    /** Debug: asynchronously writes the atlas to a PNG (render thread, outside passes). */
     public static void dump(java.nio.file.Path file) {
         if (texture == null) return;
         var device = RenderSystem.getDevice();

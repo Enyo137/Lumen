@@ -22,9 +22,8 @@ public final class LumenSettings {
         }
     }
 
-    /** A saved on/off setting. */
     public boolean flag(String key, boolean fallback) { return Boolean.parseBoolean(values.getProperty(key, Boolean.toString(fallback))); }
-    /** A saved whole-number setting, clamped to its range. */
+
     public int number(String key, int fallback, int min, int max) {
         try { return Math.clamp(Integer.parseInt(values.getProperty(key, Integer.toString(fallback)).trim()), min, max); }
         catch (NumberFormatException ignored) { return fallback; }
@@ -41,7 +40,7 @@ public final class LumenSettings {
         Properties properties=copy();properties.setProperty("vegetationCoverage",Boolean.toString(coverage));
         properties.setProperty("smallPlantDistance",Integer.toString(distance==0?0:Math.clamp(distance,48,256)));save(properties);
     }
-    /** Player rendering (crowd optimisations); all default to on. */
+
     public boolean playerInstancing(){return Boolean.parseBoolean(values.getProperty("playerInstancing","true"));}
     public boolean playerGlDedup(){return Boolean.parseBoolean(values.getProperty("playerGlStateDedup","true"));}
     public boolean playerAttributeCache(){return Boolean.parseBoolean(values.getProperty("playerNameTagCache","true"));}
@@ -52,17 +51,17 @@ public final class LumenSettings {
         properties.setProperty("playerNameTagCache",Boolean.toString(attributeCache));
         save(properties);
     }
-    /** Instanced players hide the see-through name tags behind them; default on. */
+
     public boolean playerNameTagOcclusion(){return Boolean.parseBoolean(values.getProperty("playerNameTagOcclusion","true"));}
     public void setPlayerNameTagOcclusion(boolean occlusion)throws IOException {
         Properties properties=copy();properties.setProperty("playerNameTagOcclusion",Boolean.toString(occlusion));save(properties);
     }
-    /** Crowd level of detail with more than 100 players in view; default on. */
+
     public boolean playerCrowdLod(){return Boolean.parseBoolean(values.getProperty("playerCrowdLod","true"));}
     public void setPlayerCrowdLod(boolean lod)throws IOException {
         Properties properties=copy();properties.setProperty("playerCrowdLod",Boolean.toString(lod));save(properties);
     }
-    /** Players hidden behind other players in a crowd are frozen or not drawn (crowd occlusion); default on. */
+
     public boolean playerCrowdOcclusion(){return Boolean.parseBoolean(values.getProperty("playerCrowdOcclusion","true"));}
     public void setPlayerCrowdOcclusion(boolean occlusion)throws IOException {
         Properties properties=copy();properties.setProperty("playerCrowdOcclusion",Boolean.toString(occlusion));save(properties);
@@ -79,7 +78,6 @@ public final class LumenSettings {
         selectedPack = pack;
     }
 
-    /** When set, only the current dimension is compiled up front; others compile on entry. */
     public boolean singleDimension() { return Boolean.parseBoolean(values.getProperty("singleDimension", "false")); }
     public void setSingleDimension(boolean enabled) throws IOException {
         Properties properties = copy();

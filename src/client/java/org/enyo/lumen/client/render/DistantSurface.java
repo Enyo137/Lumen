@@ -7,7 +7,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 
-/** Vegetation never becomes a coarse solid cap; waterlogged plants use the fluid surface. */
 public final class DistantSurface {
     private DistantSurface(){}
     public record Sample(double height,BlockState state,BlockPos position) { }

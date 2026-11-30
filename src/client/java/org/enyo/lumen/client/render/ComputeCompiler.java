@@ -4,16 +4,15 @@ import java.nio.ByteBuffer;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
-/** Compute uses shaderc directly; Minecraft's graphics compiler has no compute shader type. */
 public final class ComputeCompiler {
     private ComputeCompiler() { }
-    /** One reusable compiler per thread (worker pool or render thread); shaderc compilers are not shared across threads. */
+
     private record Instance(long compiler, long options) {
         static Instance create() {
             long compiler=Shaderc.shaderc_compiler_initialize(), options=Shaderc.shaderc_compile_options_initialize();
             if(compiler==0||options==0)throw new IllegalStateException("Could not initialize shaderc");
             Shaderc.shaderc_compile_options_set_target_env(options,Shaderc.shaderc_target_env_vulkan,Shaderc.shaderc_env_version_vulkan_1_2);
-            // Like Iris, hand drivers optimized compute SPIR-V; descriptors use explicit bindings, so no reflection names are needed.
+
             Shaderc.shaderc_compile_options_set_optimization_level(options,Shaderc.shaderc_optimization_level_performance);
             return new Instance(compiler,options);
         }

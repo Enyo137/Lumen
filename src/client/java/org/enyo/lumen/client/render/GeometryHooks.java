@@ -4,8 +4,6 @@ import java.util.*;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
-
-/** Submission provenance is retained until deferred geometry preparation finishes. */
 public final class GeometryHooks {
     public record Scope(GeometryStage stage,int materialId){}
     private static Scope current;
@@ -24,7 +22,7 @@ public final class GeometryHooks {
     public static Scope push(GeometryStage stage,int materialId){return push(stage==null?null:new Scope(stage,materialId));}
     public static Scope push(Scope scope) {
         Scope previous = current;
-        // A special block-entity model rendered as a first-person item is still a hand.
+
         current = previous!=null&&previous.stage()==GeometryStage.HAND&&scope!=null&&scope.stage()!=GeometryStage.HAND ? previous : scope;
         return previous;
     }

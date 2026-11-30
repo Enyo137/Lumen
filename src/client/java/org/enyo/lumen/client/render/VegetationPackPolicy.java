@@ -4,7 +4,6 @@ import java.nio.file.*;
 import java.util.Properties;
 import java.util.zip.ZipFile;
 
-/** Shader packs must opt into the shared-atlas alpha remap; unknown alpha semantics use vanilla mips. */
 public final class VegetationPackPolicy {
     private VegetationPackPolicy() {}
     public static boolean supports(Path directory,String pack) {

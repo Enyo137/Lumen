@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Render-thread resource ownership: the final lease disposes the allocation. */
 public final class SharedResourcePool<K,V> {
     private final Map<K,Entry> entries=new HashMap<>();
     private final Consumer<V> disposer;

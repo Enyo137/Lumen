@@ -34,7 +34,7 @@
     "CrowdNameTagOcclusionMixin", "CrowdSeeThroughPassMixin", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
-    "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPlayerTickMixin", "CrowdCollisionMixin", "CrowdCollisionLevelMixin", "StutterTimingMixin", "StutterEventsMixin", "StutterChunkMixin", "InstantInputMixin", "InstantInputKeyMixin", "CrowdPlayerDataMixin"
+    "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPlayerTickMixin", "CrowdCollisionMixin", "CrowdCollisionLevelMixin", "StutterTimingMixin", "StutterEventsMixin", "StutterChunkMixin", "CrowdPlayerDataMixin", "FontCacheMixin", "FontManagerCacheMixin", "VulkanTextDepthBiasMixin"
   ],
   "injectors": {
     "defaultRequire": 1

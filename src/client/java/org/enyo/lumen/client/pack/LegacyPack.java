@@ -5,7 +5,6 @@ import java.io.StringReader;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Original shaderpack metadata and programs, retained for the Vulkan compatibility backend. */
 public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<String,String> properties,
         Map<String,List<String>> screens,Map<String,List<String>> choices,Map<String,String> labels,List<String> runtimeBlockers,
         Map<String,Map<String,NativeShaderPack.Input>> stageInputs) {
@@ -39,8 +38,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             if(dimensions.contains("*"))wildcard=folder+"/";
         }
         if(explicitDimensions&&!matchedDimension)dimensionFolder=wildcard;
-        // Iris selects a complete program set for a dimension. Missing stages
-        // in that set must not resurrect unrelated programs from the root.
+
         if(!hasPrograms(reader,dimensionFolder))dimensionFolder=hasPrograms(reader,wildcard)?wildcard:"";
         String programFolder=dimensionFolder;
         var selectedPaths=new LinkedHashMap<String,String>();
@@ -59,8 +57,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             if(reader.exists(selected)){selectedPaths.put(path,selected);programSources.add(path);discovery.expand(selected);}
         }
         if(programSources.isEmpty())throw new IOException("Missing lumen.json or shaders/*.vsh/*.fsh shaderpack programs.");
-        // Shader options belong to the pack, including programs present only in
-        // other dimensions. A dimension switch must retain the same option keys.
+
         for(String folder:optionFolders)for(String program:programNames())for(var stage:LegacyShaderCompiler.Stage.values()){
             String path=folder+program+"."+stage.extension;if(reader.exists(path))discovery.expand(path);
         }
@@ -95,7 +92,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         properties=activeProperties;
         for(String type:List.of("block","entity","item"))for(var entry:LegacyResources.properties(reader,values,dimension,type+".properties",shaderMacros).entrySet())if(entry.getKey().startsWith(type+"."))activeProperties.put("legacy."+entry.getKey(),entry.getValue());
         var programs=new LinkedHashMap<String,LegacyShaderCompiler.Program>();
-        // Iris feature flags join the DH macros: both are environment defines ahead of each program.
+
         String distantMacros=org.enyo.lumen.client.compat.DistantHorizonsCompat.macros()+IrisFeatures.macros(properties);
         var translations=new LinkedHashMap<String,java.util.concurrent.CompletableFuture<LegacyShaderCompiler.Program>>();
         int translationWindow=org.enyo.lumen.client.render.ShaderBinaryCache.workers();
@@ -104,14 +101,14 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             String name=path.substring(0,path.length()-4);
             if("false".equals(properties.get("program."+name+".enabled")))continue;
             var stage=LegacyShaderCompiler.Stage.forFile(path);
-            // Part of the translated source, so cached programs follow the DH state.
+
             String expanded=distantMacros+expansion.expand(selectedPaths.get(path));
             String selected=selectedPaths.get(path);
             translations.put(path,java.util.concurrent.CompletableFuture.supplyAsync(()->{
                 try{return cache==null?LegacyShaderCompiler.translate(selected,expanded,stage):cache.translate(selected,expanded,stage);}
                 catch(IOException e){throw new java.util.concurrent.CompletionException(e);}
             },org.enyo.lumen.client.render.ShaderBinaryCache.executor()));
-            // Keep expanded sources and intermediate translations bounded, even for huge packs.
+
             if(translations.size()>=translationWindow)collectTranslations(translations,programs);
         }
         collectTranslations(translations,programs);
@@ -128,8 +125,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         if(programs.containsKey("gbuffers_water.fsh"))org.enyo.lumen.client.render.BoatWaterMask.resources(images);
         try{new LegacyExpressions(properties);}catch(IllegalArgumentException e){blockers.add("custom uniform expressions: "+e.getMessage());}
         var legacy=new LegacyPack(programs,properties,screens,choices,labels,blockers);
-        // Native passes are populated only when the complete selected program set can run.
-        // Keeping metadata available lets the options screen inspect an unsupported pack safely.
+
         var targets=new LinkedHashMap<String,NativeShaderPack.Target>();
         var textures=new LinkedHashMap<String,NativeShaderPack.Texture>();
         var passes=new ArrayList<NativeShaderPack.Pass>();
@@ -139,7 +135,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         catch(IOException|IllegalArgumentException e){blockers.add("original draw rules: "+e.getMessage());}
         if(blockers.isEmpty())LegacyPostPrograms.graph(legacy,reader,targets,textures,passes,values);
         else if(programs.containsKey("final.fsh")){
-            // Plan real resource ownership even while unsupported draw adapters prevent activation.
+
             try{LegacyPostPrograms.graph(legacy,reader,targets,textures,passes,values);}
             catch(IOException e){blockers.add("resource/pass integration: "+e.getMessage());}
             passes.clear();
@@ -166,7 +162,7 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             var option=new NativeShaderPack.Option(items.stream().anyMatch(i->i.contains("."))?"float":"int",value,min,max);
             options.putIfAbsent(key,new NativeShaderPack.Option(option.type(),option.validate(value),min,max));
             choices.putIfAbsent(key,items.stream().map(option::validate).distinct().toList());
-        }catch(NumberFormatException ignored){/* symbolic, non-option shader defines */}
+        }catch(NumberFormatException ignored){ }
     }
     private static Map<String,String> profile(String name,Map<String,String> properties,Map<String,NativeShaderPack.Option> options,Map<String,Map<String,String>> result,Set<String> stack)throws IOException{
         if(result.containsKey(name))return result.get(name);

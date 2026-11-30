@@ -17,26 +17,10 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Minecraft 26.2's Vulkan backend wires shader interfaces by counting where OpenGL matches names:
- * <ul>
- * <li>Vertex inputs: numbered by counting the format attributes the shader declares, while the
- *     pipeline keeps every attribute at its format position. A shader that skips one reads the wrong
- *     data after it (Lumen's crowd wrapper for packs' shaders: held items vanished).</li>
- * <li>Varyings: fragment inputs numbered by counting the vertex outputs they read, vertex outputs left
- *     where glslang put them. Mixed pack halves broke (Mythos' core/item.fsh over Bolts' core/item.vsh:
- *     every item, GUI icons included, vanished).</li>
- * </ul>
- * Both are linked by name here, which is what vanilla's own shaders get anyway; OpenGL always did.
- * Pipelines with extra stages go through LumenGraphicsCompiler, which does the same.
- * <p>
- * The vertex module is cached and shared between pipelines, and vanilla never resets its output
- * locations: a by-name link is undone as soon as this pipeline's vertex Vulkan module is built.
- */
 @Mixin(GlslCompiler.class)
 public abstract class VulkanStageLinkingMixin {
     private static final Logger LOGGER = LoggerFactory.getLogger("lumen");
-    /** Restores the shared vertex module's outputs after this compile's vertex Vulkan module is built. */
+
     private static final ThreadLocal<Runnable> LUMEN_RESTORE_VERTEX = new ThreadLocal<>();
 
     @WrapOperation(method = "compile", at = @At(value = "INVOKE", ordinal = 0, target =
@@ -55,7 +39,7 @@ public abstract class VulkanStageLinkingMixin {
                                       @Local(argsOnly = true, ordinal = 0) IntermediaryShaderModule vertex) {
         original.call(fragment, vertexOutputs, entries);
         LUMEN_RESTORE_VERTEX.remove();
-        // A fragment input no vertex output provides can't be linked by name: keep Minecraft's result.
+
         if (LumenVertexInputs.alreadyLinked(vertex, fragment) || !LumenVertexInputs.provides(vertex, fragment)) return;
         Runnable restore = null;
         try {
@@ -64,7 +48,7 @@ public abstract class VulkanStageLinkingMixin {
             LUMEN_RESTORE_VERTEX.set(restore);
             LOGGER.info("Lumen: {}'s fragment shader reads only some vertex outputs; linked its varyings by name", pipeline.getLocation());
         } catch (ShaderCompileException | RuntimeException e) {
-            if (restore != null) restore.run(); // a failed link may have renumbered some vertex outputs already
+            if (restore != null) restore.run();
             LOGGER.warn("Lumen: couldn't link {}'s shader stages by name; keeping Minecraft's linking", pipeline.getLocation(), e);
         }
     }

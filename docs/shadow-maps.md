@@ -1,5 +1,7 @@
 # Native Vulkan shadows
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Lumen renders resident terrain and independently selected entities/block entities
 from the light volume before the main world pass. Both vanilla and Sodium are
 supported. Shadow rendering does not load additional chunks. Native entity

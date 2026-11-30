@@ -37,7 +37,7 @@ class ShadowCameraTest {
         var roof=camera.matrix.transformPosition(new Vector3f(0,5,0));
         assertEquals(160f/416f,ground.z,1e-6);
         assertEquals(5f/416f,ground.z-roof.z,1e-6);
-        // Solas applies its OpenGL shadow depth compression before mapping to [0,1].
+
         assertTrue(roof.z*.2f+.4f<ground.z*.2f+.4f);
         assertEquals(0,ground.x,1e-6);assertEquals(0,ground.y,1e-6);
     }

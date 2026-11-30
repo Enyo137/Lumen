@@ -1,5 +1,7 @@
 # Full-detail terrain, shaders disabled
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 ## Minecraft 26.2 Vulkan prototype
 
 On Sodium 0.9.2 for Minecraft 26.2, Lumen appends up to 16 region-box occlusion queries

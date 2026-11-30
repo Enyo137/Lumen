@@ -11,10 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Crowd LOD: a replay marker is not submitted (its stored instances are drawn instead), and the
- * submits of a LOD player being updated are attributed to it so they can be stored.
- */
 @Mixin(EntityRenderDispatcher.class)
 public class CrowdLodSubmitMixin {
     @Inject(method = "submit", at = @At("HEAD"), cancellable = true)

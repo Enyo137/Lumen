@@ -6,14 +6,8 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Runs a resource pack's own core shader inside a Lumen pipeline, unchanged, by the preprocessor:
- * its {@code main} (and, for vertex shaders, its vertex inputs) are renamed with {@code #define}s
- * placed right after {@code #version}, so the rename reaches its includes too; the definitions are
- * then undone and Lumen's own {@code main} is appended, which does Lumen's part and calls the pack's.
- */
 public final class PackShaderWrapper {
-    /** Minecraft's entity, item and glint vertex attributes (names of the vertex format elements). */
+
     static final List<String> ATTRIBUTES = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal");
     private static final Pattern VERSION = Pattern.compile("(?m)^\\h*#\\h*version[^\\r\\n]*\\R?");
     private static final Pattern INPUT = Pattern.compile(
@@ -21,13 +15,6 @@ public final class PackShaderWrapper {
 
     private PackShaderWrapper() {}
 
-    /**
-     * A pack vertex shader fed by Lumen instead of a vertex buffer. {@code inputs} declares Lumen's
-     * own vertex inputs and defines
-     * {@code void lumen_crowdInputs(out vec3 position, out vec4 color, out vec2 uv0, out ivec2 overlay, out ivec2 light, out vec3 normal)},
-     * the values vanilla's vertex buffer would have held. Each attribute the pack declares becomes a
-     * global of the pack's declared type, filled from those values before the pack's main runs.
-     */
     public static String wrapVertex(String pack, String inputs) {
         Map<String, String> declared = new LinkedHashMap<>();
         Matcher input = INPUT.matcher(pack);
@@ -59,10 +46,6 @@ public final class PackShaderWrapper {
         return afterVersion(globals.toString(), defines.toString()) + "\n" + undefines + inputs + "\n" + main;
     }
 
-    /**
-     * A pack fragment shader with Lumen's {@code prologue} run first (it may {@code discard});
-     * {@code declarations} adds what the prologue needs.
-     */
     public static String wrapFragment(String pack, String declarations, String prologue) {
         return afterVersion(pack, "#define main lumen_pack_main\n")
                 + "\n#undef main\n" + declarations + "\nvoid main() {\n" + prologue + "\n    lumen_pack_main();\n}\n";

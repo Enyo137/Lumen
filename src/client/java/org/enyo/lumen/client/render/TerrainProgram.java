@@ -13,7 +13,6 @@ import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
-/** Retains the renderer's complete vertex/binding ABI and its native geometry transform. */
 public final class TerrainProgram {
     public static final java.util.Set<String> INPUTS = java.util.Set.of("LumenTerrainPosition", "LumenTerrainUV", "LumenTerrainColor", "LumenTerrainLight", "LumenTerrainFlags");
     public final RenderPipeline pipeline;
@@ -31,12 +30,11 @@ public final class TerrainProgram {
     private final int surfaceLayer;
     final LegacyDraw legacy;
 
-    /** The chunk layer a native terrain pipeline draws: solid, cutout or translucent. */
     static String layer(RenderPipeline original) {
         String path = original.getLocation().getPath().replace("_multidraw", "");
         return path.endsWith("translucent_terrain") ? "translucent" : path.endsWith("cutout_terrain") ? "cutout" : "solid";
     }
-    /** Whether the pack replaces this layer; other layers keep drawing natively into the main target. */
+
     static boolean replaces(NativeShaderPack pack, RenderPipeline original) {
         String layer = layer(original);
         return pack.legacy() != null || pack.terrain().layers().contains(layer) || layer.equals("translucent") && pack.translucent() != null;
@@ -68,8 +66,7 @@ public final class TerrainProgram {
         Identifier vertex = Identifier.fromNamespaceAndPath("lumen", id + "/vertex");
         Identifier fragment = Identifier.fromNamespaceAndPath("lumen", id + "/fragment");
         shaderIds = List.of(vertex, fragment);
-        // Sodium installs its push-constant range by pipeline namespace. Keep that
-        // namespace for cloned Sodium pipelines; shaders still have unique Lumen IDs.
+
         var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath(sodium ? "sodium" : "lumen", id))
                 .withVertexShader(vertex).withFragmentShader(fragment)
                 .withCull(original.isCull()).withPolygonMode(original.getPolygonMode())
@@ -144,7 +141,6 @@ public final class TerrainProgram {
                 + "\n#define LUMEN_LAYER_CUTOUT " + (layer.equals("cutout") ? "1" : "0") + "\n" + source.substring(end);
     }
 
-    /** Original shaders are read from the live resource manager, never redistributed. */
     public static String adaptVertex(String source, boolean sodium) {
         return adaptVertex(source, sodium, INPUTS);
     }
@@ -154,9 +150,7 @@ public final class TerrainProgram {
         var main = java.util.regex.Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)").matcher(source);
         if (!main.find()) throw new IllegalStateException("Unrecognized native terrain main function.");
         String renamed = main.replaceFirst("void lumen_native_main()");
-        // Minecraft's SPIR-V linker compacts fragment input locations. Native
-        // varyings unused by the replacement fragment must therefore become
-        // ordinary globals, leaving one exact shared interface in both stages.
+
         renamed = renamed.replaceAll("(?m)^(\\s*)out\\s+((?:float|vec[234])\\s+\\w+\\s*;)", "$1$2");
         String data = sodium ? """
                 LumenTerrainPosition = _vert_position + u_RegionOffset + vec3((uvec3(_draw_id) >> uvec3(5u,0u,2u)) & uvec3(7u,3u,7u)) * 16.0""" + sodiumCameraOffset(source) + """
@@ -182,11 +176,7 @@ public final class TerrainProgram {
                     lumen_native_main();
                 """ + data + "\n}\n";
     }
-    /**
-     * Sodium 0.9.3 moved the camera's sub-block offset out of u_RegionOffset into u_CameraOffset,
-     * which its vertex shader subtracts; 0.9.2 has no such uniform. Camera-relative positions must
-     * subtract it too, or everything Lumen derives from them shifts by up to a block.
-     */
+
     public static String sodiumCameraOffset(String nativeVertex) {
         return nativeVertex.contains("u_CameraOffset") ? " - u_CameraOffset" : "";
     }

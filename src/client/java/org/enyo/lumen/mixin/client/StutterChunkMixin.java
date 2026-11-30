@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Counts chunks applied on the render thread, so a packet-handling stutter can say how many arrived. */
 @Mixin(ClientPacketListener.class)
 public abstract class StutterChunkMixin {
     @Inject(method = "handleLevelChunkWithLight", at = @At("HEAD"))

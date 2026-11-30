@@ -5,12 +5,6 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Field diagnostics, on only while {@code /lumen record} runs: once a second, logs the adaptive
- * level, work time, how many players took each crowd path, and what a crowd-LOD player drew that
- * couldn't be instanced (which keeps it off the cheap replay path), to {@code latest.log} as
- * {@code [lumen_crowd_stats]}.
- */
 public final class CrowdDiagnostics {
     private static final Logger LOG = LoggerFactory.getLogger("lumen");
     public static volatile boolean on;
@@ -24,14 +18,12 @@ public final class CrowdDiagnostics {
         BLOCKERS.computeIfAbsent(what, k -> new int[1])[0]++;
     }
 
-    /** A crowd-LOD player's model submit that stayed vanilla. */
     public static void rejectedModel(net.minecraft.client.renderer.feature.ModelFeatureRenderer.Submit<?> s) {
         if (CrowdLod.ownerOfModel(s) == null) return;
         blocker("model " + s.model().getClass().getSimpleName() + " / " + s.renderType()
                 + (s.sprite() != null ? " (sprite)" : "") + (s.sheetedDecalPose() != null ? " (decal)" : ""));
     }
 
-    /** A crowd-LOD player's item submit that stayed vanilla. */
     public static void rejectedItem(net.minecraft.client.renderer.feature.ItemFeatureRenderer.Submit s) {
         if (CrowdLod.ownerOfItem(s) == null) return;
         blocker("item " + s.displayContext() + " / foil " + s.foilType() + " / outline " + (s.outlineColor() != 0));
@@ -39,7 +31,6 @@ public final class CrowdDiagnostics {
 
     static void invalidSnapshot() { invalid++; }
 
-    /** Once per loop, after the frame. */
     static void frame(double ms) {
         long now = System.nanoTime();
         if (windowStart == 0) windowStart = now;

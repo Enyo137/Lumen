@@ -8,13 +8,11 @@ import net.minecraft.network.chat.Component;
 import org.enyo.lumen.client.LumenClient;
 import org.enyo.lumen.client.LumenShaderManager;
 
-/** Presents before GPU preparation, both before joining and on an existing connection. */
 public final class ShaderLoadingScreen extends Screen {
     private static final java.util.ArrayDeque<Runnable> JOINS = new java.util.ArrayDeque<>();
     public static void afterScreenEvents(Runnable action) { JOINS.addLast(action); }
     public static void runPendingJoin() {
-        // World loading may pump ticks and clear the screen. Run after screen
-        // tick events have returned, rather than inside Screen.tick().
+
         var join = JOINS.pollFirst(); if (join != null) join.run();
     }
     private final Runnable join;
@@ -62,8 +60,7 @@ public final class ShaderLoadingScreen extends Screen {
         var thread = Thread.currentThread();
         int priority = thread.getPriority();
         try {
-            // Minecraft's render thread uses maximum priority. Driver compilation
-            // should share CPU time with desktop input, audio and network work.
+
             thread.setPriority(Math.min(priority, Thread.NORM_PRIORITY));
             if (loading == null) loading = LumenShaderManager.INSTANCE.beginJoinPreparation();
             long deadline = System.nanoTime() + 25_000_000;

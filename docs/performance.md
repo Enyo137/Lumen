@@ -1,5 +1,7 @@
 # Rendering and dimension preparation
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 For shaders-off, full-detail terrain work, see [terrain performance](terrain-performance.md):
 worker allocation reductions, cached Sodium pass lists, bounded upload scheduling and conservative
 GPU occlusion, with local measurements and disable switches.

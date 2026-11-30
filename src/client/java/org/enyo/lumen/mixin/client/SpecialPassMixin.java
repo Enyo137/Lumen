@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.enyo.lumen.client.LumenShaderManager;
 import org.enyo.lumen.client.render.GeometryStage;
 
-/** Attaches pack outputs only to the native world effects passes. */
 @Mixin(CommandEncoder.class)
 public abstract class SpecialPassMixin {
     @WrapMethod(method="createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/blaze3d/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/blaze3d/systems/RenderPass;")

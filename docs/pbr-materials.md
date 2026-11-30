@@ -1,5 +1,7 @@
 # Stable materials and PBR inputs
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Declare `material_ids`, `pbr_textures` and `tangent_frames` in `requires` as needed.
 Terrain and entity/block-entity/hand fragments receive the helpers below.
 

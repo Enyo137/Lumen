@@ -1,5 +1,7 @@
 # Canonical world data and environment inputs
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 `examples/Lumen-Engine` demonstrates loaded-world voxel seeds, blockstate IDs,
 baked model lookup, environment inputs and the particle/cloud/weather stages.
 It is an engine fixture, not a Solas conversion.

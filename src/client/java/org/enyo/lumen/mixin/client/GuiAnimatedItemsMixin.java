@@ -21,7 +21,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Uses a full clear for several animated icons while vanilla keeps drawing each icon. */
 @Mixin(GuiRenderer.class)
 abstract class GuiAnimatedItemsMixin {
     @Unique private static final int MIN_ANIMATED_ITEMS = 8;

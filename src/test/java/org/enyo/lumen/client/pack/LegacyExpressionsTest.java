@@ -12,7 +12,7 @@ class LegacyExpressionsTest {
         java.util.function.ToDoubleFunction<String> inputs=name->{if(name.equals("enabled"))return 0;throw new AssertionError("Lazy branch evaluated: "+name);};
         for(boolean reset:new boolean[]{true,false,false,true}){
             mapped.write(expected,mapped.evaluate(inputs,.1,reset));indexed.evaluateAndWrite(data,inputs,.1,reset);
-            assertEquals(data.getFloat(0),data.getFloat(4)); // Shared random dependency is evaluated once.
+            assertEquals(data.getFloat(0),data.getFloat(4));
             for(int i=8;i<data.limit();i++)assertEquals(expected.get(i),data.get(i),"byte "+i);
         }
         assertEquals(java.util.Set.of("enabled","external"),indexed.externalInputs());

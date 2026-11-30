@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Echo only server-issued liveness challenges; world packets retain native ordering. */
 @Mixin(ClientCommonPacketListenerImpl.class)
 public abstract class ShaderLoadingNetworkMixin {
     @Shadow @Final protected Connection connection;

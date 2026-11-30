@@ -6,12 +6,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderListItera
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 
-/**
- * Captures nonempty regions during Sodium's existing preparation traversal. Each pass retains
- * exactly that traversal's order (including reversed translucency). Reuse backing storage, never
- * membership across preparations: source iterables and visibility can mutate in place. Native
- * batches still prepare every frame so transient indirect-buffer ownership stays with Sodium.
- */
 public final class SodiumTerrainLists {
     private static final class Pass implements ChunkRenderListIterable {
         final ArrayList<ChunkRenderList> lists=new ArrayList<>();

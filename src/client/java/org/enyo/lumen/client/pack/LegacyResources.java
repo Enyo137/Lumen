@@ -4,7 +4,6 @@ import java.io.*;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Resolves properties with the same option macros as the selected shader programs. */
 public final class LegacyResources {
     private LegacyResources(){}
     public static Map<Integer,Long> buffers(NativeShaderPack pack){
@@ -141,8 +140,7 @@ public final class LegacyResources {
             declarations.appendReplacement(normalized,java.util.regex.Matcher.quoteReplacement(replacement.toString()));
         }declarations.appendTail(normalized);source=normalized.toString();
         var header=new StringBuilder();
-        // Map.copyOf iteration is randomized between JVM launches. Stable generated
-        // source lets the content-addressed shader cache survive a client restart.
+
         for(String name:new TreeSet<>(pack.images().keySet()))if(!name.startsWith("lumen_")){
             header.append("#define ").append(name).append(" LumenImage_").append(name).append('\n');
         }

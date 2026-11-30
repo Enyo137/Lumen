@@ -1,5 +1,7 @@
 # Original Iris pack compatibility
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Lumen now detects an original `shaders/` pack in a folder or ZIP when `lumen.json`
 is absent. A ZIP may contain one enclosing pack folder. Pack files are read into
 memory and never rewritten. Malformed native manifests are still reported as

@@ -3,7 +3,6 @@ package com.mojang.blaze3d.vulkan.glsl;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Minecraft compacts outputs during reflection; native pack MRT locations are an explicit ABI. */
 public final class LumenOutputLocations {
     private LumenOutputLocations() {}
     public static void restore(IntermediaryShaderModule module, String source) {

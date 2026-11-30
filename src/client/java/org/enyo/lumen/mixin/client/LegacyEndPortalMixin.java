@@ -15,7 +15,6 @@ import org.enyo.lumen.client.render.VulkanPackRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.joml.Vector3f;
 
-/** Original packs expect the textured portal mesh used by Iris, rather than native position-only geometry. */
 @Mixin(AbstractEndPortalRenderer.class)
 public abstract class LegacyEndPortalMixin {
     @WrapMethod(method="submitCube")
@@ -27,7 +26,7 @@ public abstract class LegacyEndPortalMixin {
             original.call(faces,type,poseStack,collector);return;
         }
         if(faces.isEmpty())return;
-        // Keep the native renderer's pose: portal height and gateway extents already live there.
+
         var from=new Vector3f(0);var to=new Vector3f(1);
         collector.submitCustomGeometry(poseStack,RenderTypes.entitySolid(AbstractEndPortalRenderer.END_PORTAL_LOCATION),(pose,buffer)->{
             for(var direction:faces){var face=FaceInfo.fromFacing(direction);

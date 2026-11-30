@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class TerrainRenderPassMixin {
     @ModifyVariable(method = "setPipeline", at = @At("HEAD"), argsOnly = true)
     private RenderPipeline lumen$terrainPipeline(RenderPipeline original) {
-        // Nothing registered: skip the per-pass lookups; a Lumen-tagged pipeline still falls back to its native one.
+
         if (!TerrainPassHooks.interceptsPipelines()) return org.enyo.lumen.client.render.GeometryHooks.nativePipeline(original);
         return TerrainPassHooks.pipeline((RenderPass)(Object)this, original);
     }

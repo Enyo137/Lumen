@@ -8,9 +8,6 @@
 
 uniform sampler2D Sampler0;
 
-// Lumen: vanilla core/text.fsh (Minecraft 26.2) for see-through name tags, except a tag pixel is
-// dropped where an instanced player is nearer than the tag and is what the camera sees there (its
-// depth matches the scene's), so player bodies hide tags behind them while walls and water still don't.
 uniform sampler2D LumenPlayerDepth;
 uniform sampler2D LumenSceneDepth;
 
@@ -26,8 +23,7 @@ out vec4 fragColor;
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    // Depth is reversed (near = 1, far = 0; no player = 0). A player in front of the tag, and the
-    // nearest thing the camera sees at this pixel (matching the scene depth), hides the tag here.
+
     float playerDepth = texelFetch(LumenPlayerDepth, pixel, 0).r;
     if (playerDepth > gl_FragCoord.z && playerDepth >= texelFetch(LumenSceneDepth, pixel, 0).r - 1e-6) {
         discard;

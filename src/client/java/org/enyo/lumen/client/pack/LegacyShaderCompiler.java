@@ -5,7 +5,6 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.lwjgl.util.shaderc.Shaderc;
 
-/** Expands and translates original Iris GLSL without modifying the pack on disk. */
 public final class LegacyShaderCompiler {
     public enum Stage {
         VERTEX("vsh",Shaderc.shaderc_vertex_shader), FRAGMENT("fsh",Shaderc.shaderc_fragment_shader),
@@ -20,7 +19,7 @@ public final class LegacyShaderCompiler {
     public record Program(String source,List<Integer> drawBuffers,Map<String,String> uniforms,Map<String,String> attributes,Map<String,String> varyings,Map<String,String> samplers,Map<String,String> directives) {
         public Program { drawBuffers=List.copyOf(drawBuffers); uniforms=Map.copyOf(uniforms); attributes=Map.copyOf(attributes); varyings=Map.copyOf(varyings); samplers=Map.copyOf(samplers);directives=Map.copyOf(directives); }
     }
-    /** Fullscreen post programs, by path or bare name: composite*, deferred*, prepare*, begin*, final. */
+
     static final Pattern FULLSCREEN_PROGRAM=Pattern.compile("(?:.*/)?(?:(?:composite|deferred|prepare|begin)\\d*|final)(?:\\.fsh)?");
     private static final Pattern INCLUDE=Pattern.compile("^\\s*#include\\s+[\"<]([^\">]+)[\">]\\s*(?://.*)?$");
     private static final Pattern OPTION=Pattern.compile("^(\\s*)(?://\\s*)?#define\\s+(\\w+)(?:\\s+([^/\\s]+))?(.*)$");
@@ -29,7 +28,7 @@ public final class LegacyShaderCompiler {
     private static final Pattern ATTRIBUTE=Pattern.compile("\\battribute\\s+(\\w+)\\s+(\\w+)\\s*;");
     private LegacyShaderCompiler(){}
     private static final Pattern CONSTANT_OPTION=Pattern.compile("^(\\s*const\\s+(?:int|float)\\s+)(\\w+)(\\s*=\\s*)[^;]+;(.*)$");
-    /** One immutable option selection; shared includes are expanded once per load. */
+
     static final class Expansion {
         private record Expanded(String text,int depth){}
         private final ShaderPackRepository.SourceReader reader;
@@ -60,8 +59,7 @@ public final class LegacyShaderCompiler {
                         else{int slash=path.lastIndexOf('/');target=java.nio.file.Path.of((slash<0?"":path.substring(0,slash+1))+target).normalize().toString().replace('\\','/');}
                         var child=expand(target,stack);result.append(child.text());depth=Math.max(depth,child.depth()+1);
                     }else{
-                        // Shared includes need one metadata scan, rather than
-                        // a scan in every fully expanded program that uses them.
+
                         if(optionSource!=null)optionSource.append(line).append('\n');
                         if(!options.isEmpty()){
                             var option=OPTION.matcher(line);
@@ -74,7 +72,7 @@ public final class LegacyShaderCompiler {
                     if(result.length()>4*1024*1024)throw new IOException("Expanded legacy shader exceeds 4 MiB: "+path);
                 }
                 var expanded=new Expanded(result.toString(),depth);
-                // Bound temporary retention even for packs with many large programs.
+
                 if(cachedCharacters+result.length()<=32*1024*1024){cache.put(path,expanded);cachedCharacters+=result.length();}
                 return expanded;
             }finally{stack.removeLast();}
@@ -125,11 +123,11 @@ public final class LegacyShaderCompiler {
         var legacyBuffers=List.of("gcolor","gdepth","gnormal","composite","gaux1","gaux2","gaux3","gaux4");
         for(int index=0;index<legacyBuffers.size();index++)expanded=expanded.replaceAll("\\b"+legacyBuffers.get(index)+"(Format|ClearColor|Clear|MipmapEnabled)\\b","colortex"+index+"$1");
         String extraConfig="(?:colortex(?:[0-9]|[12][0-9]|3[01])ClearColor|shadowcolor[0-7](?:Format|Clear|ClearColor|MipmapEnabled)|noiseTextureResolution|shadowMapResolution|shadowDistance|shadowMapFov|shadowIntervalSize|sunPathRotation|shadowtex[01]Mipmap)";
-        // Keep active DRAWBUFFERS comments through preprocessing; inactive branches disappear.
+
         expanded=expanded.replaceAll("/\\*\\s*DRAWBUFFERS\\s*:\\s*([0-9]+)\\s*\\*/","const int lumen_drawbuffers_$1=0;");
         var renderTargets=Pattern.compile("/\\*\\s*RENDERTARGETS\\s*:\\s*([0-9,\\s]+)\\*/").matcher(expanded);var marked=new StringBuffer();
         while(renderTargets.find())renderTargets.appendReplacement(marked,"const int lumen_rendertargets_"+renderTargets.group(1).strip().replaceAll("\\s+","").replace(',','_')+"=0;");renderTargets.appendTail(marked);expanded=marked.toString();
-        // Iris reads buffer configuration inside block comments as well as code.
+
         var comments=Pattern.compile("/\\*[\\s\\S]*?\\*/").matcher(expanded);var kept=new StringBuffer();
         while(comments.find()){
             var constants=Pattern.compile("const\\s+(?:int|bool)\\s+(colortex(?:[0-9]|[12][0-9]|3[01])(?:Format|Clear|MipmapEnabled))\\s*=\\s*(\\w+)\\s*;").matcher(comments.group());
@@ -142,8 +140,7 @@ public final class LegacyShaderCompiler {
         comments.appendTail(kept);expanded=kept.toString();
         expanded=expanded.replaceAll("(?m)^\\s*#version[^\\r\\n]*","");
         expanded="#version 450\n"+StandardMacros.header()+"#define MC_RENDER_QUALITY 1.0\n#define MC_SHADOW_QUALITY 1.0\n#define MC_HAND_DEPTH 0.125\n#define MC_NORMAL_MAP 1\n#define MC_SPECULAR_MAP 1\n"+renderStageDefines()+expanded;
-        // Conditional preprocessing leaves thousands of empty lines in large
-        // packs. They carry no tokens and needlessly inflate every later scan.
+
         String source=preprocess(name,expanded,stage).replaceAll("/\\*[\\s\\S]*?\\*/|//[^\\r\\n]*"," ").replaceAll("(?m)^[\\t ]*\\r?\\n","");
         var constantDeclarations=Pattern.compile("\\bconst\\s+\\w+\\s+(\\w+)\\s*=[^;{}]+;").matcher(source);
         var constantsSeen=new HashMap<String,String>();var constantsBody=new StringBuffer();int scopeDepth=0,scanned=0;
@@ -153,7 +150,7 @@ public final class LegacyShaderCompiler {
             boolean duplicate=scopeDepth==0&&normalized.equals(constantsSeen.putIfAbsent(constantDeclarations.group(1),normalized));
             constantDeclarations.appendReplacement(constantsBody,java.util.regex.Matcher.quoteReplacement(duplicate?"":declaration));
         }constantDeclarations.appendTail(constantsBody);source=constantsBody.toString();
-        // These identifiers were legal in older compatibility GLSL versions.
+
         if(Pattern.compile("\\b(?:float|int|uint|bool|[iub]?vec[234])\\s+sample\\b").matcher(source).find())source=source.replaceAll("\\bsample\\b","lumen_legacySample");
         source=source.replaceAll("(?m)\\bprecision\\s+(?:lowp|mediump|highp)\\s+\\w+\\s*;","")
                 .replaceAll("\\b(?:lowp|mediump|highp)\\s+","");
@@ -234,8 +231,7 @@ public final class LegacyShaderCompiler {
             if(!declared)for(String type:List.of("float","vec2","vec3","vec4","int","ivec2","ivec3","ivec4","uint","uvec2","uvec3","uvec4"))header.append(type).append(' ').append(renamed).append('(').append(type).append(" a,").append(type).append(" b,").append(type).append(" c){return ").append(function.equals("min3")?"min(a,min(b,c))":function.equals("max3")?"max(a,max(b,c))":"max(min(a,b),min(max(a,b),c))").append(";}\n");
         }
         if(stage==Stage.VERTEX&&Pattern.compile("\\blmtexcoord\\b").matcher(source).find()&&!Pattern.compile("\\bvec[234]\\s+lmtexcoord\\b").matcher(source).find())header.append("out vec2 lmtexcoord;\n");
-        // Original voxel programs can fetch beyond a volume's shorter Y axis
-        // or its old camera origin. Do not let undefined image reads seed lighting.
+
         var volumeVariables=new TreeSet<String>();
         var volumeDeclarations=Pattern.compile("\\b[iu]?sampler3D\\s+(\\w+)").matcher(source);
         while(volumeDeclarations.find())volumeVariables.add(volumeDeclarations.group(1));
@@ -260,12 +256,9 @@ public final class LegacyShaderCompiler {
         }
         if(stage==Stage.FRAGMENT){
             directives.put("legacyAlphaTest",Boolean.toString(Pattern.compile("\\bgl_Frag(?:Color|Data)\\b").matcher(source).find()));
-            // Some compatibility-profile programs retain gl_Color alongside
-            // their explicit vertex-color varying. Preserve that authored
-            // interpolation instead of inventing a constant fragment color.
+
             if("vec4".equals(varyings.get("glColor")))source=source.replaceAll("\\bgl_Color\\b","glColor");
-            // Modern Iris packs declare named outputs instead of gl_FragData.
-            // Normalize them to the same logical output ABI before assigning native attachments.
+
             var named=Pattern.compile("(?:layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*)?\\bout\\s+(float|[iu]?vec[234])\\s+(\\w+)\\s*;").matcher(source);
             var renamed=new LinkedHashMap<String,Integer>();var typed=new LinkedHashMap<String,String>();var typedLocations=new LinkedHashMap<String,Integer>();var withoutOutputs=new StringBuffer();int implicit=0;
             while(named.find()){
@@ -282,19 +275,12 @@ public final class LegacyShaderCompiler {
             if(source.contains("gl_FragColor"))indices.add(0);
             boolean impliedBuffers=buffers.isEmpty();
             if(impliedBuffers)for(int index:indices)buffers.add(index);
-            // Native fragment locations must be consecutive from zero and line up with the pass's
-            // target list. Fullscreen programs therefore place each written index at its target's
-            // position: without DRAWBUFFERS the targets are the written indices themselves (so
-            // gl_FragData[2] after [0] is location 1); with DRAWBUFFERS/RENDERTARGETS, targets the
-            // program never writes are dropped (Bliss's nether/end composite writes only indices 1
-            // and 2), which leaves them untouched as Iris does. Output names keep their logical
-            // index; only native locations and the target list change.
+
             var locationOf=new HashMap<Integer,Integer>();for(int index:indices)locationOf.put(index,index);
             if(stage==Stage.FRAGMENT&&FULLSCREEN_PROGRAM.matcher(name).matches()&&!indices.isEmpty()){
                 if(impliedBuffers){int location=0;for(int index:indices)locationOf.put(index,location++);}
                 else{
-                    // OpenGL routes indices past the DRAWBUFFERS list to GL_NONE: those stay private
-                    // variables (location -1) so the program still compiles, and the rest stay consecutive.
+
                     for(int index:indices)if(index>=buffers.size())locationOf.put(index,-1);
                     var routed=indices.headSet(buffers.size());
                     if(!routed.isEmpty()&&routed.size()!=buffers.size()){
@@ -309,11 +295,10 @@ public final class LegacyShaderCompiler {
                 header.append(directives.getOrDefault("outputType."+index,"vec4")).append(" lumen_legacyOutput").append(index).append(";\n");
             }
             source=outputs.replaceAll("lumen_legacyOutput$1").replace("gl_FragColor","lumen_legacyOutput0");
-            // Partial RGB writes, especially final, must still produce opaque alpha.
+
             boolean initializesOutputs=Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{").matcher(source).find();
             source=source.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{","void main(){"+indices.stream().map(i->"lumen_legacyOutput"+i+"="+directives.getOrDefault("outputType."+i,"vec4")+"(0,0,0,1);").reduce("",String::concat));
-            // Translation owns these initializers; consumers need not reverse-engineer
-            // their spelling. Typed wrapper outputs can overwrite them with undefined data.
+
             if(initializesOutputs&&!Pattern.compile("\\b(?:discard|demote|gl_SampleMask)\\b").matcher(source).find())
                 for(int index:indices)if(!typedLocations.containsValue(index)&&locationOf.get(index)>=0)directives.put("lumen.initializedOutput."+locationOf.get(index),"true");
             if(!typed.isEmpty()){
@@ -328,8 +313,7 @@ public final class LegacyShaderCompiler {
                 source=source.replace(builtin,"lumen_"+builtin);
             }
         if(stage==Stage.VERTEX){
-            // Iris injects the modern line-program ABI when packs reference it
-            // without declarations (including the Complementary family).
+
             var modernInputs=Map.of("vaPosition","vec3","vaColor","vec4","vaNormal","vec3","vaUV0","vec2","vaUV1","ivec2","vaUV2","ivec2");
             for(var input:new TreeMap<>(modernInputs).entrySet())if(Pattern.compile("\\b"+input.getKey()+"\\b").matcher(source).find()&&!Pattern.compile("\\b"+input.getValue()+"\\s+(?:\\w+\\s*,\\s*)*"+input.getKey()+"\\b").matcher(source).find())header.append("in ").append(input.getValue()).append(' ').append(input.getKey()).append(";\n");
             for(String matrix:List.of("modelViewMatrix","projectionMatrix"))if(!uniforms.containsKey(matrix)&&Pattern.compile("\\b"+matrix+"\\b").matcher(source).find()&&!Pattern.compile("\\bmat4\\s+"+matrix+"\\s*[;=]").matcher(source).find())uniforms.put(matrix,"mat4");

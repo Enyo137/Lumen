@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Optional Distant Horizons 3.3 adapter: the active pack's dh_* programs draw DH's Vulkan LOD buffers. */
 @Pseudo
 @Mixin(targets = "com.seibel.distanthorizons.core.render.renderer.LodRenderer", remap = false)
 public abstract class DistantHorizonsRendererMixin {

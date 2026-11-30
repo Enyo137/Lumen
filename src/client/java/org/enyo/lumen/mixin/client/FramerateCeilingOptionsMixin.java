@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
 
-/** Vanilla Max Framerate option: slider range, saved-value range and "Unlimited" label. */
 @Mixin(Options.class)
 public abstract class FramerateCeilingOptionsMixin {
     @ModifyConstant(method = "<init>",
@@ -28,7 +27,6 @@ public abstract class FramerateCeilingOptionsMixin {
         return FramerateCeiling.UNLIMITED;
     }
 
-    /** The slider caption: shows "Unlimited" only at the new top value. */
     @ModifyConstant(method = "lambda$new$4", constant = @Constant(intValue = FramerateCeiling.VANILLA_UNLIMITED))
     private static int lumen$unlimitedLabel(int original) {
         return FramerateCeiling.UNLIMITED;

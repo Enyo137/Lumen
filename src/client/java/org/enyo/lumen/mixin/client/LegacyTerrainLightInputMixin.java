@@ -7,7 +7,6 @@ import com.mojang.blaze3d.vulkan.glsl.GlslCompiler;
 import com.mojang.blaze3d.vulkan.glsl.IntermediaryShaderModule;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Keep stamped terrain lighting identical in native packs and with shaders Off. OpenGL is untouched. */
 @Mixin(GlslCompiler.class)
 public abstract class LegacyTerrainLightInputMixin {
     @WrapMethod(method="createIntermediary")

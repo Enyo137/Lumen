@@ -6,30 +6,23 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 
-/** Original pack inputs that cannot be recovered from the combined native shadow matrix. */
 public final class LegacyFrameInputs implements AutoCloseable {
-    /** Iris starts the celestial cycle at sunrise; Minecraft stores an angle from noon. */
+
     public static float celestialCycle(float radians){double cycle=radians/(2*Math.PI)+0.25;return (float)(cycle-Math.floor(cycle));}
     final GpuBuffer buffer=RenderSystem.getDevice().createBuffer(()->"LumenLegacyFrame",GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,SIZE);
-    /**
-     * Original extras, then dhProjection, its inverse, the previous frame's and near/far/render distance,
-     * then Iris's look/body vectors with cloudTime and rainfall, and the biome uniforms.
-     */
+
     private static final int SIZE=544+3*64+16+3*16;
-    /** Iris's playerLookVector: the camera entity's world-space view direction (zero for non-living cameras). */
+
     static Vector3f lookVector(float partialTick){
         return net.minecraft.client.Minecraft.getInstance().getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity living
             ?living.getViewVector(partialTick).toVector3f():new Vector3f();
     }
-    /** Iris's playerBodyVector: the horizontal direction the camera entity's body faces. */
+
     static Vector3f bodyVector(float partialTick){
         return net.minecraft.client.Minecraft.getInstance().getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity living
             ?living.calculateViewVector(0,net.minecraft.util.Mth.rotLerp(partialTick,living.yBodyRotO,living.yBodyRot)).toVector3f():new Vector3f();
     }
-    /**
-     * Iris's cloudTime: vanilla's cloud scroll in blocks. CloudRenderer offsets x by
-     * {@code (gameTime % (textureWidth*400) + partialTick) * 0.03}; the vanilla texture is 256 wide.
-     */
+
     static float cloudTime(long gameTicks,float partialTick){return (Math.floorMod(gameTicks,256L*400L)+partialTick)*0.03f;}
     private LegacyMaterialMap materials;
     private Matrix4f previousDistantProjection;
@@ -73,7 +66,7 @@ public final class LegacyFrameInputs implements AutoCloseable {
             data.putVec4(level==null?0:level.dimensionType().minY(),level==null?256:level.dimensionType().height(),level==null?256:level.dimensionType().logicalHeight(),level!=null&&level.dimensionType().hasCeiling()?1:0);
             int flags=player==null?0:(player.onGround()?1:0)|(player.isCrouching()?2:0)|(player.isSprinting()?4:0)|(player.isSwimming()?8:0)|(player.isInvisible()?16:0)|(player.isOnFire()?32:0)|(player.hurtTime>0?64:0)|(player.isAlive()?128:0);
             data.putVec4(flags,atlas.getTexture()==null?0:atlas.getTexture().getWidth(0),atlas.getTexture()==null?0:atlas.getTexture().getHeight(0),player==null||player.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT?1:0);
-            // Without DH, keep the gbuffer projection and native planes these uniforms previously aliased.
+
             var gbufferProjection=new Matrix4f().m22(-2).m32(1).mul(context.baseProjection());
             var planes=org.enyo.lumen.client.compat.DistantHorizonsCompat.planes(net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
             var distant=planes==null?gbufferProjection:distantProjection(gbufferProjection,planes.near(),planes.far());
@@ -85,7 +78,7 @@ public final class LegacyFrameInputs implements AutoCloseable {
             var look=lookVector(partial);var body=bodyVector(partial);
             data.putVec4(look.x,look.y,look.z,cloudTime(context.gameTicks(),partial));
             data.putVec4(body.x,body.y,body.z,biome==null?0:LegacyBiomeInputs.rainfall(biome.value()));
-            // Same values as the custom-expression inputs (LegacyCustomUniforms), sampled at the camera.
+
             data.putVec4(biome==null?-2:level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME).getId(biome.value()),
                 biome==null?0:LegacyBiomeInputs.category(biome::is),
                 biome==null?0:biome.value().getPrecipitationAt(net.minecraft.core.BlockPos.containing(context.camera().x,context.camera().y,context.camera().z),level.getSeaLevel()).ordinal(),
@@ -93,10 +86,7 @@ public final class LegacyFrameInputs implements AutoCloseable {
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data.get());
         }
     }
-    /**
-     * Iris's dhProjection: the gbuffer projection with DH's clip planes. Only the depth row changes, so the
-     * native axis conventions (and with them triangle winding) are kept rather than rebuilt from an aspect ratio.
-     */
+
     static Matrix4f distantProjection(Matrix4f gbufferProjection,float near,float far){
         return new Matrix4f(gbufferProjection).m22(-(far+near)/(far-near)).m32(-2*far*near/(far-near));
     }

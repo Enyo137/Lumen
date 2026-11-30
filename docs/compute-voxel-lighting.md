@@ -1,5 +1,7 @@
 # Compute, storage images and voxel lighting
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 For off-camera loaded-block snapshots, stable blockstate classification and
 baked-model occupancy inputs, see [canonical world data](engine-inputs.md).
 These inputs complement the original fragment-driven voxel interface below.

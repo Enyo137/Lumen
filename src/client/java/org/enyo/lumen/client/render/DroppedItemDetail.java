@@ -1,6 +1,5 @@
 package org.enyo.lumen.client.render;
 
-/** Visual copies only: never changes the stack or the item's simulation. */
 public final class DroppedItemDetail {
     public static boolean enabled = !Boolean.getBoolean("lumen.disableDroppedItemLod");
 

@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.*;
 import org.enyo.lumen.client.render.GeometryStage;
 
-/** Original program fallback and attachment ownership shared by the live draw factories. */
 public final class LegacyDrawPrograms {
     public static int renderStage(GeometryStage stage){return switch(stage){
         case ENTITY,ENTITY_TRANSLUCENT,ENTITY_GLOWING,ITEM,EYES,GLINT,LIGHTNING->11;
@@ -13,7 +12,7 @@ public final class LegacyDrawPrograms {
         case WEATHER->21;case DAMAGED_BLOCK->13;case DISTANT->8;
         case SKY_BASIC->1;case SKY_TEXTURED->3;
     };}
-    /** Iris {@code renderStage} phase ID for each vanilla sky render-pass label, or -1 if not a sky pass. */
+
     public static int skyRenderStage(String label){return switch(label){
         case "Sky disc","End sky"->1;
         case "Sunrise sunset"->2;
@@ -74,15 +73,14 @@ public final class LegacyDrawPrograms {
         var all=new TreeSet<String>(terrainOutputs(pack,false));all.addAll(terrainOutputs(pack,true));
         return new NativeShaderPack.Terrain(pack.programs().get(solid+".fsh").source(),List.copyOf(all),Set.of("solid","cutout","translucent"));
     }
-    /** Opaque layers share a pass; water has its own pass and attachment list. */
+
     public static List<String> terrainOutputs(LegacyPack pack,boolean translucent)throws IOException{
         return outputs(pack,translucent?Arrays.asList(select(pack,"gbuffers_water")):Arrays.asList(select(pack,"gbuffers_terrain_solid"),select(pack,"gbuffers_terrain_cutout")));
     }
     public static String shadowProgram(LegacyPack pack,String stage,boolean translucent,boolean cutout){return select(pack,stage.equals("terrain")?(translucent?"shadow_water":cutout?"shadow_cutout":"shadow_solid"):stage.equals("entities")?"shadow_entities":"shadow_block");}
     public static Map<String,NativeShaderPack.Geometry> geometry(LegacyPack pack)throws IOException{
         var result=new LinkedHashMap<String,NativeShaderPack.Geometry>();
-        // PreparedRenderType owns a pass for each draw. Logical targets need only
-        // fit the selected program, not the union of every entity and sky program.
+
         for(var stage:GeometryStage.values())if(stage!=GeometryStage.DISTANT){String name=geometry(pack,stage);if(name!=null)result.put(stage.key,new NativeShaderPack.Geometry(pack.programs().get(name+".fsh").source(),outputs(pack,List.of(name))));}
         return result;
     }

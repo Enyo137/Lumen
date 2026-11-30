@@ -1,5 +1,7 @@
 # Water and translucent terrain
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 The dedicated `translucent` program separates water/glass output from opaque
 terrain. It preserves native vertex transforms, textures, culling and chunk
 visibility on vanilla and Sodium, while providing independent attachment blends,

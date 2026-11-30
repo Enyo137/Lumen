@@ -1,10 +1,9 @@
 # Lumen
 
-A Fabric client performance mod for Minecraft 26.2 (with a 26.3 port tracked in [docs/minecraft-26.3.md](docs/minecraft-26.3.md)) built to raise FPS, eliminate frame-time spikes, and reduce input latency alongside Sodium. Lumen also includes an in-development Vulkan shader pack engine.
+A Fabric client performance mod for Minecraft 26.2 (with a 26.3 port tracked in [docs/minecraft-26.3.md](docs/minecraft-26.3.md)) built to raise FPS and eliminate frame-time spikes alongside Sodium. Lumen also includes an in-development Vulkan shader pack engine.
 
-## Input Latency & Frame Pacing
+## Frame Pacing & Diagnostics
 
-- **Instant Input**: Vanilla Minecraft only processes key and mouse presses (attack, use, pick block, hotbar, drop, swap hands, inventory, chat, perspective) on the 20 Hz client tick, adding up to 50 ms of latency. Lumen handles presses on the first rendered frame after they arrive, using the current frame's crosshair target, while keeping held-button repeats, mining progress, and movement tick-aligned. Configure via `instantInput=false` in `config/lumen.properties` or `-Dlumen.input.tickAligned=true`.
 - **500 FPS Framerate Ceiling**: Raises the Max Framerate slider from vanilla's 250 FPS cap to 500 FPS (in 10 FPS steps, plus Unlimited) so high-refresh-rate monitors (e.g., 320 Hz / 360 Hz / 480 Hz) can be matched directly.
 - **Stutter Diagnostics**: Automatically logs frames over `stutterLogMs` (default `50` ms, `0` to disable) in `latest.log` with a per-phase breakdown and likely cause (GC pauses, shader pipeline compiles, GPU/driver waits, client ticks, packet/chunk bursts, or OS scheduling).
 - **In-Game JFR Profiling**: `/lumen record [seconds]` captures a Java Flight Recorder profile (default 30 s, 5–300 s) for diagnosing frame-time bottlenecks.

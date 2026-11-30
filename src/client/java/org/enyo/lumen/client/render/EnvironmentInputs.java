@@ -16,7 +16,6 @@ import org.enyo.lumen.mixin.client.EnvironmentLevelAccessor;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-/** Separate versioned ABI keeps existing LumenWorld blocks binary compatible. */
 final class EnvironmentInputs implements AutoCloseable {
     final GpuBuffer buffer=RenderSystem.getDevice().createBuffer(()->"LumenEnvironment",GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,160);
     private final GpuBuffer depthRead=RenderSystem.getDevice().createBuffer(()->"Lumen center depth",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,4);
@@ -59,7 +58,7 @@ final class EnvironmentInputs implements AutoCloseable {
         data.flip();RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data);
     }
     static Vector4f lightningPosition(net.minecraft.client.multiplayer.ClientLevel level,FrameContext context){
-        // Not new Vector4f(): JOML defaults w to 1, which packs read as "a bolt exists" (Iris: w=0 without one).
+
         var bolt=new Vector4f(0,0,0,0);double closest=Double.POSITIVE_INFINITY;
         if(level!=null)for(var entity:level.entitiesForRendering())if(entity instanceof net.minecraft.world.entity.LightningBolt){
             double distance=entity.distanceToSqr(context.camera().x,context.camera().y,context.camera().z);

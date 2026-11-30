@@ -21,7 +21,7 @@ public abstract class DroppedItemDetailMixin {
         try {
             original.call(state, pose, collector, camera);
         } finally {
-            // Render state can be reused by another pass; never leave the reduced count behind.
+
             state.count = count;
         }
     }

@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Reports the actual backend once the game has created its GPU device. */
 @Mixin(RenderSystem.class)
 public abstract class RenderSystemMixin {
     @Inject(method = "initRenderer", at = @At("RETURN"))

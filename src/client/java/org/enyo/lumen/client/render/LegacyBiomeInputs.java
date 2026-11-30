@@ -6,9 +6,8 @@ import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 
-/** Iris's legacy category numbering and ordered vanilla tag classification. */
 final class LegacyBiomeInputs {
-    /** Optional/new biomes must never alias a real server biome or disable a pack. */
+
     static int biomeId(String name, java.util.function.ToIntFunction<net.minecraft.resources.Identifier> lookup) {
         var id = net.minecraft.resources.Identifier.fromNamespaceAndPath("minecraft", name.substring(6).toLowerCase(java.util.Locale.ROOT));
         return Math.max(-1, lookup.applyAsInt(id));

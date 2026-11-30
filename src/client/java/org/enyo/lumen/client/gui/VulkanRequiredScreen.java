@@ -9,7 +9,6 @@ import net.minecraft.client.gui.components.MultiLineLabel;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/** Shown instead of the pack list on OpenGL, like Iris' placeholder on Vulkan: switch the backend and close, or go back. */
 public final class VulkanRequiredScreen extends Screen {
     private final Screen parent;
     private MultiLineLabel message;
@@ -20,7 +19,7 @@ public final class VulkanRequiredScreen extends Screen {
         int y = 100 + (message.getLineCount() + 1) * 9;
         addRenderableWidget(Button.builder(Component.literal("Switch"), button -> switchToVulkan()).bounds(width / 2 - 155, y, 150, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Return"), button -> onClose()).bounds(width / 2 + 5, y, 150, 20).build());
-        // Player rendering works on OpenGL too, so it stays reachable here.
+
         addRenderableWidget(Button.builder(Component.literal("Player Rendering..."), button -> minecraft.gui.setScreen(new PlayerRenderingScreen(this)))
                 .bounds(width / 2 - 155, y + 36, 310, 20).build());
     }

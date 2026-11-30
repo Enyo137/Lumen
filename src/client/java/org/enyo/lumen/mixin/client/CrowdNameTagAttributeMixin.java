@@ -12,11 +12,6 @@ import org.enyo.lumen.client.crowd.CrowdOptions;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Name tag extraction looks up two attribute instances per entity per frame through the entity's
- * hash map. AttributeMap never removes or replaces an instance, so the same instance is cached on
- * the entity; its value is still read live through getValue().
- */
 @Mixin(LivingEntityRenderer.class)
 public class CrowdNameTagAttributeMixin {
     @WrapOperation(method = "extractNameTags(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V",

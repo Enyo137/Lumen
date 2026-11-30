@@ -16,7 +16,6 @@ import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 
-/** Canonical loaded block data: independent of frustum, mesh faces and screen coverage. */
 final class BlockVolume {
     private record Rule(String block,Map<String,String> properties,int id) { }
     private record Model(List<BakedQuad> quads,net.minecraft.world.phys.Vec3 offset) { }
@@ -82,7 +81,7 @@ final class BlockVolume {
             var dirtySections=new ArrayList<Long>();
             for(var entry:activeVersions.entrySet())if(entry.getValue()!=changes.version(entry.getKey()))dirtySections.add(entry.getKey());
             if(dirtySections.isEmpty()){revision=changes.revision;return;}
-            // Block edits touch a few sections; upload just those instead of the whole volume.
+
             if(dirtySections.size()<=INCREMENTAL_SECTIONS){updateSections(graph,context,level,set,changes,dirtySections);return;}
         }
         long start=System.nanoTime();boolean dirty=changed;int oldQuads=quadCount;
@@ -130,7 +129,7 @@ final class BlockVolume {
     }
     private static final int INCREMENTAL_SECTIONS=64;
     private static final String[] VOLUME_IMAGES={"lumen_blocks","lumen_materials","lumen_attributes","lumen_quads"};
-    /** Re-snapshots changed sections and uploads only their part of each volume image. */
+
     private void updateSections(ComputeGraph graph,FrameContext context,net.minecraft.client.multiplayer.ClientLevel level,net.minecraft.client.renderer.block.BlockStateModelSet set,WorldGeometryChanges.Versions changes,List<Long> dirtySections){
         long start=System.nanoTime();int oldQuads=quadCount;scannedBlocks=0;
         revision=changes.revision;tick=context.gameTicks();
@@ -172,7 +171,7 @@ final class BlockVolume {
         scanNanos=System.nanoTime()-start;
         uploads++;
     }
-    /** New models are appended to the baked table, so only the rows holding them change. */
+
     private void uploadBakedRange(ComputeGraph graph,int firstQuad,int endQuad){
         String name="lumen_quad_data";int width=graph.imageWidth(name),height=graph.imageHeight(name);
         if((long)width*height*16!=baked.capacity()){baked.position(0).limit(baked.capacity());graph.uploadImage(name,baked);return;}

@@ -5,7 +5,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
-/** Vulkan-neutral mesh bridge. Providers run on the render thread; no OpenGL resources are accepted. */
 public final class DistantGeometry {
     public record Vertex(double x,double y,double z,int argb,int material,int blockState) {
         public Vertex { if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||material<0||material>0xffffff||blockState<0||blockState>0xffffff)throw new IllegalArgumentException("Invalid distant vertex"); }

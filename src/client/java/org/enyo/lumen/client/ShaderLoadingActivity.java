@@ -2,7 +2,6 @@ package org.enyo.lumen.client;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Network threads may read this without touching screens, worlds or GPU state. */
 public final class ShaderLoadingActivity implements AutoCloseable {
     private static final AtomicInteger LOADS = new AtomicInteger();
     private boolean closed;

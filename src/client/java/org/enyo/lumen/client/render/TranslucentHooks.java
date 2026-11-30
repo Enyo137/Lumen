@@ -2,7 +2,6 @@ package org.enyo.lumen.client.render;
 
 import org.enyo.lumen.client.LumenShaderManager;
 
-/** Draw replay remains on the render thread and never leaks into shadow/opaque draws. */
 public final class TranslucentHooks {
     private static int mode;
     private static int layer;

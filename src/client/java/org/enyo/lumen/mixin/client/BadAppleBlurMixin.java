@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/** Bad Apple's six-level blur pyramid can round small framebuffer dimensions to zero. */
 @Pseudo
 @Mixin(targets = "meteordevelopment.meteorclient.systems.modules.render.Blur", remap = false)
 public abstract class BadAppleBlurMixin {

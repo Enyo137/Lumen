@@ -8,7 +8,6 @@ import java.util.List;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** 1D/3D sampled images use the same combined-image descriptor as native 2D samplers. */
 @Mixin(GlslCompiler.class)
 public abstract class VulkanSampledVolumeMixin {
     @ModifyExpressionValue(method="addToBindGroup",at=@At(value="INVOKE",target="Lcom/mojang/blaze3d/vulkan/glsl/SpvSampler;dimensions()I",ordinal=1))

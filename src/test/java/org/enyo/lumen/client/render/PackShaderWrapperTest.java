@@ -30,10 +30,10 @@ class PackShaderWrapperTest {
     @Test void vertexInputsBecomeGlobalsFedByLumen() {
         String wrapped = PackShaderWrapper.wrapVertex(PACK_ITEM, INPUTS);
         assertTrue(wrapped.startsWith("#version 330\n#define main lumen_pack_main\n#define Position lumen_vanillaPosition\n"), wrapped);
-        // Declarations lose 'in' (and their layout) and become globals of the declared type.
+
         assertTrue(wrapped.contains("\nvec3 Position;\nvec4 Color;\nvec2 UV0;\nivec2 UV1;\nivec2 UV2;\nvec3 Normal;\n"), wrapped);
         assertFalse(wrapped.contains("in vec4 Color"), wrapped);
-        // After the pack: definitions undone, Lumen's inputs, then main fills every declared global.
+
         int undef = wrapped.indexOf("#undef Position");
         assertTrue(undef > wrapped.indexOf("vertexPosition = Position;"), wrapped);
         assertTrue(wrapped.indexOf("layout(location = 0) in vec3 Position;") > undef, wrapped);

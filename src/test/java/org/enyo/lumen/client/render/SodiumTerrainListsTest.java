@@ -36,7 +36,7 @@ class SodiumTerrainListsTest {
         ChunkRenderListIterable original=reverse->contents.iterator();
         var cache=new SodiumTerrainLists();
         cache.begin(original,true);cache.add(a,DefaultTerrainRenderPasses.SOLID);cache.finish();
-        contents.clear();contents.add(b); // Same iterable and invalidation epoch, new visible region.
+        contents.clear();contents.add(b);
         cache.begin(original,true);
         assertSame(original,cache.forPass(original,DefaultTerrainRenderPasses.SOLID));
         cache.add(b,DefaultTerrainRenderPasses.SOLID);cache.finish();

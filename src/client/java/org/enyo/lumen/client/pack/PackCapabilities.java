@@ -1,6 +1,6 @@
 package org.enyo.lumen.client.pack;
 import java.util.Set;
-/** Missing required features are rejected, never simulated with blank inputs. */
+
 public final class PackCapabilities {
     public static final Set<String> SUPPORTED = Set.of(
             "postprocessing", "multipass", "mrt", "hdr", "history", "mipmaps", "custom_textures", "includes", "options",
@@ -14,4 +14,3 @@ public final class PackCapabilities {
 
     private PackCapabilities() { }
 }
-

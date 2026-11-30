@@ -11,7 +11,6 @@ import org.lwjgl.util.vma.*;
 import org.lwjgl.vulkan.*;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** Storage work is recorded on Minecraft's graphics/compute queue, with deferred lifetime. */
 public final class ComputeGraph implements AutoCloseable {
     private static final Map<RenderPipeline,ComputeGraph> GRAPHICS=new WeakHashMap<>();
     private final NativeShaderPack pack;
@@ -22,7 +21,7 @@ public final class ComputeGraph implements AutoCloseable {
     private final Map<NativeShaderPack.Compute,Program> programs=new IdentityHashMap<>();
     private long layout,pool,set,computeUniformLayout,sampler,linearSampler,meshLayout;
     private long computeSamplerLayout;
-    // Derived from pack sources once; previously rescanned with a regex on every dispatch.
+
     private Set<String> computeStorageInputs=Set.of();
     private List<String> computeSamplerNames=List.of();
     @FunctionalInterface interface InputResolver { com.mojang.blaze3d.textures.GpuTextureView resolve(String source,boolean sampled); }
@@ -112,7 +111,7 @@ public final class ComputeGraph implements AutoCloseable {
     }
     boolean programsPrepared() { return pendingPrograms.isEmpty(); }
     float programProgress() { return programTotal == 0 ? 1 : (float)(programTotal - pendingPrograms.size()) / programTotal; }
-    /** Compile every pending compute program on the worker pool; render-thread steps then only create pipelines. */
+
     void prewarmPrograms() {
         for (var pass : pendingPrograms) ShaderBinaryCache.runtime().prewarmCompute(pass.name(), StorageShader.decorate(pass.compute().source(), pack, pass.compute()));
     }
@@ -133,7 +132,7 @@ public final class ComputeGraph implements AutoCloseable {
     int imageWidth(String name){return images.get(name).spec.width();}
     boolean hasImage(String name){return images.containsKey(name);}
     int imageHeight(String name){return images.get(name).spec.height();}
-    /** Grow streamed engine data without rewriting descriptor sets still used by queued draws. */
+
     void growImage(String name,int width,int height){
         replaceImage(name,width,height,true);
     }
@@ -159,8 +158,7 @@ public final class ComputeGraph implements AutoCloseable {
         if(width<=0||height<=0||preserve&&(width<spec.width()||height<spec.height())||width>maxImage2D||height>maxImage2D||spec.depth()!=1)throw new IllegalArgumentException("Invalid storage image size");
         var replacement=new Image(name,new NativeShaderPack.StorageImage(spec.format(),width,height,1,spec.persistent(),spec.clearEachFrame(),spec.geometryWrites(),spec.linear()));
         try(var stack=MemoryStack.stackPush()){
-            // The immediately preceding writeToBuffer supplies the full dependency,
-            // including previous readers/writers of the destination image.
+
             var command=commands();var region=VkImageCopy.calloc(1,stack);
             region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
             region.extent().set(spec.width(),spec.height(),1);
@@ -246,7 +244,7 @@ public final class ComputeGraph implements AutoCloseable {
         check(vkCreateDescriptorSetLayout(device.vkDevice(),VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(samplerBindings),null,pointer),"Compute sampler layout");computeSamplerLayout=pointer.get(0);
         if(pack.legacy()!=null){
             var meshBindings=VkDescriptorSetLayoutBinding.calloc(1,stack).binding(0).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            // Minecraft already owns the pipeline's push-descriptor set (set 0).
+
             check(vkCreateDescriptorSetLayout(device.vkDevice(),VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(meshBindings),null,pointer),"Legacy mesh layout");meshLayout=pointer.get(0);
         }
     }
@@ -262,8 +260,7 @@ public final class ComputeGraph implements AutoCloseable {
         if(meshLayout==0)throw new IllegalStateException("Legacy mesh descriptor layout is unavailable");
         if(slice.offset()%4!=0)throw new IllegalStateException("Native vertex buffer slice is not word aligned");
         try(var stack=MemoryStack.stackPush()){
-            // Streaming buffers submit different slices every frame. One descriptor
-            // for their backing buffer avoids allocating a set for every new model.
+
             long aligned=slice.buffer().size()<=meshRangeLimit?0:slice.offset()/meshAlignment*meshAlignment;
             long range=slice.buffer().size()<=meshRangeLimit?slice.buffer().size():slice.length()+slice.offset()-aligned;
             if(range>meshRangeLimit)throw new IllegalStateException("Native mesh exceeds GPU storage-buffer range");
@@ -295,7 +292,7 @@ public final class ComputeGraph implements AutoCloseable {
             var entry=iterator.next();if(!entry.getKey().buffer().isClosed())continue;
             var binding=entry.getValue();iterator.remove();
             device.createCommandEncoder().queueForDestroy(()->{
-                if(closed)return; // The deferred pool destruction owns every remaining set.
+                if(closed)return;
                 try(var stack=MemoryStack.stackPush()){check(vkFreeDescriptorSets(device.vkDevice(),binding.pool().handle,stack.longs(binding.set())),"Retire legacy mesh descriptor");binding.pool().allocated--;}
             });
         }
@@ -312,14 +309,13 @@ public final class ComputeGraph implements AutoCloseable {
             bytes.putFloat(origin==null?0:(float)(next.x-origin.x)).putFloat(origin==null?0:(float)(next.y-origin.y)).putFloat(origin==null?0:(float)(next.z-origin.z)).putFloat(0);
             bytes.putInt(frame).putInt(reset||initial?0:1).putInt(0).putInt(0).flip();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(voxelUniform.slice(),bytes);
-            // The set never changes after its initial write; the native buffer upload owns synchronization.
+
             if(frame==0) {
                 var info=VkDescriptorBufferInfo.calloc(1,stack).buffer(((VulkanGpuBuffer)voxelUniform).vkBuffer()).offset(0).range(48);
                 var write=VkWriteDescriptorSet.calloc(1,stack).sType$Default().dstSet(set).dstBinding(images.size()*2).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(info);
                 vkUpdateDescriptorSets(device.vkDevice(),write,null);
             }
-            // writeToBuffer just emitted a full read/write barrier (VulkanCommandEncoder.memoryBarrier).
-            // No GPU command intervenes before these clears; retain the barrier after them.
+
             for(var entry:images.entrySet()){
                 var image=entry.getValue();boolean engineData=entry.getKey().startsWith("legacy_material_")||entry.getKey().startsWith("lumen_blocks")||entry.getKey().equals("lumen_materials")||entry.getKey().equals("lumen_attributes")||entry.getKey().startsWith("lumen_quad");
                 if((engineData?dataReset:reset)||initial||!image.spec.persistent()||image.spec.clearEachFrame())image.clear(commands(),stack);
@@ -335,14 +331,11 @@ public final class ComputeGraph implements AutoCloseable {
         barrier();
     }
     void dispatch(NativeShaderPack.Compute spec,FrameUniforms uniforms) {
-        // Iris permits a zero viewport scale to disable a compute program in
-        // dimensions where its resources are not used.
+
         if(!spec.renderScale().isEmpty()&&(spec.renderScale().get(0)==0||spec.renderScale().get(1)==0))return;
         var program=programs.get(spec);
         try(var stack=MemoryStack.stackPush()) {
-            // Minecraft's encoder ends every render pass, copy, clear and buffer write with a
-            // full memory barrier, and Lumen's own storage commands end with one too, so no
-            // leading barrier is needed here.
+
             var command=commands();
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,program.pipeline);
             vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,program.pipelineLayout,1,stack.longs(set),null);
@@ -365,19 +358,16 @@ public final class ComputeGraph implements AutoCloseable {
                     if(x>program.maxGroups[0]||y>program.maxGroups[1])throw new IllegalArgumentException("Viewport compute dispatch exceeds GPU limits");
                 }
                 vkCmdDispatch(command,x,y,z);
-                // Iterations only feed each other; graphics and transfers wait for the final full barrier.
+
                 if(iteration+1<spec.iterations())computeBarrier(command,stack);else barrier(command,stack);
             }
         }
-        // Storage bindings may write through aliases/functions; conservatively dirty every bound image.
+
         for(int i=0;i<program.inputNames.length;i++)if(computeStorageInputs.contains(program.inputNames[i]))inputWritten.accept(program.inputs[i].source());
     }
     com.mojang.blaze3d.buffers.GpuBuffer storageBuffer(int binding){return storageBuffers.get(binding);}
     public void barrier(){try(var stack=MemoryStack.stackPush()){barrier(commands(),stack);}}
-    /**
-     * Texture descriptor sets are written once and never updated, then reused while the same
-     * view and sampler objects are bound. Ping-pong targets alternate between a few sets.
-     */
+
     private void bindComputeInputs(Program program,VkCommandBuffer command,MemoryStack stack){
         int count=program.inputNames.length;
         if(count==0)return;if(inputResolver==null)throw new IllegalStateException("Compute texture inputs are unavailable");
@@ -405,7 +395,7 @@ public final class ComputeGraph implements AutoCloseable {
         }catch(RuntimeException e){device.createCommandEncoder().queueForDestroy(()->vkDestroyDescriptorPool(device.vkDevice(),texturePool,null));throw e;}
     }
     private void retireTextureSet(TextureSet retired){device.createCommandEncoder().queueForDestroy(()->vkDestroyDescriptorPool(device.vkDevice(),retired.pool(),null));}
-    /** Full canonical image upload, synchronized on the native queue before consumers. */
+
     public void uploadImage(String name,java.nio.ByteBuffer data) {
         var image=images.get(name);if(image==null)throw new IllegalArgumentException(name);
         long size=(long)image.spec.width()*image.spec.height()*image.spec.depth()*com.mojang.blaze3d.GpuFormat.valueOf(image.spec.format()).blockSize();
@@ -418,12 +408,12 @@ public final class ComputeGraph implements AutoCloseable {
             vkCmdCopyBufferToImage(command,((VulkanGpuBuffer)image.upload).vkBuffer(),image.handle,VK_IMAGE_LAYOUT_GENERAL,region);barrier(command,stack);
         }
     }
-    /** Small dirty ranges avoid uploading the entire legacy material table. */
+
     public void uploadRegion(String name,int x,int y,int z,int width,int height,int depth,java.nio.ByteBuffer data){
         uploadRegions(name,data,List.of(new ImageRegion(x,y,z,width,height,depth,0)));
     }
     public record ImageRegion(int x,int y,int z,int width,int height,int depth,long offset){}
-    /** One staging transfer and image-copy batch for all dirty rows of an image. */
+
     public void uploadRegions(String name,java.nio.ByteBuffer data,List<ImageRegion> regions){
         if(regions.isEmpty())return;
         var image=images.get(name);if(image==null)throw new IllegalArgumentException(name);
@@ -432,11 +422,9 @@ public final class ComputeGraph implements AutoCloseable {
         for(var r:regions)if(r.width<1||r.height<1||r.depth<1||r.x<0||r.y<0||r.z<0||r.x+r.width>image.spec.width()||r.y+r.height>image.spec.height()||r.z+r.depth>image.spec.depth()||r.offset<0||r.offset%stride!=0||r.offset+(long)r.width*r.height*r.depth*stride>bytes)throw new IllegalArgumentException("Invalid image upload region");
         if(image.upload==null||image.upload.size()<bytes){if(image.upload!=null)image.upload.close();image.upload=RenderSystem.getDevice().createBuffer(()->"Lumen material region "+name,com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,bytes);}
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(image.upload.slice(0,bytes),data);
-        // Dirty section eviction can produce thousands of rows. Keep copy metadata
-        // bounded and off LWJGL's small thread-local stack, regardless of scene size.
+
         try(var copies=VkBufferImageCopy.calloc(Math.min(256,regions.size()));var stack=MemoryStack.stackPush()){
-            // Same queue, immediately after writeToBuffer's full barrier. Keep
-            // the trailing barrier for all consumers of the copied image regions.
+
             var command=commands();
             for(int first=0;first<regions.size();first+=copies.capacity()){
                 int count=Math.min(copies.capacity(),regions.size()-first);copies.limit(count);
@@ -448,7 +436,7 @@ public final class ComputeGraph implements AutoCloseable {
     }
     boolean materialPreparationPending(){return legacyMaterials!=null&&legacyMaterials.pending();}
     boolean materialsReady(){return legacyMaterials==null||legacyMaterials.ready();}
-    /** Drain another material batch without advancing temporal inputs or dispatching compute again. */
+
     void prepareMaterials(FrameContext context){if(legacyMaterials!=null&&!legacyMaterials.ready())legacyMaterials.update(this,context,false);}
     public int preparedMaterialSections(){return legacyMaterials==null?0:legacyMaterials.visitedSections;}
     public long materialPreparationNanos(){return legacyMaterials==null?0:legacyMaterials.preparationNanos;}
@@ -457,7 +445,7 @@ public final class ComputeGraph implements AutoCloseable {
     public int residentBlocks(){return blocks==null?0:blocks.residentBlocks;}
     public int scannedBlocks(){return blocks==null?0:blocks.scannedBlocks;}
     public int cachedSections(){return blocks==null?0:blocks.cachedSections;}
-    /** Complete image readback, including depth slices; callback runs after the native submit completes. */
+
     public void readImage(String name,java.util.function.Consumer<java.nio.ByteBuffer> callback) {
         var image=images.get(name);
         if(image==null)throw new IllegalArgumentException("Unknown storage image: "+name);

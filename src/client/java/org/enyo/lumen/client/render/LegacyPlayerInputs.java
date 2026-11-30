@@ -2,7 +2,6 @@ package org.enyo.lumen.client.render;
 
 import net.minecraft.client.Minecraft;
 
-/** Iris exposes survival resources as fractions, with -1 outside survival/adventure. */
 public final class LegacyPlayerInputs {
     private LegacyPlayerInputs(){}
     private static boolean survival(){var client=Minecraft.getInstance();return client.player!=null&&client.gameMode!=null&&client.gameMode.getPlayerMode().isSurvival();}

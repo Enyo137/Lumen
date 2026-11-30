@@ -10,7 +10,6 @@ import org.lwjgl.system.*;
 import org.lwjgl.vulkan.*;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** Device-local driver binaries. Only disk IO runs off the render thread. */
 public final class DriverPipelineCache implements AutoCloseable {
     private static final int LIMIT=256*1024*1024;
     private static final ExecutorService WRITER=Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"Lumen pipeline cache writer");t.setDaemon(true);return t;});
@@ -82,7 +81,7 @@ public final class DriverPipelineCache implements AutoCloseable {
     @Override public void close(){
         if(handle==0)return;
         save();vkDestroyPipelineCache(device.vkDevice(),handle,null);handle=0;
-        // Device shutdown is the last chance to finish the daemon writer's snapshot.
+
         if(lastWrite!=null)try{lastWrite.get(2,TimeUnit.SECONDS);}
         catch(InterruptedException e){Thread.currentThread().interrupt();}
         catch(ExecutionException|TimeoutException ignored){}

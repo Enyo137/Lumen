@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(PlayerModel.class)
 public abstract class PlayerSkinModelMixin {
-    // The function is evaluated per draw, so pack activation after construction is still honoured.
+
     @ModifyArg(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/model/HumanoidModel;<init>(Lnet/minecraft/client/model/geom/ModelPart;Ljava/util/function/Function;)V"))
     private static Function<Identifier, RenderType> lumen$skinRenderType(Function<Identifier, RenderType> original) {

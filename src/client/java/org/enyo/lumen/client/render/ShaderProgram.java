@@ -31,10 +31,7 @@ final class ShaderProgram {
             layout(set=0,binding=0) uniform sampler2D Source;
             void main() { fragColor=textureLod(Source,LumenUV,0.0); }
             """;
-    /**
-     * Exact box reduction of the previous level, as in Iris's area mip shader. A single bilinear
-     * tap only averages correctly for even sizes; odd levels need partial-texel weights.
-     */
+
     static final String MIP_FRAGMENT = """
             #version 450
             layout(location=0) out vec4 fragColor;
@@ -53,7 +50,7 @@ final class ShaderProgram {
                 fragColor=sum/(float(inputSize.x)*float(inputSize.y));
             }
             """;
-    /** Even reductions are one bilinear footprint; clamping also handles a one-texel axis. */
+
     static final String EVEN_MIP_FRAGMENT = """
             #version 450
             layout(location=0) out vec4 fragColor;
@@ -117,7 +114,7 @@ final class ShaderProgram {
     }
 
     private boolean prewarmed;
-    /** Compile both stages on the worker pool, using the exact source Minecraft's device will request. */
+
     void prewarm() {
         if (prewarmed) return;
         prewarmed = true;

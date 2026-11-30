@@ -1,5 +1,7 @@
 # Coverage, shadow preparation, mip demand, and live measurements
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 This follow-up implements the three fixes requested after the Iris review and
 measures allocation and preparation behavior. It preserves the other working-tree
 changes. The broader twenty-item status remains in
@@ -79,7 +81,7 @@ Allocation accounting and counters are opt-in through the vegetation smoke flag.
 CPU render measurements are wall time around that call, not GPU timestamps or
 pure CPU execution time. Interval percentiles are frame intervals. Counter
 denominators include the first frame; interval/allocation samples exclude it.
-The parser in [tools](../tools/summarize-render-measurements.ps1) preserves this
+The parser `tools/summarize-render-measurements.ps1` (removed in e481b02) preserved this
 distinction. [Raw phase measurements](measurements/render-2026-10-22.csv) include
 all 24 phases per run, not only the example below.
 

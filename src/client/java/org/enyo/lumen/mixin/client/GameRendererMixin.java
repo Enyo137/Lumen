@@ -62,7 +62,6 @@ public abstract class GameRendererMixin {
         if (LumenShaderManager.INSTANCE != null) LumenShaderManager.INSTANCE.captureHand(mainRenderTarget);
     }
 
-    // After world rendering and vanilla effects, before depth clear and HUD rendering.
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
     private void lumen$renderNativePack(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
         if (advanceGameTime && minecraft.level != null && minecraft.isGameLoadFinished() && LumenShaderManager.INSTANCE != null) {

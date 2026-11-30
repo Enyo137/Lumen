@@ -93,9 +93,6 @@ final class FrameUniforms implements AutoCloseable {
         uploadPasses();
     }
 
-    // Every distinct (size, pass) record gets an aligned slot in one buffer. All known
-    // slots are uploaded once per frame, so a pass binds a slice instead of issuing its
-    // own buffer write (each write is a staging copy followed by a full barrier).
     private static final int PASS_SLOTS = 512;
     private int passStride;
     private java.nio.ByteBuffer passStaging;
@@ -109,7 +106,7 @@ final class FrameUniforms implements AutoCloseable {
         if (slot == null) {
             slot = passRecords.size() < PASS_SLOTS ? passRecords.size() : PASS_SLOTS;
             if (slot < PASS_SLOTS) { passSlots.put(key, slot); passRecords.add(new int[]{width, height, passIndex}); }
-            // New records and overflow are written immediately; known records were uploaded by update().
+
             try (var stack = MemoryStack.stackPush()) {
                 var data = stack.malloc(32);
                 putPass(data, width, height, passIndex).flip();
@@ -123,13 +120,13 @@ final class FrameUniforms implements AutoCloseable {
                 .putFloat(passIndex).putFloat(frameIndex).putFloat(historyValid ? 1 : 0).putFloat(0);
     }
     private void uploadPasses() {
-        // Window resizes add new sizes; start over before the table fills with stale records.
+
         if (passRecords.size() > PASS_SLOTS * 3 / 4) { passSlots.clear(); passRecords.clear(); }
         if (passRecords.isEmpty()) return;
         int bytes = passRecords.size() * passStride;
         if (passStaging == null || passStaging.capacity() < bytes) {
             if (passStaging != null) org.lwjgl.system.MemoryUtil.memFree(passStaging);
-            // Allocate the bounded table once; calloc initializes all alignment padding.
+
             passStaging = org.lwjgl.system.MemoryUtil.memCalloc(PASS_SLOTS * passStride);
         }
         var data = passStaging.clear();

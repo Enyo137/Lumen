@@ -6,7 +6,6 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
-/** Tangents computed from model positions/UVs before rasterization, including mirrored UVs. */
 public final class BakedTangents {
     private BakedTangents() { }
     public static Vector4f bake(Vector3fc a,Vector3fc b,Vector3fc c,Vector2fc u,Vector2fc v,Vector2fc w) {

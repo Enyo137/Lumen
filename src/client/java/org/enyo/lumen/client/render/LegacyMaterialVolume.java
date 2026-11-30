@@ -9,7 +9,6 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 
-/** Palette-compressed classification covers loaded render-distance sections, not just the voxel volume. */
 public final class LegacyMaterialVolume {
     static final String SECTIONS="legacy_material_sections",CELLS="legacy_material_cells",STATES="legacy_material_states";
     static final int WIDTH=256,HEIGHT=256,SLOTS=4096,CELL_WIDTH=4096;
@@ -72,8 +71,7 @@ public final class LegacyMaterialVolume {
         if(changed||reset){reset();world=context.worldIdentity();}
         ox=origin.x;oy=origin.y;oz=origin.z;tick=context.gameTicks();revision=changes.revision;
         int count=(level.getMaxY()>>4)-oy+1;if(count>HEIGHT)throw new IllegalStateException("Dimension exceeds legacy material section height");
-        // Ordinary camera steps preserve existing pages. Sweep only when starting
-        // a preparation cycle, rather than for every frame of the pending queue.
+
         if(columns.isEmpty()){
         var iterator=cache.entrySet().iterator();while(iterator.hasNext()){
             var entry=iterator.next();int x=SectionPos.x(entry.getKey()),y=SectionPos.y(entry.getKey()),z=SectionPos.z(entry.getKey());
@@ -103,8 +101,7 @@ public final class LegacyMaterialVolume {
         }
         cells.flip();graph.uploadRegions(CELLS,cells,cellCopies);
         if(columns.isEmpty())preparedOnce=true;
-        // The section table is a world-aligned ring. Camera movement does not relocate
-        // or re-upload existing lighting/material data; only changed runs are transferred.
+
         var lookupCopies=new ArrayList<ComputeGraph.ImageRegion>();
         int uploadBytes=dirtyLookup.size()*4;
         if(lookupUpload.capacity()<uploadBytes)lookupUpload=ByteBuffer.allocateDirect(Integer.highestOneBit(uploadBytes-1)<<1).order(ByteOrder.nativeOrder());

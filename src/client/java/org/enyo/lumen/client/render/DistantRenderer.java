@@ -16,7 +16,6 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 
-/** Bounded observed-terrain heightfield fallback, plus external provider geometry. */
 final class DistantRenderer implements AutoCloseable {
     private record Chunk(long version,long generation,List<DistantGeometry.Triangle> triangles) { }
     private final LinkedHashMap<Long,Chunk> cache=new LinkedHashMap<>(64,.75f,true);

@@ -68,7 +68,7 @@ abstract class QuadParticleGeometryMixin {
             renderRotatedQuad(vertices, x, y, z, qx, qy, qz, qw, size, u0, u1, v0, v1, color, light);
             return;
         }
-        // The quad lies in the XY plane. Only the rotated X and Y axes are needed.
+
         float xx = qx * qx, yy = qy * qy, zz = qz * qz, ww = qw * qw;
         float scale = size / (xx + yy + zz + ww);
         float twiceScale = 2 * scale;

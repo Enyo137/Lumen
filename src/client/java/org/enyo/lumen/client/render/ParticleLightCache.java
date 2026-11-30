@@ -6,7 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 
-/** Shares vanilla base light samples among particles in one extraction. */
 public final class ParticleLightCache {
     public static final int UNAVAILABLE = -1;
     private static final int MAX_SAMPLES = 4096;
@@ -38,7 +37,7 @@ public final class ParticleLightCache {
 
         int blockX = Mth.floor(x), blockY = Mth.floor(y), blockZ = Mth.floor(z);
         long key = BlockPos.asLong(blockX, blockY, blockZ);
-        // A packed position cannot represent coordinates beyond these bounds.
+
         if (BlockPos.getX(key) != blockX || BlockPos.getY(key) != blockY || BlockPos.getZ(key) != blockZ) return UNAVAILABLE;
         if (key == cache.lastPosition && cache.lastLight != UNAVAILABLE) return cache.lastLight;
         int light = cache.samples.get(key);

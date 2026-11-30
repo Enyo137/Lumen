@@ -4,9 +4,8 @@ import java.io.IOException;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** First runnable compatibility path: original fullscreen/postprocessing programs. */
 public final class LegacyPostPrograms {
-    // Iris's fullscreen vertices occupy 0..1; ftransform applies this projection.
+
     private static final String FULLSCREEN_PROJECTION="mat4(vec4(2,0,0,0),vec4(0,2,0,0),vec4(0),vec4(-1,-1,0,1))";
     private static final Pattern SAMPLER_DECLARATION=Pattern.compile("\\b(?:layout\\s*+\\([^)]*+\\)\\s*+)?(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*uniform\\s++(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*\\w*(?:sampler|image)\\w*\\s++[^;{}]++;");
     private static final Pattern IDENTIFIER=Pattern.compile("\\b[A-Za-z_][A-Za-z_0-9]*\\b");
@@ -57,7 +56,7 @@ public final class LegacyPostPrograms {
             }
             targets.put(key,new NativeShaderPack.Target(nativeFormat,scale,width,height,false,persistent,mipmaps,LegacyDrawPrograms.clear(directives,key,i==1?List.of(1f,1f,1f,1f):List.of(0f,0f,0f,i==0?1f:0f)),heightScale));
         }
-        // Iris's SDR final pass writes to the normalized presentation framebuffer.
+
         targets.put("legacyFinal",new NativeShaderPack.Target("RGBA8_UNORM",1,0,0,false,false,false,List.of(0f,0f,0f,1f)));
         if(legacy.programs().keySet().stream().noneMatch(name->name.startsWith("gbuffers_")))passes.add(new NativeShaderPack.Pass("legacyScene",VERTEX,COPY,List.of("colortex0"),Map.of("Source",new NativeShaderPack.Input("SceneColor",false))));
         for(String entry:ordered){
@@ -156,16 +155,9 @@ public final class LegacyPostPrograms {
     private static String bridge(LegacyShaderCompiler.Program program,boolean vertex,LegacyExpressions expressions)throws IOException {
         return bridge(program,vertex,expressions,Map.of(),true);
     }
-    /**
-     * Iris stops applying a texture.&lt;stage&gt;.colortexN override once an earlier post pass has
-     * written that buffer. Bliss binds blue noise to colortex6 for its early composites, then
-     * writes bloom into colortex6 and reads it back in composite8-10; overriding those reads
-     * fed red/green noise into the bloom and tinted every dark scene olive.
-     */
+
     static boolean overridden(List<NativeShaderPack.Pass> earlier,String sampler,String type){
-        // Matches Iris's CustomTextureSamplerInterceptor (deactivatedOverrides = colortexN/legacy names
-        // flipped at least once). Only 2D samplers can read the buffer, so 1D/3D overrides that reuse a
-        // colortex name (Photon's 3D noise as colortex0) keep their texture.
+
         if(!type.matches("[iu]?sampler2D"))return false;
         String source=LegacyProgramInputs.fullscreenSource(sampler,type);
         if(source==null||!source.startsWith("colortex"))return false;
@@ -200,7 +192,7 @@ public final class LegacyPostPrograms {
             Map.entry("is_sprinting","((int(lumenLegacyExtras.playerState.x)&4)!=0)"),Map.entry("is_swimming","((int(lumenLegacyExtras.playerState.x)&8)!=0)"),
             Map.entry("is_invisible","((int(lumenLegacyExtras.playerState.x)&16)!=0)"),Map.entry("is_burning","((int(lumenLegacyExtras.playerState.x)&32)!=0)"),
             Map.entry("is_hurt","((int(lumenLegacyExtras.playerState.x)&64)!=0)"),Map.entry("is_alive","((int(lumenLegacyExtras.playerState.x)&128)!=0)"),
-            // Native decoders have already applied the chunk translation to vaPosition.
+
             Map.entry("chunkOffset","vec3(0)"),
             Map.entry("screenBrightness","lumenLegacyExtras.userSettings.x"),Map.entry("hideGUI","(lumenLegacyExtras.userSettings.y>0.5)"),Map.entry("currentPlayerArmor","lumenLegacyExtras.userSettings.z"),
             Map.entry("velocity","length(lumenLegacyCamera.cameraDeltaAndHistory.xyz)"),
@@ -209,7 +201,7 @@ public final class LegacyPostPrograms {
             Map.entry("currentPlayerHunger","lumenLegacyExtras.survivalResources.z"),Map.entry("maxPlayerHunger","20"),
             Map.entry("currentPlayerAir","lumenLegacyExtras.survivalResources.w"),Map.entry("maxPlayerAir","lumenLegacyExtras.playerFlags.x"),Map.entry("maxPlayerArmor","50"),
             Map.entry("firstPersonCamera","(lumenLegacyExtras.playerFlags.y>0.5)"),Map.entry("isSpectator","(lumenLegacyExtras.playerFlags.z>0.5)"),Map.entry("thunderStrength","lumenLegacyExtras.playerFlags.w"),
-            // This optional Bliss input has no Iris binding and retains OpenGL's zero initialization.
+
             Map.entry("Moon_Weather_properties","vec4(0)"),
             Map.entry("blindness","clamp(lumenLegacyEnvironment.potionInfo.w,0.0,1.0)"),Map.entry("eyeBrightness","ivec2(lumenLegacyEnvironment.eyeBrightness.xy*240.0)"),
             Map.entry("skyColor","lumenLegacyWorld.skyColor.rgb"),Map.entry("fogColor","lumenLegacyWorld.fogColor.rgb"),
@@ -236,7 +228,7 @@ public final class LegacyPostPrograms {
             Map.entry("cloudTime","lumenLegacyExtras.playerLook.w"),Map.entry("rainfall","lumenLegacyExtras.playerBody.w"),
             Map.entry("biome","int(lumenLegacyExtras.biomeInputs.x)"),Map.entry("biome_category","int(lumenLegacyExtras.biomeInputs.y)"),
             Map.entry("biome_precipitation","int(lumenLegacyExtras.biomeInputs.z)"),Map.entry("temperature","lumenLegacyExtras.biomeInputs.w"),
-            // Modern fog is always linear; Iris reports GL_LINEAR.
+
             Map.entry("fogMode","9729"),
             Map.entry("modelViewMatrix","lumenLegacyCamera.viewRotation"),Map.entry("projectionMatrix","lumen_legacyProjection(lumenLegacyCamera.projection)"),Map.entry("modelViewMatrixInverse","lumenLegacyCamera.inverseViewRotation"),Map.entry("projectionMatrixInverse","inverse(lumen_legacyProjection(lumenLegacyCamera.projection))"),
             Map.entry("gbufferPreviousProjection","lumen_legacyProjection(lumenLegacyCamera.previousProjection)"),Map.entry("gbufferModelView","lumenLegacyCamera.viewRotation"),
@@ -248,7 +240,7 @@ public final class LegacyPostPrograms {
             aliases.put("lumen_gl_ProjectionMatrix",FULLSCREEN_PROJECTION);
         }
         aliases.putAll(additionalAliases);
-        // Iris's core-profile normalMatrix is the same matrix as compatibility gl_NormalMatrix in each context.
+
         aliases.putIfAbsent("normalMatrix",aliases.get("lumen_gl_NormalMatrix"));
         String source=program.source().replaceAll("layout\\s*\\(std140\\)\\s*uniform\\s+LumenLegacyUniforms\\s*\\{[^}]*};","");
         var samplerDeclarations=SAMPLER_DECLARATION.matcher(source);
@@ -260,8 +252,7 @@ public final class LegacyPostPrograms {
                 vec4 biomeInfo;vec4 heldItems;vec4 potionInfo;vec4 eyeBrightness;vec4 centerDepth;vec4 lightningInfo;vec4 lightningPosition;vec4 dimensionInfo;vec4 visionEffects;vec4 playerInfo;
             } lumenLegacyEnvironment;
             """).append(expressions.declaration()).append(samplerHeader);
-        // Large packs declare many shared uniforms. Scan the authored body once,
-        // rather than traversing it separately for every uniform and draw layout.
+
         var referenced=new HashSet<String>();var identifiers=IDENTIFIER.matcher(source);
         while(identifiers.find())referenced.add(identifiers.group());
         for(String name:new TreeSet<>(program.uniforms().keySet())){
@@ -277,11 +268,10 @@ public final class LegacyPostPrograms {
                 if(defaultValue!=null){header.append(program.uniforms().get(name)).append(' ').append(name).append('=').append(defaultValue).append(";\n");continue;}
                 String type=program.uniforms().get(name);
                 if(!type.matches("bool|int|uint|float|double|[biud]?vec[234]|d?mat[234](?:x[234])?"))throw new IOException("Unsupported unbound uniform type: "+type+" "+name);
-                // OpenGL initializes uniforms that Iris does not supply to zero.
+
                 header.append(type).append(' ').append(name).append('=').append(type).append("(0);\n");continue;
             }
-            // Keep authored uniforms as typed variables. Macro aliases rewrite function
-            // parameters and local variables that intentionally shadow a matrix uniform.
+
             String type=program.uniforms().get(name);
             header.append(type).append(' ').append(name).append('=').append(type).append('(').append(aliases.get(name)).append(");\n");
         }

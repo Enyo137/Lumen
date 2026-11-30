@@ -22,8 +22,6 @@ public class CrowdPreparedFrameMixin implements FrameHolder {
         InstancedPlayers.drawSolid(lumenCrowd$instances);
     }
 
-    // Right after the translucent-model phase (shadows are phase 0): instanced translucent players
-    // join the translucent models, sorted back to front among themselves.
     @Inject(method = "executeTranslucent", at = @At(value = "INVOKE", shift = At.Shift.AFTER, ordinal = 1,
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executePhase(Lnet/minecraft/client/renderer/feature/phase/FeatureRenderPhase;Lnet/minecraft/client/renderer/feature/FeatureFrameContext;)V"))
     private void lumenCrowd$translucent(CallbackInfo ci) {

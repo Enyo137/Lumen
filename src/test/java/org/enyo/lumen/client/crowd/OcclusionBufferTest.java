@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OcclusionBufferTest {
-    /** Camera at the origin looking down +z, 70 degrees vertical, 16:9 (the buffer is 256x144). */
+
     private static OcclusionBuffer view() {
         OcclusionBuffer b = new OcclusionBuffer(256, 144);
         float tanY = (float) Math.tan(Math.toRadians(35)), tanX = tanY * 16f / 9f;
@@ -47,7 +47,6 @@ class OcclusionBufferTest {
         assertEquals(0f, b.coverage());
     }
 
-    /** A box with a centre, rotation and half extents. */
     private record Obb(Vector3f centre, Quaternionf rotation, Vector3f half) {
         float[] corners() {
             float[] c = new float[24];
@@ -60,7 +59,6 @@ class OcclusionBufferTest {
             return c;
         }
 
-        /** Ray from the origin along d: does it enter the box at t < tMax? */
         boolean hits(Vector3f d, float tMax) {
             Quaternionf inv = new Quaternionf(rotation).conjugate();
             Vector3f o = inv.transform(new Vector3f(centre).negate()), dir = inv.transform(new Vector3f(d));
@@ -77,11 +75,6 @@ class OcclusionBufferTest {
         }
     }
 
-    /**
-     * Random crowds of rotated occluder boxes and axis-aligned occludees. Every occludee called
-     * hidden is checked by casting rays to thousands of points on and inside it: each ray must hit
-     * an occluder before it reaches the point. One miss would be a bot wrongly culled.
-     */
     @Test void hiddenIsNeverWrongAgainstRayCasting() {
         Random random = new Random(1234);
         int hiddenSeen = 0, tested = 0;
@@ -105,7 +98,7 @@ class OcclusionBufferTest {
                 if (!b.hidden(x - hx, y - hy, z - hz, x + hx, y + hy, z + hz, 0)) continue;
                 hiddenSeen++;
                 for (int r = 0; r < 3000; r++) {
-                    // Points on the faces (half the samples) and inside the box.
+
                     Vector3f p = new Vector3f(x + (random.nextFloat() * 2 - 1) * hx, y + (random.nextFloat() * 2 - 1) * hy, z + (random.nextFloat() * 2 - 1) * hz);
                     if ((r & 1) == 0) {
                         int axis = random.nextInt(3);
@@ -120,11 +113,10 @@ class OcclusionBufferTest {
                 }
             }
         }
-        // The test must exercise the hidden case, not just pass by calling everything visible.
+
         assertTrue(hiddenSeen > 200, "hidden cases checked: " + hiddenSeen + " of " + tested);
     }
 
-    /** The inner boxes follow exactly the matrix chain vanilla's PoseStack builds for a player. */
     @Test void bodyBoxesMatchVanillaTransforms() {
         float[] out = new float[72];
         Random random = new Random(7);
@@ -151,7 +143,6 @@ class OcclusionBufferTest {
         }
     }
 
-    /** A pose record's part matrix (camera-relative, as PlayerMesh.writePose stores it) in the record layout. */
     private static void writeRecord(Matrix4f m, float[] rec, int at) {
         rec[at] = m.m00(); rec[at + 1] = m.m10(); rec[at + 2] = m.m20(); rec[at + 3] = m.m30();
         rec[at + 4] = m.m01(); rec[at + 5] = m.m11(); rec[at + 6] = m.m21(); rec[at + 7] = m.m31();
@@ -164,7 +155,6 @@ class OcclusionBufferTest {
                 .scale(-0.9375f, -0.9375f, 0.9375f);
     }
 
-    /** Boxes from a stored record are the part cubes placed by that record's matrices, moved by the replay offset. */
     @Test void recordBoxesFollowTheRecord() {
         Random random = new Random(11);
         int slots = PlayerMesh.POSE_PARTS, per = PlayerMesh.PER_PART * 4;
@@ -179,15 +169,11 @@ class OcclusionBufferTest {
             float[][] boxes = {CrowdBodyBoxes.RECORD_BODY, CrowdBodyBoxes.RECORD_HEAD, CrowdBodyBoxes.RECORD_LEG, CrowdBodyBoxes.RECORD_LEG};
             for (int p = 0; p < 4; p++) check(new Matrix4f().translation(dx, dy, dz).mul(parts[p]), boxes[p], out, p * 24);
         }
-        // A part that isn't drawn (zero matrix) gives no box.
+
         java.util.Arrays.fill(rec, 0f);
         assertEquals(0, CrowdBodyBoxes.fromRecord(rec, 0, new int[] {3, 0, -1, -1}, 0, 0, 0, 0f, out, 0));
     }
 
-    /**
-     * Shrunk for view bobbing by e, every box corner is at least e from each face of the unshrunk
-     * box (inside it), for record boxes and formula boxes alike.
-     */
     @Test void erosionKeepsBoxesAtLeastThatFarInside() {
         Random random = new Random(13);
         int per = PlayerMesh.PER_PART * 4;
@@ -196,28 +182,27 @@ class OcclusionBufferTest {
         int[] slot = {0, 1, 2, 3};
         for (int k = 0; k < 200; k++) {
             for (int p = 0; p < 4; p++) writeRecord(randomPart(random), rec, p * per);
-            float e = random.nextFloat() * 0.05f; // record parts are 0.08 blocks thick at the thinnest
+            float e = random.nextFloat() * 0.05f;
             assertEquals(4, CrowdBodyBoxes.fromRecord(rec, 0, slot, 0, 0, 0, 0f, full, 0));
             assertEquals(4, CrowdBodyBoxes.fromRecord(rec, 0, slot, 0, 0, 0, e, shrunk, 0));
             for (int b = 0; b < 4; b++) assertInsideBy(full, shrunk, b * 24, e);
             float body = random.nextFloat() * 360, yaw = random.nextFloat() * 170 - 85, pitch = random.nextFloat() * 180 - 90;
             int n = CrowdBodyBoxes.occluders(1, 0, 2, body, yaw, pitch, true, 0f, full, 0);
             int m = CrowdBodyBoxes.occluders(1, 0, 2, body, yaw, pitch, true, e, shrunk, 0);
-            // The torso is only 0.13 blocks deep: a large shrink drops it (and later boxes move up).
+
             if (n == m) for (int b = 0; b < n; b++) assertInsideBy(full, shrunk, b * 24, e);
         }
-        // Too thin to survive: nothing at all.
+
         assertEquals(0, CrowdBodyBoxes.occluders(0, 0, 0, 0, 0, 0, true, 1f, shrunk, 0));
     }
 
-    /** Box corners 0..7 at {@code at}: corner i has bit 0 = x high, bit 1 = y high, bit 2 = z high in its own frame. */
     private static void assertInsideBy(float[] full, float[] shrunk, int at, float e) {
         Vector3f o = corner(full, at, 0);
         Vector3f[] axes = {corner(full, at, 1).sub(o), corner(full, at, 2).sub(o), corner(full, at, 4).sub(o)};
         for (int i = 0; i < 8; i++) {
             Vector3f q = corner(shrunk, at, i).sub(o);
             for (Vector3f a : axes) {
-                float length = a.length(), t = q.dot(a) / length; // distance along the face normal from the low face
+                float length = a.length(), t = q.dot(a) / length;
                 assertTrue(t >= e - 1e-4f && t <= length - e + 1e-4f, "corner " + i + " is " + t + " of " + length + ", shrink " + e);
             }
         }
@@ -225,7 +210,6 @@ class OcclusionBufferTest {
 
     private static Vector3f corner(float[] c, int at, int i) { return new Vector3f(c[at + i * 3], c[at + i * 3 + 1], c[at + i * 3 + 2]); }
 
-    /** The inner boxes lie inside the real cubes: torso under a 0.25 rad twist, head and legs as posed. */
     @Test void innerBoxesStayInsideTheirCubes() {
         float[][] torsoCube = {{-4, 0, -2}, {4, 12, 2}};
         for (double twist = -0.25; twist <= 0.25; twist += 0.01) {
@@ -233,19 +217,19 @@ class OcclusionBufferTest {
             for (int i = 0; i < 8; i++) {
                 float x = (i & 1) == 0 ? CrowdBodyBoxes.TORSO[0] : CrowdBodyBoxes.TORSO[3];
                 float z = (i & 4) == 0 ? CrowdBodyBoxes.TORSO[2] : CrowdBodyBoxes.TORSO[5];
-                // A point of the inner box, seen in the twisted cube's frame.
+
                 float lx = c * x - s * z, lz = s * x + c * z;
                 assertTrue(lx > torsoCube[0][0] && lx < torsoCube[1][0] && lz > torsoCube[0][2] && lz < torsoCube[1][2], "twist " + twist);
             }
         }
-        // Legs: the two leg cubes (pivots x = +-1.9, y = 12; cube -2..2, 0..12) swung by up to 0.02 rad.
+
         for (double swing = -0.02; swing <= 0.02; swing += 0.005) {
             for (int i = 0; i < 8; i++) {
                 float x = (i & 1) == 0 ? CrowdBodyBoxes.LEGS[0] : CrowdBodyBoxes.LEGS[3];
                 float y = (i & 2) == 0 ? CrowdBodyBoxes.LEGS[1] : CrowdBodyBoxes.LEGS[4];
                 float z = (i & 4) == 0 ? CrowdBodyBoxes.LEGS[2] : CrowdBodyBoxes.LEGS[5];
                 float pivot = x < 0 ? -1.9f : 1.9f;
-                // Into the leg's own frame: undo the pivot and an X rotation by the swing.
+
                 float ly = y - 12, c = (float) Math.cos(swing), s = (float) Math.sin(swing);
                 float yy = c * ly + s * z, zz = -s * ly + c * z;
                 float xx = x - pivot;

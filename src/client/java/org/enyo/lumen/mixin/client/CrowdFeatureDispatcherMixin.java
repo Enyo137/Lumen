@@ -21,7 +21,6 @@ public class CrowdFeatureDispatcherMixin {
         InstancedPlayers.beginPrepare();
     }
 
-    // After every group is prepared, before the shared vertex buffer upload: still outside any pass.
     @Inject(method = "prepareFrameWithContext", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/StagedVertexBuffer;upload()V"))
     private void lumenCrowd$finish(FeatureFrameContext context, SubmitNodeStorage storage, CallbackInfoReturnable<FeatureRenderDispatcher.PreparedFrame> cir) {

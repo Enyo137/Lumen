@@ -7,7 +7,6 @@ import java.util.*;
 import java.security.*;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 
-/** Only mutually exclusive dimension renderers of one selection share this domain. */
 public final class GpuResourceDomain {
     private record TextureKey(Object device,String role,int usage,GpuFormat format,int width,int height,int levels){}
     private final SharedResourcePool<Object,GpuTexture> textures=new SharedResourcePool<>(GpuTexture::close);
@@ -16,7 +15,7 @@ public final class GpuResourceDomain {
     private long reusedBytes;
     private long reusedAssets,reusedMaterials;
     private long requestedTextureBytes;
-    /** Cumulative image payload requested from the API; excludes driver metadata and alignment. */
+
     public long requestedTextureBytes(){return requestedTextureBytes;}
     public long reusedBytes(){return reusedBytes;}
     public long reusedAssets(){return reusedAssets;}

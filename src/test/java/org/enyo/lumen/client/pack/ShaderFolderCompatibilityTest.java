@@ -6,11 +6,9 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Audits actual installed packs without unpacking over or changing their sources. */
 class ShaderFolderCompatibilityTest {
     @Test void installedPacksLoadAndCompileWithoutSourceEdits()throws Exception{
-        // Opt-in: the result depends on which third-party packs are installed, so a plain build
-        // skips it. Run with -PpackAuditDirectory=<shaderpacks folder>.
+
         String audit=System.getProperty("lumen.packAuditDirectory");
         org.junit.jupiter.api.Assumptions.assumeTrue(audit!=null,"Pass -PpackAuditDirectory=<folder> to audit installed packs");
         Path directory=Path.of(audit);
@@ -30,8 +28,7 @@ class ShaderFolderCompatibilityTest {
                         for(var entry:new TreeMap<>(pack.legacy().programs()).entrySet()){
                             String name=entry.getKey();var stage=LegacyShaderCompiler.Stage.forFile(name);
                             String source=entry.getValue().source();
-                            // DH programs compile only while DH renders, through the DH adapter that
-                            // supplies dhMaterialId and the DH macros: DistantHorizonsProgramsTest.
+
                             if(name.startsWith("dh_"))continue;
                             if(stage!=LegacyShaderCompiler.Stage.COMPUTE&&(name.startsWith("gbuffers_")||name.startsWith("shadow.")||name.startsWith("shadow_"))){
                                 try{LegacyPostPrograms.bridge(entry.getValue(),stage==LegacyShaderCompiler.Stage.VERTEX,new LegacyExpressions(pack.legacy().properties()),Map.of("alphaTestRef","0.1","atlasSize","ivec2(1)"),false);}

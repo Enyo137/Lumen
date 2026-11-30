@@ -3,7 +3,7 @@ import java.util.*;
 import java.nio.*;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.*;
-/** Immutable buffers let material IDs share pipelines without overwriting queued draws. */
+
 final class LegacyDrawInputs implements AutoCloseable {
     static final int DYNAMIC=Integer.MIN_VALUE;
     static final String ID="int(lumenLegacyDraw.material.x)";
@@ -15,7 +15,7 @@ final class LegacyDrawInputs implements AutoCloseable {
         var missing=ids.stream().filter(id->!buffers.containsKey(id)).distinct().sorted().toList();
         int alignment=Math.max(1,RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment());
         int stride=(16+alignment-1)/alignment*alignment;
-        // Sealed pages are never appended to or overwritten while queued draws can reference them.
+
         for(int first=0;first<missing.size();first+=256){
             int count=Math.min(256,missing.size()-first);
             var data=ByteBuffer.allocateDirect(count*stride).order(ByteOrder.nativeOrder());

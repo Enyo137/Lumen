@@ -17,17 +17,9 @@ import net.minecraft.util.Mth;
 import org.enyo.lumen.mixin.client.VegetationAtlasAccessor;
 import org.lwjgl.system.MemoryUtil;
 
-/**
- * Switches the block atlas's small-plant mips between vanilla and coverage-corrected in place.
- * Only those sprites change, so a full resource reload (every texture, model and sound, plus every
- * compiled pipeline) was far more work than needed. The upload repeats Minecraft 26.2's own
- * TextureAtlas.uploadInitialContents for just these sprites: each sprite's mips go to a temporary
- * texture, and ANIMATE_SPRITE_BLIT draws them into every atlas mip level with the sprite's padding.
- */
 public final class VegetationAtlasSwap {
     private VegetationAtlasSwap() {}
 
-    /** @return false when the atlas cannot be switched in place, so the caller must reload resources. */
     public static boolean apply(boolean corrected) {
         RenderSystem.assertOnRenderThread();
         if(!(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS) instanceof TextureAtlas atlas))return false;
@@ -38,7 +30,7 @@ public final class VegetationAtlasSwap {
             if(!SmallPlants.sprite(name.getNamespace(),name.getPath()))continue;
             var variants=(VegetationMipVariants)sprite.contents();
             if(variants.lumen$mipVariant(corrected)!=null)targets.add(sprite);
-            // An animated plant sprite was corrected (or not) at load time and has no variants here.
+
             else if(sprite.isAnimated())return false;
         }
         for(var sprite:targets)((VegetationMipVariants)sprite.contents()).lumen$useMipVariant(corrected);

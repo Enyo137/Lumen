@@ -1,5 +1,7 @@
 # Entity, block-entity and first-person hand stages
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Format 2 packs can replace fragments for three independently tagged geometry
 stages. Minecraft still builds and animates the meshes and supplies its native
 vertex transform, textures, depth state, culling and scene-color blending.

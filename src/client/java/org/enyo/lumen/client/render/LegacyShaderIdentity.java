@@ -3,7 +3,7 @@ import java.util.*;
 import java.util.function.Supplier;
 import java.nio.charset.StandardCharsets;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-/** Draw state can differ while shader code stays identical; reuse the native module cache. Thread-safe: sources are also built on the shader compile pool. */
+
 final class LegacyShaderIdentity {
     private static final Map<String,Set<String>> interfaces=new WeakHashMap<>();
     private record Adapted(String input,String output){}
@@ -23,7 +23,7 @@ final class LegacyShaderIdentity {
     static String source(String key,String stage,Supplier<String> adapt){return source(key,stage,null,adapt);}
     static String source(String key,String stage,String input,Supplier<String> adapt){
         synchronized(sources){var cached=sources.computeIfAbsent(key,ignored->new HashMap<>()).get(stage);if(cached!=null&&Objects.equals(cached.input,input))return cached.output;}
-        // Adapt outside the lock; a concurrent duplicate produces the same text.
+
         String output=adapt.get();
         synchronized(sources){sources.computeIfAbsent(key,ignored->new HashMap<>()).put(stage,new Adapted(input,output));}
         return output;

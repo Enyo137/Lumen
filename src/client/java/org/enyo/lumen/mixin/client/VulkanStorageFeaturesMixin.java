@@ -8,11 +8,6 @@ import org.lwjgl.vulkan.*;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Enables every supported shader capability that pack GLSL can request: storage and
- * blending features Lumen needs, plus the optional arithmetic, typeless storage-image
- * and small-type storage features Iris enables on Vulkan. Nothing unsupported is requested.
- */
 @Mixin(VulkanBackend.class)
 public abstract class VulkanStorageFeaturesMixin {
     @WrapOperation(method="createDevice(Ljava/util/Collection;Lcom/mojang/blaze3d/vulkan/VulkanPhysicalDevice;Ljava/util/Set;)Lorg/lwjgl/vulkan/VkDevice;",at=@At(value="INVOKE",target="Lorg/lwjgl/vulkan/VK12;vkCreateDevice(Lorg/lwjgl/vulkan/VkPhysicalDevice;Lorg/lwjgl/vulkan/VkDeviceCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;Lorg/lwjgl/PointerBuffer;)I"))
@@ -40,8 +35,7 @@ public abstract class VulkanStorageFeaturesMixin {
                 enabled.shaderClipDistance(enabled.shaderClipDistance()||supported.shaderClipDistance());
                 enabled.shaderCullDistance(enabled.shaderCullDistance()||supported.shaderCullDistance());
             }
-            // Minecraft already chains the core 1.1/1.2 feature structs for its own requirements;
-            // fill in their optional members rather than adding duplicate structs.
+
             for(var node=VkBaseOutStructure.createSafe(info.pNext());node!=null;node=node.pNext()) {
                 int type=node.sType();long next=node.address();
                 if(type==VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES) {
@@ -62,12 +56,12 @@ public abstract class VulkanStorageFeaturesMixin {
                     target.scalarBlockLayout(target.scalarBlockLayout()||vulkan12.scalarBlockLayout());
                 }
             }
-            // Packs use NV partitioned subgroups on NVIDIA (Alpha Piscium); SPIR-V needs the device extension.
+
             String partitioned=NVShaderSubgroupPartitioned.VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME;
             boolean partitionedSupported=lumen$deviceExtension(physical,partitioned,stack);
             if(partitionedSupported&&!lumen$requested(info,partitioned)) {
                 var requested=info.ppEnabledExtensionNames();int count=requested==null?0:requested.remaining();
-                // Minecraft reads the create info again after vkCreateDevice returns; the list lives with the device.
+
                 var names=org.lwjgl.system.MemoryUtil.memAllocPointer(count+1);
                 for(int i=0;i<count;i++)names.put(i,requested.get(requested.position()+i));
                 names.put(count,org.lwjgl.system.MemoryUtil.memAddress(org.lwjgl.system.MemoryUtil.memUTF8(partitioned)));
@@ -81,7 +75,7 @@ public abstract class VulkanStorageFeaturesMixin {
     private static boolean lumen$deviceExtension(VkPhysicalDevice physical,String name,MemoryStack stack) {
         var count=stack.mallocInt(1);
         VK12.vkEnumerateDeviceExtensionProperties(physical,(java.nio.ByteBuffer)null,count,null);
-        // Drivers list hundreds of extensions; too many for the thread-local stack.
+
         var properties=VkExtensionProperties.malloc(count.get(0));
         try{
             VK12.vkEnumerateDeviceExtensionProperties(physical,(java.nio.ByteBuffer)null,count,properties);

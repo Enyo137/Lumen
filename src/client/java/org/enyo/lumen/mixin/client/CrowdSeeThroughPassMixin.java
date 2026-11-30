@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Player bodies hide see-through name tags behind them: the pipeline swap of {@link NameTagOcclusion}. */
 @Mixin(RenderPass.class)
 public abstract class CrowdSeeThroughPassMixin {
     @ModifyVariable(method = "setPipeline", at = @At("HEAD"), argsOnly = true)

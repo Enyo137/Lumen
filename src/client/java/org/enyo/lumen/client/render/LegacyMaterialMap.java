@@ -5,7 +5,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Resolves original blockstate, item and entity mappings against installed registries. */
 public final class LegacyMaterialMap {
     public record Selector(String block,Map<String,Set<String>> properties){
         public Selector{properties=Map.copyOf(properties);}
@@ -22,7 +21,7 @@ public final class LegacyMaterialMap {
             return new Selector((tag?"%":"")+block,properties);
         }
     }
-    /** Packs are re-read per dimension and on reload; one warning per pack typo per session is enough. */
+
     private static final Set<String> WARNED=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private record Rule(Selector selector,int id){}
     private record TagRule(Identifier tag,int id){}
@@ -42,8 +41,7 @@ public final class LegacyMaterialMap {
                     catch(IllegalArgumentException e){if(WARNED.add("block "+key+" "+selector))org.enyo.lumen.client.LumenClient.LOGGER.warn("Ignoring invalid original block mapping {}: {}",key,selector);}
                 }
                 else if(kind[1].equals("entity")||kind[1].equals("item")){
-                    // Optional mod mappings can contain obsolete or malformed identifiers.
-                    // Iris ignores these entries rather than rejecting the entire pack.
+
                     boolean tag=selector.startsWith("%");String name=tag?selector.substring(1):selector;
                     try{var identifier=Identifier.tryParse(name);if(identifier==null)throw new IllegalArgumentException(selector);
                         if(tag)(kind[1].equals("entity")?entityTags:itemTags).add(new TagRule(identifier,id));
@@ -52,7 +50,7 @@ public final class LegacyMaterialMap {
                 }
             }
         }
-        // Tags resolve to concrete IDs once; exact names keep priority, like state rules over tags.
+
         for(var rule:itemTags){
             var tag=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM,rule.tag());
             for(var item:BuiltInRegistries.ITEM)if(item.builtInRegistryHolder().is(tag))items.putIfAbsent(BuiltInRegistries.ITEM.getKey(item).toString(),rule.id());
@@ -61,7 +59,7 @@ public final class LegacyMaterialMap {
             var tag=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,rule.tag());
             for(var type:BuiltInRegistries.ENTITY_TYPE)if(type.builtInRegistryHolder().is(tag))entities.putIfAbsent(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(),rule.id());
         }
-        // State-specific rules take priority over rules that classify the whole block.
+
         rules.sort(Comparator.comparingInt((Rule rule)->rule.selector.block().startsWith("%")?0:1)
             .thenComparingInt(rule->rule.selector.properties().size()));
         for(var rule:rules){

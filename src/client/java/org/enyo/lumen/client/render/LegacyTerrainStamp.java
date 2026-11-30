@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Source state survives mesh sorting and pack changes; zero denotes an unstamped quad. */
 public final class LegacyTerrainStamp {
     private LegacyTerrainStamp(){}
     private static final class State {

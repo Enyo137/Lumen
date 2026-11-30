@@ -9,7 +9,6 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 
-/** Independent extraction and native animated model submission, including off-camera casters. */
 final class ShadowGeometryRenderer implements AutoCloseable {
     private final RenderBuffers buffers=new RenderBuffers(1);
     private final SubmitNodeStorage storage=new SubmitNodeStorage();
@@ -32,8 +31,7 @@ final class ShadowGeometryRenderer implements AutoCloseable {
             shadow.casterEntities++;
         }
         if(shadow.spec().blockEntities()) {
-            // Match caster intersection bounds; scanning three times this radius visits
-            // nine times as many chunks before rejecting every out-of-range model.
+
             int radius=(int)Math.ceil(shadow.spec().distance()/16)+1,cx=(int)Math.floor(pos.x/16),cz=(int)Math.floor(pos.z/16);
             var dispatcher=c.levelRenderer.blockEntityRenderDispatcher();
             for(int x=cx-radius;x<=cx+radius;x++)for(int z=cz-radius;z<=cz+radius;z++) {

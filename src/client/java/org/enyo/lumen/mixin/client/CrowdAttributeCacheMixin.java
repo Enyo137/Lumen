@@ -9,7 +9,6 @@ import org.enyo.lumen.client.crowd.CrowdAttributeCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
-/** Two-slot cache of attribute instances, used only by name tag extraction (render thread). */
 @Mixin(LivingEntity.class)
 public class CrowdAttributeCacheMixin implements CrowdAttributeCache {
     @Unique private Holder<Attribute> lumenCrowd$keyA, lumenCrowd$keyB;
@@ -20,7 +19,7 @@ public class CrowdAttributeCacheMixin implements CrowdAttributeCache {
         if (attribute == lumenCrowd$keyA) return lumenCrowd$valueA;
         if (attribute == lumenCrowd$keyB) return lumenCrowd$valueB;
         AttributeInstance instance = lookup.call((LivingEntity) (Object) this, attribute);
-        if (instance == null) return null; // not stored by AttributeMap either; look up again next time
+        if (instance == null) return null;
         if (lumenCrowd$keyA == null) { lumenCrowd$keyA = attribute; lumenCrowd$valueA = instance; }
         else if (lumenCrowd$keyB == null) { lumenCrowd$keyB = attribute; lumenCrowd$valueB = instance; }
         return instance;

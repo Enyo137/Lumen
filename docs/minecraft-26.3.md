@@ -1,5 +1,7 @@
 # Minecraft 26.3 port notes
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 The `26.3` branch targets Minecraft 26.3, whose Vulkan backend moved from
 `com.mojang.blaze3d.vulkan` into the renderpearl API (`com.mojang.renderpearl`).
 `master` stays on 26.2. Dependencies: Fabric API 0.161.0+26.3, optional
@@ -56,4 +58,4 @@ programs, keeps translucency replay and disables block-face culling for shadow c
 ## Validation
 
 See the commit history on the `26.3` branch for the smoke suites run against each
-change. Run them with `./gradlew run<Name>Smoke` (logs in `run-<name>-smoke/logs`).
+change. The `run<Name>Smoke` tasks were removed in e481b02; check out an earlier commit to run them.

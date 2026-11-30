@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** The renderer's own name display (name tag and, for players, the score line), for replayed crowd players. */
 @Mixin(EntityRenderer.class)
 public interface CrowdEntityRendererAccess {
     @Invoker("submitNameDisplay")

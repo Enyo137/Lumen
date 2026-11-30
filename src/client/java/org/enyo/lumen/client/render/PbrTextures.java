@@ -12,7 +12,6 @@ import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.PbrAtlasAccessor;
 
-/** Companion images use the actual stitched albedo rectangles, never atlas-order IDs. */
 public final class PbrTextures implements AutoCloseable {
     private static final long BUDGET = 512L * 1024 * 1024;
     private final NativeShaderPack pack;
@@ -41,8 +40,7 @@ public final class PbrTextures implements AutoCloseable {
             if(!loadedQueued){loadedQueued=true;request(TextureAtlas.LOCATION_BLOCKS,blocks);new HashMap<>(((org.enyo.lumen.mixin.client.TextureManagerAccessor)Minecraft.getInstance().getTextureManager()).lumen$loadedTextures()).forEach(this::request);}
             if(!preparation.isEmpty()){
                 var next=preparation.removeFirst();queued.remove(next.view);
-                // A registered texture can release or replace its view after enqueue.
-                // Draw-time requests will prepare the replacement once it exists.
+
                 if(view(next.texture)==next.view&&!next.view.isClosed())prepare(next.source,next.texture);
             }
             if(preparation.isEmpty())initiallyPrepared=true;
@@ -74,7 +72,7 @@ public final class PbrTextures implements AutoCloseable {
                             if(images==null){checkBudget(source,width,height,cost);images=new Images(width,height);}
                             int w = sprite.contents().width(), h = sprite.contents().height();
                             validateAspect(normal,w,h,id,sprite.contents().isAnimated()); validateAspect(specular,w,h,id,sprite.contents().isAnimated());
-                            // getX/getY include the mip gutter. UV0 identifies the actual image interior.
+
                             int x = Math.round(sprite.getU0()*width), y = Math.round(sprite.getV0()*height);
                             paint(images,x,y,w,h,material == null ? 0 : material.id(),normal,specular);
                             int padding=x-sprite.getX();pad(images.ids,x,y,w,h,padding);pad(images.normal,x,y,w,h,padding);pad(images.specular,x,y,w,h,padding);
@@ -107,7 +105,7 @@ public final class PbrTextures implements AutoCloseable {
     }
     private NativeImage image(Identifier source, String asset, String suffix) throws IOException {
         if (asset != null) {
-            // Caller owns the decoded image. Pack bytes are immutable and already size-validated.
+
             return NativeImage.read(new ByteArrayInputStream(pack.textures().get(asset).png()));
         }
         if (!pack.materials().resourceTextures()) return null;
@@ -180,7 +178,7 @@ public final class PbrTextures implements AutoCloseable {
         pass.bindTexture("LumenMaterialTexture",material.id.view,sampler);
         var filtered=RenderSystem.getSamplerCache().getClampToEdge(pack.materials().linear()?FilterMode.LINEAR:FilterMode.NEAREST,material.normal.view.mipLevels()>1);
         pass.bindTexture("LumenNormalTexture",material.normal.view,filtered);
-        // LabPBR's metal/porosity/emission categories must not become invented values.
+
         var specular=pack.materials().textureFormat().equals("labpbr")?RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST,material.specular.view.mipLevels()>1):filtered;
         pass.bindTexture("LumenSpecularTexture",material.specular.view,specular);
     }
@@ -189,7 +187,7 @@ public final class PbrTextures implements AutoCloseable {
         var material=maps.getOrDefault(blockAtlas,fallback);if(material==null)throw new IllegalStateException("PBR atlas is not initialized");
         return source.equals("NormalAtlas")?material.normal.view:material.specular.view;
     }
-    /** Diagnostic GPU readback paired with the exact native animation frame uploaded. */
+
     public void readAnimatedSample(Identifier sprite,java.util.function.BiConsumer<PbrAnimationClock.Frame,Throwable> callback) {
         var animation=animations.stream().filter(a->a.sprite.name().equals(sprite)).findFirst().orElseThrow(()->new IllegalStateException("Animated companions absent: "+sprite));
         var frame=animation.previous;var remaining=new java.util.concurrent.atomic.AtomicInteger();var error=new java.util.concurrent.atomic.AtomicReference<Throwable>();
@@ -242,7 +240,7 @@ public final class PbrTextures implements AutoCloseable {
             if(px<x||px>=x+w||py<y||py>=y+h)image.setPixel(px,py,image.getPixel(Math.clamp(px,x,x+w-1),Math.clamp(py,y,y+h-1)));
     }
     private final class Animation implements AutoCloseable {
-        // At most one working chain and one gutter chain per companion, independent of frame count.
+
         final java.util.Map<Image,NativeImage[]> mipScratch=new java.util.IdentityHashMap<>(),paddingScratch=new java.util.IdentityHashMap<>();
         final java.util.Map<Image,PbrAnimationClock.Frame> drawn=new java.util.IdentityHashMap<>();
         long scratchBytes;

@@ -11,7 +11,6 @@ import org.lwjgl.util.shaderc.Shaderc;
 import org.lwjgl.vulkan.*;
 import static org.lwjgl.vulkan.VK12.*;
 
-/** Links all authored graphics stages against one native descriptor layout. */
 public final class LumenGraphicsCompiler {
     public record Extra(LegacyShaderCompiler.Stage stage,long module) { }
     private static final Map<RenderPipeline,List<Extra>> PENDING=new IdentityHashMap<>();
@@ -58,7 +57,7 @@ public final class LumenGraphicsCompiler {
             var attributes=new ArrayList<String>();for(var format:pipeline.getVertexFormatBindings())if(format!=null)for(var attribute:format.getElements())attributes.add(attribute.name());
             vertex.rebind(attributes,entries);LumenVertexInputs.byFormatIndex(vertex,attributes);
             for(int i=1;i<chain.size();i++)chain.get(i).rebind(chain.get(i).inputs().stream().map(SpvVariable::name).toList(),entries);
-            // Correct matrices, arrays and interface blocks after the native scalar-location rebinder.
+
             var restoreVertex=LumenStageInterfaces.keepVertexOutputs(vertex);
             try{
                 LumenStageInterfaces.link(chain,sources.stream().map(LegacyGraphicsStages.Source::stage).toList());

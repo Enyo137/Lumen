@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Pipeline (shader) compiles on the render thread, a classic first-time-seen stutter, for {@link StutterDiagnostics}. */
 @Mixin(VulkanDevice.class)
 public abstract class StutterEventsMixin {
     @Inject(method = "compilePipeline", at = @At("HEAD"))

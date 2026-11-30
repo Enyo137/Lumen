@@ -17,7 +17,7 @@ public abstract class FeatureStageMixin {
         if (!GeometryHooks.hasSubmissions()) {
             original.call(renderer, context, submits); return;
         }
-        // Keep each stage's consecutive submits together, retaining native item/glint ordering.
+
         for (int start = 0; start < submits.size();) {
             var stage = GeometryHooks.scope(submits.get(start));
             int end = start + 1;

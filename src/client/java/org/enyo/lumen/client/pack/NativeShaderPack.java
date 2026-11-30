@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Immutable programs/resources; no pack file handles survive loading. */
 public record NativeShaderPack(String fileName, String name, int formatVersion,
         Map<String, Target> targets, Map<String, Texture> textures, List<Pass> passes,
         String presentation, Map<String, Option> options, Map<String, Map<String, String>> profiles,
@@ -44,17 +43,16 @@ public record NativeShaderPack(String fileName, String name, int formatVersion,
     public String vertexSource() { return passes.getLast().vertexSource(); }
     public String fragmentSource() { return passes.getLast().fragmentSource(); }
 
-    /** Additional terrain outputs; location zero remains Minecraft's scene color. */
     public record Terrain(String fragmentSource, List<String> outputs, Set<String> layers,String vertexSource) {
         public Terrain { outputs = List.copyOf(outputs); layers = Set.copyOf(layers); }
         public Terrain(String fragmentSource,List<String> outputs,Set<String> layers){this(fragmentSource,outputs,layers,null);}
     }
-    /** Entity, blockEntity and hand programs retain Minecraft's native vertex transform. */
+
     public record Geometry(String fragmentSource, List<String> outputs,String vertexSource) {
         public Geometry { outputs = List.copyOf(outputs); }
         public Geometry(String fragmentSource,List<String> outputs){this(fragmentSource,outputs,null);}
     }
-    /** Color accumulation and an optional independent nearest-surface replay. */
+
     public record Translucent(Geometry accumulation, Geometry surface, Map<String,String> blends, boolean sceneWrite,int surfaceLayers) {
         public Translucent { blends = Map.copyOf(blends); }
         public Translucent(Geometry accumulation,Geometry surface,Map<String,String> blends,boolean sceneWrite){this(accumulation,surface,blends,sceneWrite,1);}

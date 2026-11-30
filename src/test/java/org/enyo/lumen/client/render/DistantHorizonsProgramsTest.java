@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** The installed packs' DH programs, translated for DH's Vulkan LOD buffers, compile and link like Iris's. */
 class DistantHorizonsProgramsTest {
     private static final Path DOWNLOADS=Path.of(System.getProperty("user.home"),"Downloads");
     private static final Path MODRINTH=Path.of(System.getProperty("user.home"),"AppData/Roaming/ModrinthApp/profiles/1.21.8/shaderpacks");
@@ -47,12 +46,11 @@ class DistantHorizonsProgramsTest {
                 }
             }
         }
-        // Composites now read real LOD depth instead of an always-empty texture.
+
         var sources=pack.passes().stream().flatMap(pass->pass.inputs().values().stream()).map(NativeShaderPack.Input::source).collect(Collectors.toSet());
         assertTrue(sources.contains("DistantDepth")||sources.contains("DistantOpaqueDepth"),"No pass samples dhDepthTex: "+sources);
     }
 
-    /** DISTANT_HORIZONS also enables LOD blending in every composite and gbuffer program. */
     @ParameterizedTest
     @ValueSource(strings={"Solas Shader V3.7b","ComplementaryReimagined_r5.9.3.zip","Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip"})
     void distantHorizonsBranchesOfOtherProgramsCompile(String name)throws Exception{

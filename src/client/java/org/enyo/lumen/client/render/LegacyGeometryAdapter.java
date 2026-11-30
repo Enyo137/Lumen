@@ -6,10 +6,9 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.enyo.lumen.client.pack.*;
 
-/** Runs the original vertex main after native decoding, preserving waving and shadow distortion. */
 public final class LegacyGeometryAdapter {
     private LegacyGeometryAdapter(){}
-    /** Pose-transformed entity, block-entity, hand and particle vertices keep the original main. */
+
     public static String geometryVertex(String nativeSource,LegacyShaderCompiler.Program vertex,LegacyShaderCompiler.Program fragment,
             VertexFormat format,boolean block,boolean shadow,int materialId,LegacyExpressions expressions,Map<String,String> uniforms)throws IOException{
         var aliases=new HashMap<>(uniforms);
@@ -43,8 +42,7 @@ public final class LegacyGeometryAdapter {
                 case "mc_midTexCoord"->type.equals("vec4")?"vec4(q.midUV,0,1)":type.equals("vec3")?"vec3(q.midUV,0)":"q.midUV";
                 case "at_tangent"->"q.tangent";
                 case "at_midBlock"->type.equals("vec4")?"vec4((floor(q.center-q.normal*0.001)+0.5-"+(cloud?"lumen_cloudVertex()":"Position")+")*64.0,0)":"(floor(q.center-q.normal*0.001)+0.5-"+(cloud?"lumen_cloudVertex()":"Position")+")*64.0";
-                // Iris leaves generic attributes without a provider at OpenGL's
-                // default value. Camera movement remains in the frame matrices.
+
                 default->type.equals("vec4")?"vec4(0,0,0,1)":type+"(0)";
             };
             setup.append(name).append('=').append(type).append('(').append(value).append(");\n");
@@ -69,12 +67,7 @@ public final class LegacyGeometryAdapter {
             attributes+pruneVaryings(original,fragment.source())+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+
             (shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
     }
-    /**
-     * Unit-cube corners of each cloud face (bottom, top, north, south, west, east; four each), the same
-     * order as vanilla's cloud shader. Lumen carries its own copy: 26.2's rendertype_clouds.vsh holds a
-     * vertices[] array while 26.3's clouds.vsh replaced it with a vertex(int) function, so neither name
-     * can be relied on.
-     */
+
     private static final String CLOUD_CORNERS="""
         const vec3 lumen_cloudCorners[24]=vec3[24](
             vec3(1,0,0),vec3(1,0,1),vec3(0,0,1),vec3(0,0,0), vec3(0,1,0),vec3(0,1,1),vec3(1,1,1),vec3(1,1,0),
@@ -99,7 +92,7 @@ public final class LegacyGeometryAdapter {
             return LumenQuadAttributes(n,vec4(t,1),vec2(0),center);
         }
         """;
-    /** Original DRAWBUFFERS refer to logical buffers; native attachment zero is presentation color. */
+
     public static String fragment(LegacyShaderCompiler.Program fragment,LegacyExpressions expressions,Map<String,String> uniforms,
             List<Integer> attachments,boolean shadow)throws IOException{
         String source=LegacyPostPrograms.bridge(fragment,false,expressions,uniforms,false);
@@ -117,8 +110,7 @@ public final class LegacyGeometryAdapter {
         var result=new StringBuffer();String presentation=null;var used=new HashSet<Integer>();
         while(outputs.find()){
             int index=Integer.parseInt(outputs.group(1));
-            // OpenGL routes outputs beyond the active draw-buffer list to GL_NONE.
-            // Keep a private variable so reads and writes in the authored program still work.
+
             if(index>=fragment.drawBuffers().size()){
                 outputs.appendReplacement(result,outputs.group(2)+" "+outputs.group(3)+";");
                 continue;
@@ -132,7 +124,7 @@ public final class LegacyGeometryAdapter {
         source=source.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)","void lumen_original_main()");
         var initialization=new StringBuilder();
         if(writesDepth)initialization.append("gl_FragDepth=1.0-gl_FragCoord.z;");
-        // Native reflection requires consecutive locations. Pipelines must mask writes to these unused targets.
+
         for(int i=0;i<attachments.size();i++)if(!used.contains(i)){
             String name="lumen_legacyUnused"+i;
             source+="\nlayout(location="+(i+(sceneOutput?1:0))+") out vec4 "+name+";\n";
@@ -148,7 +140,7 @@ public final class LegacyGeometryAdapter {
         String modelView=shadow?uniforms.getOrDefault("shadowModelView","lumenLegacyExtras.shadowView"):
             "(inverse(lumenLegacyCamera.projection)*"+(sodium?"u_ProjectionMatrix*u_ModelViewMatrix":"ProjMat*ModelViewMat")+")";
         String projection=shadow?uniforms.getOrDefault("shadowProjection","lumenLegacyExtras.shadowProjection"):"lumen_legacyProjection(lumenLegacyCamera.projection)";
-        // The live chunk draw owns the exact view transform, including native/Sodium state.
+
         if(!shadow){aliases.put("gbufferModelView",modelView);aliases.put("gbufferModelViewInverse","inverse("+modelView+")");aliases.put("gbufferProjection",projection);aliases.put("gbufferProjectionInverse","inverse("+projection+")");}
         aliases.put("lumen_gl_ModelViewMatrix",modelView);aliases.put("lumen_gl_ProjectionMatrix",projection);
         aliases.put("lumen_gl_ModelViewProjectionMatrix","("+projection+"*"+modelView+")");aliases.put("lumen_gl_NormalMatrix","transpose(inverse(mat3("+modelView+")))");
@@ -182,8 +174,7 @@ public final class LegacyGeometryAdapter {
         String blockCenter="(floor("+center+"+fract(lumenLegacyCamera.cameraPositionLow.xyz)-q.normal*0.001)+0.5-fract(lumenLegacyCamera.cameraPositionLow.xyz))";
         if(centerNeeded)setup.append("vec3 lumen_originalCenter=").append(blockCenter).append(";\n");
         if(materialLookup!=null&&materialLookup.contains("bool lumen_originalKelp(")){
-            // Source-water surfaces stop at 8/9 of a block when exposed to air.
-            // Crossed kelp quads otherwise reach the block ceiling and pierce that surface.
+
             setup.append("if(!lumen_fluid&&lumen_originalKelp(lumen_quadState())&&lumen_originalFluidMaterial(lumen_originalCenter)>=0&&lumen_originalPackedMaterial(lumen_originalCenter+vec3(0,1,0))!=0xffffffffu&&lumen_originalFluidMaterial(lumen_originalCenter+vec3(0,1,0))<0){lumen_legacyVertex.y=min(lumen_legacyVertex.y,lumen_originalCenter.y+8.0/9.0-0.5-0.001);}\n");
         }
         if(materialLookup!=null){
@@ -199,9 +190,7 @@ public final class LegacyGeometryAdapter {
         if(vertex.attributes().containsKey("mc_midTexCoord"))setup.append("mc_midTexCoord=").append(vertex.attributes().get("mc_midTexCoord")).append("(q.midUV").append(vertex.attributes().get("mc_midTexCoord").equals("vec4")?",0,1":vertex.attributes().get("mc_midTexCoord").equals("vec3")?",0":"").append(");\n");
         if(vertex.attributes().containsKey("at_tangent"))setup.append("at_tangent=").append(vertex.attributes().get("at_tangent")).append("(q.tangent);\n");
         if(vertex.attributes().containsKey("mc_Entity")){
-            // A quad centroid is not a source block position (crossed plants, inset
-            // faces and random model offsets can put it in a neighbouring block).
-            // Never borrow a neighbour's animation/material ID for an unstamped mesh.
+
             String blockMaterial="-1";
             if(materialLookup.contains("int lumen_originalStateMaterial(")){
                 setup.append("uint lumen_sourceState=lumen_quadState();\n");
@@ -211,15 +200,12 @@ public final class LegacyGeometryAdapter {
         }
         return decoded+"\n"+mesh+"\nvec4 lumen_legacyVertex,lumen_legacyColor,lumen_legacyUV,lumen_legacyLight;vec3 lumen_legacyNormal;\n"+attributes+original+"\n"+(materialLookup==null?"":materialLookup)+"\nvoid main(){"+setup+"lumen_original_main();gl_Position.z="+(shadow?"(gl_Position.w+gl_Position.z)":"(gl_Position.w-gl_Position.z)")+"*0.5;}\n";
     }
-    /** Distant Horizons' Blaze3D LOD vertex; attribute names are Lumen's, so authored identifiers cannot collide. */
+
     public static final VertexFormat DISTANT_HORIZONS_FORMAT=VertexFormat.builder(0).addAttribute("lumen_dhPosition",com.mojang.blaze3d.GpuFormat.RGB16_UINT)
         .addAttribute("lumen_dhMeta",com.mojang.blaze3d.GpuFormat.R16_UINT).addAttribute("lumen_dhColor",com.mojang.blaze3d.GpuFormat.RGBA8_UNORM)
         .addAttribute("lumen_dhMaterial",com.mojang.blaze3d.GpuFormat.R8_UINT).addAttribute("lumen_dhNormal",com.mojang.blaze3d.GpuFormat.R8_UINT)
         .addAttribute("lumen_dhTile",com.mojang.blaze3d.GpuFormat.R16_UINT).build();
-    /**
-     * Iris's dh_terrain vertex ABI: camera-relative gl_Vertex, LOD color, face normal, 0..1 light coordinates
-     * with identity texture matrices, and dhMaterialId. The view is the gbuffer view; the projection is dhProjection.
-     */
+
     public static String distantVertex(LegacyShaderCompiler.Program vertex,LegacyShaderCompiler.Program fragment,LegacyExpressions expressions,Map<String,String> uniforms)throws IOException{
         var aliases=new HashMap<>(uniforms);
         String modelView="lumenLegacyCamera.viewRotation",projection="lumenLegacyExtras.dhProjection";
@@ -231,13 +217,13 @@ public final class LegacyGeometryAdapter {
         original=original.replaceAll("\\bin\\s+(?:vec4|vec3)\\s+lumen_legacy(?:Vertex|Color|Normal|UV|Light)\\s*;","");
         original=original.replaceFirst("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)","void lumen_original_main()");
         original=original.replaceAll("\\bout\\s+gl_PerVertex\\s*\\{\\s*vec4\\s+gl_Position\\s*;\\s*\\}\\s*;","");
-        // Iris supplies DH light coordinates in 0..1 and replaces both texture matrices with identity.
+
         original=original.replace("mat4[2](mat4(1),mat4(vec4(1.0/256,0,0,0),vec4(0,1.0/256,0,0),vec4(0,0,1,0),vec4(0,0,0,1)))","mat4[2](mat4(1),mat4(1))");
         var attributes=new StringBuilder();
         for(var attribute:new TreeMap<>(vertex.attributes()).entrySet()){
             String name=attribute.getKey(),type=attribute.getValue();
             original=original.replaceAll("(?:layout\\s*\\([^)]*\\)\\s*)?\\bin\\s+"+Pattern.quote(type)+"\\s+"+Pattern.quote(name)+"\\s*;","");
-            // Iris binds no other attributes for DH; OpenGL then reads its default.
+
             attributes.append(type).append(' ').append(name).append('=').append(type.equals("vec4")?"vec4(0,0,0,1)":type+"(0)").append(';');
         }
         return """
@@ -262,7 +248,7 @@ public final class LegacyGeometryAdapter {
             }
             """;
     }
-    /** Native linker compacts locations, so only fragment-consumed varyings remain outputs. */
+
     private static String isolateNativeConstants(String original,String nativeSource){
         var declarations=Pattern.compile("\\bconst\\s+\\w+\\s+(\\w+)\\s*=").matcher(nativeSource);
         while(declarations.find()){
@@ -289,8 +275,7 @@ public final class LegacyGeometryAdapter {
         var defaults=new StringBuilder();var initializers=new StringBuilder();
         var required=Pattern.compile("(?m)(?:^|(?<=;))\\h*(?:layout\\s*\\([^)]*\\)\\s*)?((?:flat\\s+|smooth\\s+|noperspective\\s+)?)in\\s+(\\w+)\\s+([^;{}]+);").matcher(fragment);
         while(required.find())for(String variable:required.group(3).split(","))if(supplied.add(variable.strip())){
-            // Iris repairs active inputs omitted by a preceding stage with a
-            // typed zero initializer. Preserve interpolation qualifiers too.
+
             String name=variable.strip();
             if(!name.matches("\\w+"))throw new IllegalArgumentException("Cannot repair missing original varying declaration: "+name);
             defaults.append(required.group(1)).append("out ").append(required.group(2)).append(' ').append(name).append(";\n");
@@ -304,8 +289,7 @@ public final class LegacyGeometryAdapter {
             output.appendReplacement(result,java.util.regex.Matcher.quoteReplacement(replacement.toString()));
         }output.appendTail(result);
         String linked=result.toString();
-        // EmitVertex makes geometry outputs undefined for the following vertex.
-        // Initialize missing inputs at every emission, including helper functions.
+
         if(geometry)linked=linked.replaceAll("\\bEmitVertex\\s*\\(\\s*\\)\\s*;",java.util.regex.Matcher.quoteReplacement("{"+initializers+"EmitVertex();}"));
         linked=linked.replaceFirst("\\bvoid\\s+(?:lumen_original_main|main)\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{","$0"+initializers);
         if(linked.startsWith("#version")){int newline=linked.indexOf('\n');return linked.substring(0,newline+1)+defaults+linked.substring(newline+1);}

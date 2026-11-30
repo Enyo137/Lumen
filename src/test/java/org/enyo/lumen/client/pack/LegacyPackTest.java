@@ -211,4 +211,3 @@ class LegacyPackTest {
         assertFalse(pack.passes().isEmpty());assertTrue(pack.legacy().runtimeBlockers().isEmpty());
     }
 }
-

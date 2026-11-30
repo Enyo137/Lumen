@@ -25,7 +25,7 @@ abstract class FeatureBatchingMixin {
             "Lnet/minecraft/client/renderer/rendertype/RenderType;sortOnUpload()Z"), cancellable = true)
     private void lumen$consolidateAdjacent(RenderType type, CallbackInfoReturnable<StagedVertexBuffer.Draw> info,
                                            @Local PreparedRenderType prepared) {
-        // Extending an earlier draw could move vertices before an intervening draw.
+
         if (!FeatureBatching.ENABLED || lastDraw == null || lastDraw != draws.getLast()
                 || type.sortOnUpload() || lastRenderType.sortOnUpload() || !type.canConsolidateConsecutiveGeometry()) return;
         var previous = (RenderTypeStageAccess) lastRenderType;

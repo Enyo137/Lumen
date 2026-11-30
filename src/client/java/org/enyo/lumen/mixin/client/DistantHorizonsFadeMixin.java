@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** DH skips its vanilla-terrain fade for Iris packs; it would composite into Minecraft's color under Lumen too. */
 @Pseudo
 @Mixin(targets = "com.seibel.distanthorizons.core.api.internal.ClientApi", remap = false)
 public abstract class DistantHorizonsFadeMixin {

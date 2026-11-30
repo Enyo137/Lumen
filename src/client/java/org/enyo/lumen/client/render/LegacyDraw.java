@@ -10,7 +10,6 @@ import java.util.*;
 import java.util.regex.*;
 import org.enyo.lumen.client.pack.*;
 
-/** Live legacy draw ABI. Native pack factories delegate here only for original programs. */
 final class LegacyDraw {
     final NativeShaderPack pack;
     final String name;
@@ -62,7 +61,7 @@ final class LegacyDraw {
         case "CONSTANT_COLOR"->32769;case "ONE_MINUS_CONSTANT_COLOR"->32770;case "CONSTANT_ALPHA"->32771;case "ONE_MINUS_CONSTANT_ALPHA"->32772;
         default->throw new IllegalArgumentException("Unsupported blend factor: "+factor);
     };}
-    /** Native decoding keeps its defines; already-preprocessed pack code keeps its identifiers. */
+
     static String isolateNativeDefines(String source,Set<String> names,boolean vertexStage){
         if(names.isEmpty())return source;
         String directives=new TreeSet<>(names).stream().map(name->"#undef "+name+"\n").reduce("",String::concat);
@@ -74,7 +73,7 @@ final class LegacyDraw {
     private boolean boatMask(){return !shadow&&name.equals("gbuffers_water")&&pack.images().containsKey(BoatWaterMask.IMAGE)&&!(BoatWaterMask.debugDisableCutout&&net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment());}
     Set<String> inputs(){
         var result=new HashSet<>(fragment.varyings().keySet());
-        // SPIR-V reflects interface blocks by block type, rather than by their instance name.
+
         var blocks=Pattern.compile("\\bin\\s+(\\w+)\\s*\\{").matcher(fragment.source());
         while(blocks.find())result.add(blocks.group(1));
         if(entityOverlay())result.add("lumen_legacyEntityOverlay");if(boatMask())result.add("lumen_waterMaskSurface");return result;
@@ -84,7 +83,7 @@ final class LegacyDraw {
         var existing=new HashSet<String>();original.getBindGroupLayouts().forEach(layout->existing.addAll(layout.getSamplers()));
         bindings(builder,existing);
     }
-    /** {@code existing} samplers are already declared by the native pipeline's own layouts. */
+
     void bindings(BindGroupLayout.Builder builder,Set<String> existing){
         builder.withUniform("LumenLegacyFrame",UniformType.UNIFORM_BUFFER);
         if(materialId==LegacyDrawInputs.DYNAMIC)builder.withUniform("LumenDrawMaterial",UniformType.UNIFORM_BUFFER);
@@ -112,7 +111,7 @@ final class LegacyDraw {
         while(duplicates.find())duplicates.appendReplacement(result,Matcher.quoteReplacement(unique.add(duplicates.group(1))?duplicates.group():""));duplicates.appendTail(result);source=result.toString();
         return source;
     }
-    /** Preserve a local color named like a global sampler, including its initializer's outer lookup. */
+
     static String isolateSamplerLocals(String source,Set<String> samplerNames){
         int serial=0;
         for(String sampler:new TreeSet<>(samplerNames)){
@@ -159,7 +158,7 @@ final class LegacyDraw {
             if(materialId==LegacyDrawInputs.DYNAMIC)source=insert(source,LegacyDrawInputs.GLSL);
             if(entityOverlay())source=insert(source,"in vec4 lumen_legacyEntityOverlay;\n");
             source=renameSamplers(source,false);
-            // atlasSize may be present even in a program that doesn't declare gtexture.
+
             if((fragment.uniforms().containsKey("atlasSize"))&&!Pattern.compile("uniform\\s+sampler2D\\s+"+(sodium?"u_BlockTex":"Sampler0")+"\\s*;").matcher(source).find())source=insert(source,"uniform sampler2D "+(sodium?"u_BlockTex":"Sampler0")+";\n");
             String alpha=pack.legacy().properties().getOrDefault("alphaTest."+name,org.enyo.lumen.client.pack.LegacyDrawPrograms.defaultAlphaTest(name));
             if(Boolean.parseBoolean(fragment.directives().getOrDefault("legacyAlphaTest","true"))&&alpha!=null&&!alpha.strip().equalsIgnoreCase("off")&&!alpha.strip().equalsIgnoreCase("false")){
@@ -188,7 +187,7 @@ final class LegacyDraw {
                 source=source.substring(0,main)+"lumen_legacyEntityOverlay=vec4(LumenGeometryOverlay.rgb,1.0-LumenGeometryOverlay.a);\n"+source.substring(main);
             }
             source=renameSamplers(source,true);
-            // Native vertex programs do not necessarily declare their fragment albedo sampler.
+
             var needed=new TreeSet<String>();
             vertex.samplers().keySet().stream().filter(samplerNames::containsKey).map(samplerNames::get).forEach(needed::add);
             if(vertex.uniforms().containsKey("atlasSize"))needed.add(sodium?"u_BlockTex":"Sampler0");
@@ -200,8 +199,7 @@ final class LegacyDraw {
     boolean meshNeeded(VertexFormat format,boolean terrain){if(!terrain&&format.getElements().stream().noneMatch(element->element.name().equals("Position")))return false;return terrain||vertex.attributes().keySet().stream().anyMatch(attribute->Set.of("at_tangent","mc_midTexCoord","at_midBlock").contains(attribute))||
         (format.getElements().stream().noneMatch(element->element.name().equals("Normal"))&&vertex.source().split("\\blumen_legacyNormal\\b",-1).length>2&&!format.getElements().isEmpty());}
     void registerStages(RenderPipeline pipeline){
-        // Ordinary original shaders can also carry matrices, arrays and blocks.
-        // The native scalar rebinder overlaps their locations with engine varyings.
+
         if(!extendedStages){LegacyGraphicsStages.register(pipeline,List::of);return;}
         LegacyGraphicsStages.register(pipeline,()->{
             var stageAliases=new HashMap<>(aliases);stageAliases.put("entityColor","vec4(0)");

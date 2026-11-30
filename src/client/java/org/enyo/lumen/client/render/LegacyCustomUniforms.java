@@ -10,7 +10,6 @@ import net.minecraft.world.effect.MobEffects;
 import org.enyo.lumen.client.pack.LegacyExpressions;
 import org.enyo.lumen.client.pack.LegacyPack;
 
-/** Custom expressions are evaluated once per frame, then shared by every pass. */
 final class LegacyCustomUniforms implements AutoCloseable {
     private final LegacyExpressions expressions;
     private final ByteBuffer data;
@@ -20,7 +19,7 @@ final class LegacyCustomUniforms implements AutoCloseable {
     private final ShadowCamera shadowCamera=new ShadowCamera();
     private Object biomeRegistryIdentity;
     private final java.util.Map<String,Integer> biomeConstants = new java.util.HashMap<>();
-    /** Input names are classified once; per-frame resolution then only reads the frame's values. */
+
     private record ParsedInput(Double constant,String base,int lightning,int matrixColumn,int matrixRow,int vector){
         static ParsedInput parse(String name){
             var constant=LegacyBiomeInputs.constant(name);

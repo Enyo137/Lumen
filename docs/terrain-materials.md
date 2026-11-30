@@ -1,5 +1,7 @@
 # Native Vulkan terrain materials
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Lumen's `terrain_materials` capability adds pack-authored fragment shading to
 actual chunk geometry. It works with Minecraft 26.3's vanilla Vulkan terrain
 renderer and the Sodium 0.9.2+mc26.3 renderer. Sodium remains optional.

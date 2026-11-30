@@ -17,7 +17,6 @@ import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import java.util.*;
 
-/** Independent directional terrain pass, owned and retired with its shader pack. */
 public final class ShadowRenderer implements AutoCloseable {
     public static ShadowRenderer drawing;
     public final ShadowCamera camera = new ShadowCamera();
@@ -98,7 +97,7 @@ public final class ShadowRenderer implements AutoCloseable {
             depth = sharedTexture("shadow/depth", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST,
                     GpuFormat.D32_FLOAT, spec.resolution(), spec.resolution(), mipLevels);
             view = device.createTextureView(depth);depthAttachment=device.createTextureView(depth,0,1);
-            // Without translucent casters the opaque map equals the full map; share it instead of copying.
+
             if(spec.translucent()){
                 opaqueDepth=sharedTexture("shadow/opaque",depth.usage(),GpuFormat.D32_FLOAT,spec.resolution(),spec.resolution(),mipLevels);
                 opaqueView=device.createTextureView(opaqueDepth);
@@ -108,8 +107,7 @@ public final class ShadowRenderer implements AutoCloseable {
                 colors.add(new NamedTarget("shadowColor"+i,new NativeShaderPack.Target(color.format(),1,spec.resolution(),spec.resolution(),
                     false,!color.clearEachFrame(),color.mipmaps(),color.clear()),spec.resolution(),spec.resolution(),owner.resources(),"shadow-target",StorageShader.computeImages(pack).contains("shadowcolorimg"+i)?NamedTarget.STORAGE_USAGE:0,true));
             }
-            // Minecraft's pass API currently requires a non-null first color
-            // attachment. No fragment output or color writes use this image.
+
             if(spec.depthMipmaps())unusedColor = sharedTexture("shadow/unusedColor", GpuTexture.USAGE_RENDER_ATTACHMENT,
                     GpuFormat.RGBA8_UNORM, spec.resolution(), spec.resolution(), mipLevels);
             if(unusedColor!=null)unusedColorView = device.createTextureView(unusedColor);
@@ -148,7 +146,7 @@ public final class ShadowRenderer implements AutoCloseable {
             owner.registerShadowPipeline(created.pipeline);owned.add(created.pipeline);casterSources.put(created.pipeline,k);return created;
         });
     }
-    /** Creates the caster for {@link #geometryPipeline} and starts its compiles on the worker pool; null when the original renders unchanged. */
+
     ShadowProgram prewarmGeometry(RenderPipeline original,GeometryStage stage){
         if(!GeometryProgram.supported(original)||original.getLocation().getPath().contains("glint"))return null;
         var program=program(original,stage==GeometryStage.ENTITY?"entities":"blockEntities");program.prewarm();return program;
@@ -171,14 +169,14 @@ public final class ShadowRenderer implements AutoCloseable {
                 .withDepthAttachment(depthAttachment, OptionalDouble.empty())
                 .withRenderArea(new RenderPass.RenderArea(0, 0, spec.resolution(), spec.resolution()));
         colors.forEach(color->descriptor.withColorAttachment(color.current().mips.getFirst()));
-        owner.flushMips("shadow:casters"); // Caster inputs cannot build mip chains inside the pass.
+        owner.flushMips("shadow:casters");
         var pass=encoder.createRenderPass(descriptor);owner.bindShadowCaster(pass);bind(pass);TerrainPassHooks.registerShadow(pass,this);return pass;
     }
     public void render() {
         if (rendered) return;
         if (camera.valid) {
             if (drawing != null) throw new IllegalStateException("Nested shadow rendering");
-            owner.flushMips("shadow:casters"); // Persistent previous contents, before any caster writes.
+            owner.flushMips("shadow:casters");
             drawing = this;
             var modelView=RenderSystem.getModelViewStack();modelView.pushMatrix().identity();
             try {
@@ -196,13 +194,12 @@ public final class ShadowRenderer implements AutoCloseable {
         }
         if(camera.valid)owner.shadowMips(colors);
         depthMipsStale=camera.valid;opaqueMipsStale=camera.valid;
-        // Minecraft 26.2: not every pass that samples shadow maps goes through flushMips/input (passes
-        // opened by 26.2-only hooks bind them directly), so the chains are rebuilt right after drawing.
+
         ensureAllMips();
         rendered = true;
     }
     void ensureMips(String source){
-        // Never build a mip chain of an attachment while the shadow pass is writing it.
+
         if(drawing!=null)return;
         if(source.equals("ShadowDepth")||source.equals("ShadowDepthCompare")){
             if(depthMipsStale){depthMips(depth);depthMipsStale=false;if(opaqueDepth==depth)opaqueMipsStale=false;}
@@ -232,7 +229,7 @@ public final class ShadowRenderer implements AutoCloseable {
             """,List.of("DepthSource"),List.of(GpuFormat.RGBA8_UNORM),false,
             new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.ALWAYS_PASS,true),false);
         depthMipProgram.compile();var device=RenderSystem.getDevice();
-        // Per-level views live as long as the shadow maps instead of being recreated every frame.
+
         var views=mipViews.computeIfAbsent(texture,ignored->{var created=new ArrayList<GpuTextureView>();for(int level=0;level<mipLevels;level++)created.add(device.createTextureView(texture,level,1));return created;});
         if(unusedColorMips.isEmpty())for(int level=0;level<mipLevels;level++)unusedColorMips.add(device.createTextureView(unusedColor,level,1));
         for(int level=1;level<mipLevels;level++){var source=views.get(level-1);var dest=views.get(level);var color=unusedColorMips.get(level);
@@ -254,7 +251,7 @@ public final class ShadowRenderer implements AutoCloseable {
         try {
             visible.clear();
             if(!translucent){vanillaCasters.clear();for (var section : ((ViewAreaShadowAccessor)area).lumen$sections()) {
-                // Sections without compiled geometry produce no draws; skip the frustum test.
+
                 if (!section.getSectionMesh().hasRenderableLayers()) continue;
                 var origin = section.getRenderOrigin();
                 if (camera.intersects(origin.getX(), origin.getY(), origin.getZ(), context)) vanillaCasters.add(section);

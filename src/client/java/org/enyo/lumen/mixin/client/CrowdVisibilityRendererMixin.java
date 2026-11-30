@@ -13,14 +13,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Vanilla's visibility test for a player looks up which avatar renderer draws it (wide or slim
- * arms), going through the player's tab-list entry and skin every frame, only to call the
- * renderer's shouldRender, which uses the entity's position, culling box and the frustum, not the
- * model. Both avatar renderers are the same class, so any of them gives the same answer: the test
- * uses the last avatar renderer looked up (dropped when renderers reload). Extraction still looks
- * up the right one.
- */
 @Mixin(EntityRenderDispatcher.class)
 public class CrowdVisibilityRendererMixin {
     @Unique private EntityRenderer<?, ?> lumenCrowd$avatar;

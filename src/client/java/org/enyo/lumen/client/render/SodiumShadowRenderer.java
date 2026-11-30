@@ -11,7 +11,6 @@ import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import org.enyo.lumen.mixin.client.SodiumShadowAccessor;
 
-/** Builds fresh caster lists from resident regions; scene visibility and face culling are not reused. */
 final class SodiumShadowRenderer {
     private final ShadowPreparation preparation=new ShadowPreparation();
     private final ArrayList<ChunkRenderList> lists=new ArrayList<>();
@@ -29,9 +28,7 @@ final class SodiumShadowRenderer {
         lists.clear();resident.clear();
         for (var region : manager.regions.getLoadedRegions()) {
             resident.add(region);
-            // Reject whole resident regions before scanning 256 sections or allocating a list.
-            // Use Sodium's dimensions, and the same caster volume as the leaf tests: scene
-            // occlusion/frustum visibility cannot safely reject off-screen shadow casters.
+
             int ox=region.getOriginX(),oy=region.getOriginY(),oz=region.getOriginZ();
             if (!shadow.camera.intersects(ox,oy,oz,
                     ox+net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion.REGION_WIDTH_M,
@@ -60,18 +57,15 @@ final class SodiumShadowRenderer {
         var transform = new CameraTransform(position.x, position.y, position.z);
         updateUniforms(uniforms, matrices, nativeFog, transform);
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        // Sodium 0.9.2 for 26.2 fills a region's cached batch inside render() when it is empty. The
-        // region mixin routes these to shadow-owned batches, so the opaque shadow pass's caster
-        // lists and batches carry over to the translucent shadow pass while nothing changed.
+
         if(!reuse){
             lists.forEach(list -> list.getRegion().clearAllCachedBatches());
         }
         for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
-            // Translucent meshes may use local sorted indices. The renderer's
-            // boolean selects those indices; face culling is disabled separately.
+
             manager.getChunkRenderer().render(matrices, iterable, pass, transform, nativeFog, pass.isTranslucent(), sampler, uniforms.getUniformBuffer(), uniforms.getSectionTimeInfo());
         }
-        // Recorded after drawing: render() itself may invalidate a region whose buffers went away.
+
         preparation.prepared(manager,ShadowBatchEpoch.revision());
     }
     void finish(){
@@ -79,11 +73,6 @@ final class SodiumShadowRenderer {
         lists.forEach(list -> list.getRegion().clearAllCachedBatches());
     }
 
-    /**
-     * Sodium 0.9.3 added the camera to UniformBufferManager.update (its terrain shader now subtracts
-     * the camera's sub-block offset, u_CameraOffset); 0.9.2 takes matrices and fog only. The right
-     * overload is found once; a constant method handle costs the same as a direct call.
-     */
     private static final java.lang.invoke.MethodHandle UPDATE = findUpdate();
     private static java.lang.invoke.MethodHandle findUpdate() {
         var lookup = java.lang.invoke.MethodHandles.publicLookup();

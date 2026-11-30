@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Build-worker-local classification; no world scans or per-frame allocations. */
 public final class PlantMaterialScope {
     private PlantMaterialScope() {}
     private static final class State {

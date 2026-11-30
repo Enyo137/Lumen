@@ -12,22 +12,12 @@ import javax.management.openmbean.CompositeData;
 import net.minecraft.client.Minecraft;
 import org.enyo.lumen.client.LumenClient;
 
-/**
- * Logs really bad stutters during play (one game-loop iteration over {@code stutterLogMs}, default
- * 50 ms) with where the time went and the likely reason, so a latest.log from any machine says why
- * the game hitched: a garbage-collection pause, slow client ticks, chunk packets, shader/pipeline
- * compiles, building the frame, waiting on the GPU/driver, or time the game wasn't running at all.
- *
- * Costs a few {@link System#nanoTime()} calls per frame and allocates nothing until a stutter.
- * A stutter is explained a moment later, once the JVM has reported any GC pause inside it.
- */
 public final class StutterDiagnostics {
-    public static final int PACKETS = 0, TASKS = 1, TICKS = 2, PREPARE = 3, RECORD = 4, SUBMIT = 5, PRESENT = 6, ACQUIRE = 7, LIMITER = 8, INSTANT_INPUT = 9;
-    private static final int PHASES = 10;
+    public static final int PACKETS = 0, TASKS = 1, TICKS = 2, PREPARE = 3, RECORD = 4, SUBMIT = 5, PRESENT = 6, ACQUIRE = 7, LIMITER = 8;
+    private static final int PHASES = 9;
     private static final String[] NAMES = {"server packets", "scheduled tasks", "client ticks", "frame setup", "drawing the frame (CPU)",
-            "GPU submit", "GPU present", "swapchain acquire", "FPS limiter", "instant input"};
+            "GPU submit", "GPU present", "swapchain acquire", "FPS limiter"};
 
-    /** Loops at least this long are logged; 0 turns logging off (lumen.properties stutterLogMs). */
     public static long thresholdNanos = 50_000_000L;
     private static final long REPORT_DELAY_NANOS = 300_000_000L, MIN_GAP_NANOS = 2_000_000_000L, QUIET_AFTER_JOIN_NANOS = 10_000_000_000L;
 
@@ -42,7 +32,6 @@ public final class StutterDiagnostics {
     private static final List<Stutter> PENDING = new ArrayList<>();
     private static long lastReport, suppressed;
 
-    // GC pauses reported by the JVM: {start, end} in nanoTime, plus name/cause/heap, kept in a small ring.
     private static final int GC_RING = 32;
     private static final long[] gcStart = new long[GC_RING], gcEnd = new long[GC_RING];
     private static final String[] gcName = new String[GC_RING], gcCause = new String[GC_RING];
@@ -53,7 +42,6 @@ public final class StutterDiagnostics {
     private static final List<GarbageCollectorMXBean> PAUSE_COLLECTORS = new ArrayList<>();
     private static long gcMillisAtLoopStart;
 
-    /** Total pause time so far (JVM counters, millisecond resolution): the reliable way to tell a GC pause hit this loop. */
     private static long gcMillis() {
         long total = 0;
         for (int i = 0; i < PAUSE_COLLECTORS.size(); i++) total += Math.max(0, PAUSE_COLLECTORS.get(i).getCollectionTime());
@@ -63,8 +51,6 @@ public final class StutterDiagnostics {
     private StutterDiagnostics() { }
 
     public static boolean enabled() { return thresholdNanos > 0; }
-
-    // ---- per-loop timing (render thread) ----
 
     public static void loopStart() {
         if (!enabled()) return;
@@ -105,15 +91,13 @@ public final class StutterDiagnostics {
         long now = System.nanoTime();
         if (mc.level != lastLevel) { lastLevel = mc.level; levelSince = now; }
         if (now - loopStart < thresholdNanos) return;
-        // Loading screens, menus without a world and the first seconds in a world are expected to hitch.
+
         if (mc.level == null || mc.player == null || mc.gui.overlay() != null || now - levelSince < QUIET_AFTER_JOIN_NANOS) return;
         if (PENDING.size() >= 16) { suppressed++; return; }
         var server = mc.getSingleplayerServer();
         PENDING.add(new Stutter(loopStart, now, phaseSum.clone(), ticksThisLoop, chunksThisLoop, pipelinesThisLoop, pipelineNanosThisLoop,
                 mc.isWindowActive(), server != null, server == null ? 0 : server.getAverageTickTimeNanos() / 1e6, gcMillis() - gcMillisAtLoopStart));
     }
-
-    // ---- explaining ----
 
     private static void reportPending(long now, boolean all) {
         for (int i = 0; i < PENDING.size(); ) {
@@ -128,8 +112,7 @@ public final class StutterDiagnostics {
 
     static String explain(Stutter s) {
         double total = (s.end - s.start) / 1e6;
-        // GC pauses that overlap this loop.
-        // Pause time from the JVM counters; name, cause and heap from the closest reported collection.
+
         double gcMs = Math.min(s.gcMillis, total);
         String gcWhat = "collector not reported";
         long heapAfter = 0, best = Long.MAX_VALUE;
@@ -148,7 +131,7 @@ public final class StutterDiagnostics {
         double measured = 0;
         for (int i = 0; i < PHASES; i++) { ms[i] = s.phases[i] / 1e6; measured += ms[i]; }
         double pipelineMs = s.pipelineNanos / 1e6;
-        // GC pauses stop every thread, so they sit inside whatever phase was running: take them out of it.
+
         double unaccounted = Math.max(0, total - measured);
 
         StringBuilder out = new StringBuilder(160);
@@ -190,7 +173,7 @@ public final class StutterDiagnostics {
         if (why.isEmpty()) why.add("no single cause; see the breakdown");
         out.append("Likely cause: ").append(String.join("; also ", why)).append('.');
         if (s.singleplayer && s.serverTickMs > 40) out.append(String.format(Locale.ROOT, " The built-in server is also lagging (%.0f ms per tick), which competes for the CPU.", s.serverTickMs));
-        // Breakdown, largest first.
+
         out.append(" Breakdown:");
         Integer[] order = new Integer[PHASES];
         for (int i = 0; i < PHASES; i++) order[i] = i;
@@ -203,15 +186,13 @@ public final class StutterDiagnostics {
         return out.toString();
     }
 
-    // ---- GC pauses from the JVM ----
-
     private static void listenForGc() {
         if (gcListening) return;
         gcListening = true;
         nanosAtJvmStart = System.nanoTime() - ManagementFactory.getRuntimeMXBean().getUptime() * 1_000_000L;
         for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
             String name = bean.getName();
-            // Concurrent collectors' "cycles" run alongside the game; only their pauses stop it.
+
             if (name.contains("Concurrent") || name.contains("Cycles")) continue;
             PAUSE_COLLECTORS.add(bean);
             if (!(bean instanceof NotificationEmitter emitter)) continue;
@@ -225,7 +206,7 @@ public final class StutterDiagnostics {
                     int i = gcNext;
                     gcNext = (gcNext + 1) % GC_RING;
                     gcStart[i] = nanosAtJvmStart + gc.getStartTime() * 1_000_000L;
-                    // getEndTime has millisecond resolution; a pause that rounds to 0 still overlaps by its duration.
+
                     gcEnd[i] = gcStart[i] + Math.max(1, gc.getDuration()) * 1_000_000L;
                     gcName[i] = info.getGcName();
                     gcCause[i] = info.getGcCause();

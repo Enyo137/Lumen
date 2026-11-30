@@ -13,16 +13,9 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.LumenShaderManager;
 
-/**
- * Vanilla draws every player skin as entity-translucent, which sends opaque skins through
- * packs' translucent entity/hand programs (gbuffers_entities_translucent, gbuffers_hand_water).
- * Matches Iris 1.12: opaque skins draw solid, binary alpha draws cutout, anything else or unknown
- * keeps translucent. Only while a pack is active; vanilla rendering is untouched.
- */
 public final class PlayerSkinRenderType {
     public enum Kind { SOLID, CUTOUT, TRANSLUCENT }
 
-    /** A/B switch for frame-time comparisons. */
     private static final boolean VANILLA = Boolean.getBoolean("lumen.benchmark.vanillaSkins");
     private static final Map<AbstractTexture, Transparency> KNOWN = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -43,7 +36,6 @@ public final class PlayerSkinRenderType {
         return transparency.hasTransparent() ? Kind.CUTOUT : Kind.SOLID;
     }
 
-    /** Downloaded skins keep their pixels, so they are classified lazily and once per upload. */
     private static Transparency transparency(AbstractTexture texture) {
         var known = KNOWN.get(texture);
         if (known == null && texture instanceof DynamicTexture dynamic && dynamic.getPixels() != null) {

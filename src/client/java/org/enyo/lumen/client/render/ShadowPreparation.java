@@ -1,6 +1,5 @@
 package org.enyo.lumen.client.render;
 
-/** Reuse is confined to one shadow operation and one unchanged Sodium owner/epoch. */
 final class ShadowPreparation {
     private Object owner;
     private long revision;

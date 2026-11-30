@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Honors Iris shaders.properties sun/moon/stars toggles for active legacy packs. */
 @Mixin(SkyRenderer.class)
 public abstract class SkyRendererMixin {
     private static boolean lumen$skyFeatureDisabled(String key) {

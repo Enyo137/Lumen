@@ -10,7 +10,6 @@ import net.minecraft.resources.Identifier;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
-/** Keeps native pose transforms, projection, packed mesh attributes and draw state. */
 public final class GeometryProgram {
     public static final Set<String> INPUTS = Set.of("LumenGeometryPosition", "LumenGeometryViewPosition",
             "LumenGeometryNormal", "LumenGeometryUV", "LumenGeometryColor", "LumenGeometryLight", "LumenGeometryOverlay");
@@ -27,8 +26,7 @@ public final class GeometryProgram {
     private final String shaderKey;
 
     public static boolean supported(RenderPipeline original) {
-        // Preserve invisible depth geometry instead of running a color program
-        // that may discard the fragments needed by native masking.
+
         if (original.getColorTargetState().writeMask() == 0) return false;
         return original.getVertexShader().equals(Identifier.withDefaultNamespace("core/entity"))
                 || original.getVertexShader().equals(Identifier.withDefaultNamespace("core/item"))
@@ -98,7 +96,7 @@ public final class GeometryProgram {
                 + "\n#define LUMEN_GEOMETRY_BLOCK_ABI " + (block ? 1 : 0)
                 + "\n#define LumenGeometryTexture Sampler0\n" + source.substring(end);
     }
-    /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
+
     private Set<String> inputs() {
         if(inputs==null)inputs=LegacyShaderIdentity.inputs(shaderKey,()->com.mojang.blaze3d.vulkan.glsl.LumenTerrainReflection.inputs(
                 com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fragment(), original.getShaderDefines()),
@@ -106,11 +104,7 @@ public final class GeometryProgram {
         return inputs;
     }
     private java.util.concurrent.CompletableFuture<Void> prewarm;
-    /**
-     * Translates the sources and starts the reflection and stage compiles on the worker pool.
-     * Legacy translation dominates preparation for large packs, so it leaves the render thread too.
-     * The native vertex needs reflection results, so it compiles later.
-     */
+
     void prewarm() {
         if(prewarm!=null||compilation.valid())return;
         String nativeSource=legacy==null?null:nativeVertex();
@@ -129,8 +123,8 @@ public final class GeometryProgram {
     }
     void compile() {
         if(compilation.valid())return;
-        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
-        inputs(); // Validates the fragment interface for legacy programs too.
+        ShaderBinaryCache.await(prewarm);
+        inputs();
         ShaderSource source = (id, type) -> {
             if (type == ShaderType.FRAGMENT) return fragment();
             if(legacy!=null)return legacyVertex(nativeVertex());

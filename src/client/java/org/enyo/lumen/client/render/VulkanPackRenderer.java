@@ -22,7 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 
-/** Ordered native Vulkan pass graph, with explicit named resources and frame history. */
 public final class VulkanPackRenderer implements AutoCloseable {
     private static final java.util.concurrent.atomic.AtomicLong GENERATION = new java.util.concurrent.atomic.AtomicLong();
     private final String generation = "pack/generation_" + GENERATION.incrementAndGet();
@@ -87,17 +86,17 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private static final Set<String> SCENE_DEPTHS=Set.of("SceneDepth","OpaqueDepth","WorldDepth");
     private static final Set<String> SHADOW_DEPTHS=Set.of("ShadowDepth","ShadowDepthCompare","ShadowOpaqueDepth","ShadowOpaqueDepthCompare");
     private static final Set<String> ATLASES=Set.of("NormalAtlas","SpecularAtlas","BlockAtlas");
-    /** Pack-static data derived once instead of rescanned every frame. */
+
     private final Map<String,int[]> stagePasses=new java.util.HashMap<>();
     private final java.util.EnumSet<GeometryStage> enabledGeometry=java.util.EnumSet.noneOf(GeometryStage.class);
     private final List<String> requiredSnapshots;
     private final List<String> geometryOutputs;
     private final boolean opaqueSnapshotNeeded;
-    /** Per-pass bindings, viewport and flips; rebuilt when targets are reallocated. */
+
     private PassPlan[] passPlans;
     private boolean copyStatsLogged;
     private final Map<String,InputPlan[]> legacyStagePlans=new java.util.HashMap<>();
-    /** Feedback copies stay valid until a fullscreen pass, compute dispatch or frame start rewrites the target. */
+
     private final Map<String,Long> frozenGeneration=new java.util.HashMap<>();
     private long writeGeneration;
     private final Map<String,Long> targetWrites=new java.util.HashMap<>();
@@ -126,8 +125,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (pack.legacy() != null) for (var inputs : pack.legacy().stageInputs().values())
             for (var input : inputs.values()) legacyInputSources.add(input.source());
         snapshotSources.addAll(legacyInputSources);
-        // Deferred programs sample depthtex0/2 before the complete world snapshot.
-        // Capture opaque depth even when the pack never explicitly asks for depthtex1.
+
         if(pack.legacy()!=null&&(snapshotSources.contains("SceneDepth")||snapshotSources.contains("WorldDepth")))snapshotSources.add("OpaqueDepth");
         if (pack.translucent() != null) snapshotSources.addAll(Set.of("OpaqueColor", "OpaqueDepth"));
         legacyMaterialIds=pack.legacy()==null?null:new LegacyMaterialMap(pack.legacy().properties());
@@ -152,8 +150,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         requiredSnapshots=List.copyOf(required);
         geometryOutputs=pack.geometry().values().stream().flatMap(stage->stage.outputs().stream()).distinct().toList();
-        // Original packs read depthtex0-2 through converted copies. The raw opaque snapshot
-        // is only sampled by translucent materials or by inputs outside depthtex0-2.
+
         boolean opaqueRaw=pack.legacy()==null||pack.translucent()!=null;
         for(var pass:pack.passes())if(pass.compute()==null)for(var input:pass.inputs().entrySet())
             if(input.getValue().source().equals("OpaqueDepth")&&!originalDepthSampler(input.getKey(),"OpaqueDepth"))opaqueRaw=true;
@@ -166,7 +163,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
 
     private static Object checkedDevice;
     private static boolean checkedVulkan;
-    /** Queried for every tagged render type; the backend cannot change while a device exists. */
+
     public static boolean isVulkan() {
         var device = RenderSystem.tryGetDevice();
         if (device == null) return false;
@@ -208,13 +205,12 @@ public final class VulkanPackRenderer implements AutoCloseable {
             programs.stream().filter(java.util.Objects::nonNull).forEach(program->compute.register(program.pipeline));
             if(distant!=null)distant.register(compute);
             if(horizons!=null)horizons.register(compute);
-            // Material pipelines register once when created; catch any created before the graph existed.
+
             terrainPipelines.keySet().forEach(compute::register);geometryPipelines.keySet().forEach(compute::register);
             if(shadows!=null)shadows.registerPipelines(compute);
         }
     }
 
-    /** Prepare world-independent resources while selecting the pack, before gameplay resumes. */
     public void preload() {
         while (!preloadStep()) { }
     }
@@ -238,7 +234,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (compute != null && !compute.programsPrepared()) return "Compiling compute shaders";
         return !preloadStarted ? "Allocating shader resources" : preloadProgram <= programs.size() ? "Compiling shaders" : "Preparing geometry and textures";
     }
-    /** One render-thread batch; returning between batches keeps cancellation and GUI rendering live. */
+
     public boolean preloadStep() {
         RenderSystem.assertOnRenderThread();
         if (preloadFinished) return true;
@@ -250,14 +246,14 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }
             if (horizons != null) preloadWork.add(horizons::compile);
             preloadWorkTotal = preloadWork.size();
-            // GLSL compiles on the worker pool while the render thread links earlier programs.
+
             programs.stream().filter(java.util.Objects::nonNull).forEach(ShaderProgram::prewarm);
             present.prewarm();
             return false;
         }
         if (compute != null && !compute.programsPrepared()) { compute.prepareProgramStep(); return false; }
         if (preloadProgram < programs.size()) {
-            // Joins this program's background compile if it is still running.
+
             var program = programs.get(preloadProgram++);
             if (program != null) program.compile();
             return false;
@@ -284,13 +280,12 @@ public final class VulkanPackRenderer implements AutoCloseable {
             preloadTargets = true;
             return false;
         }
-        framePrepared = true; // Pipeline factories do not require frame attachments.
+        framePrepared = true;
         try {
             warmEffects();
             if (materials != null) materials.beginFrame();
             preloadFinished = (pack.legacy() == null || effectsWarmed) && (materials == null || materials.preparationComplete());
-            // Selection can run in a readback callback during submission. Let the
-            // normal frame submit flush uploads; submitting here would be reentrant.
+
         } finally {
             framePrepared = false;
         }
@@ -298,7 +293,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
 
     public void resetHistory() { resetRequested = true; }
-    /** Keep GPU resources warm without retaining the departed world's chunks and entities. */
+
     public void suspendWorld() {
         framePrepared = false;
         preparedContext = null;
@@ -317,7 +312,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             if (shadows != null) shadows.prepareTerrain(pipeline);
         }
     }
-    /** Render-thread diagnostic access; handles belong to this renderer and expire on resize/reload. */
+
     public GpuTexture targetTexture(String name) { return targets.get(name).current().texture; }
     public com.mojang.blaze3d.buffers.GpuBuffer originalStorageBuffer(int binding){return compute==null?null:compute.storageBuffer(binding);}
     public PbrTextures materials() { return materials; }
@@ -332,7 +327,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     public long distantVertexUploads(){return distant==null?0:distant.vertexUploads();}
     public long distantCacheScans(){return distant==null?0:distant.cacheScans();}
     public float nativeFarPlane(){return preparedContext==null?0:preparedContext.farPlane();}
-    /** Called for every submitted draw, so the answer is precomputed per stage. */
+
     public boolean geometryEnabled(GeometryStage stage) { return enabledGeometry.contains(stage); }
     private boolean computeGeometryEnabled(GeometryStage stage) {
         if(pack.geometry().containsKey(stage.key))return true;
@@ -364,7 +359,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(!framePrepared&&pack.legacy()!=null)return;
         if(boatMasksEnabled())BoatWaterMask.upload(compute);
         if(distant!=null&&framePrepared)distant.draw(scene,preparedContext,uniforms,targets);
-        invalidateFrozenInputs(); // Translucent draws see the finished opaque buffers.
+        invalidateFrozenInputs();
         capture("OpaqueColor", scene.getColorTexture());capture("OpaqueDepth", scene.getDepthTexture());
         if(translucentDepth!=null)RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(scene.getDepthTexture(),translucentDepth.texture,0,0,0,0,0,scene.width,scene.height);
         for(var depth:peeledDepths)RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(scene.getDepthTexture(),depth.texture,0,0,0,0,0,scene.width,scene.height);
@@ -374,15 +369,12 @@ public final class VulkanPackRenderer implements AutoCloseable {
             executeStage("deferred",scene);
         }
     }
-    /** True while this frame's LODs belong to the pack's dh_* programs instead of DH's own renderer. */
+
     public boolean distantHorizonsActive(){return horizons!=null&&framePrepared;}
     private long distantHorizonsBuffers;
-    /** LOD buffers drawn by the pack so far; diagnostic. */
+
     public long distantHorizonsBuffers(){return distantHorizonsBuffers;}
-    /**
-     * Distant Horizons calls this where Iris binds its DH framebuffers: before opaque chunks, then before
-     * translucent chunks. LODs fill the gbuffers against their own depth; packs merge them using dhDepthTex.
-     */
+
     public void drawDistantHorizons(List<DistantHorizonsDraw> draws,boolean translucent){
         if(!distantHorizonsActive())return;
         var scene=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -408,7 +400,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }finally{legacyFeedback.remove(pass);}
             for(String output:program.outputs)invalidateMips(targets.get(output));
         }
-        // dhDepthTex1 holds the LODs before water; dhDepthTex0 is refreshed after each LOD pass.
+
         if(!translucent){convertLegacyDepth("DistantOpaqueDepth",horizons.depthView());captured.add("DistantOpaqueDepth");}
         convertLegacyDepth("DistantDepth",horizons.depthView());captured.add("DistantDepth");
     }
@@ -416,11 +408,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private FrameContext preparedContext;
     public void captureWorld(RenderTarget scene) {
         if(!framePrepared&&pack.legacy()!=null)return;
-        invalidateFrozenInputs(); // Hand draws see the finished world buffers.
+        invalidateFrozenInputs();
         capture("WorldColor",scene.getColorTexture());capture("WorldDepth",scene.getDepthTexture());
         if(preparedContext!=null)uniforms.captureDepth(scene.getDepthTexture(),preparedContext);
     }
-    /** Freeze native first-person color before screen effects and postprocessing. */
+
     public void captureHand(RenderTarget scene) { if(framePrepared){capture("HandColor",scene.getColorTexture());if(pack.legacy()!=null&&captured.contains("WorldDepth"))mergeLegacyDepth(scene);} }
     private void mergeLegacyDepth(RenderTarget scene){
         var device=RenderSystem.getDevice();
@@ -481,7 +473,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if (!snapshotSources.contains(name)) return;
         if (source == null) throw new IllegalStateException("Missing scene texture for " + name);
         if (pack.legacy() != null && name.equals("OpaqueDepth") && !opaqueSnapshotNeeded) {
-            // Nothing samples the raw copy; convert straight from the live scene depth instead.
+
             var scene = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
             if (scene.getDepthTexture() == source && scene.getDepthTextureView() != null) {
                 captured.add(name);
@@ -506,7 +498,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
 
     public void prepareFrame(RenderTarget scene, FrameContext context) {
         preparedContext=context;
-        compile(); // Reinstates custom sources if a resource reload clears the game's shared cache.
+        compile();
         if (scene.width <= 0 || scene.height <= 0) return;
         boolean resized = sceneWidth != scene.width || sceneHeight != scene.height;
         if (resized) allocateTargets(scene.width, scene.height);
@@ -516,7 +508,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()!=null){
             if(shadows==null)emptyLegacyShadow();
             ensureLegacyWhite();var empty=legacyDepthTarget("Empty",scene.width,scene.height);
-            // Nothing renders into the empty depth target, so one clear per allocation is enough.
+
             if(emptyDepthCleared!=empty.texture){
                 try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(()->"Lumen clear original depth",empty.view,Optional.of(new org.joml.Vector4f(1)))){}
                 emptyDepthCleared=empty.texture;
@@ -550,9 +542,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()!=null&&context.worldIdentity()!=null&&!preparationComplete()){
             org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen preparing {} before presenting the shader frame",pack.name());
             long started=System.nanoTime();int batches=0;
-            // Hold the last presented frame instead of showing unshaded gameplay.
-            // Submit bounded batches so staging uploads do not accumulate for the
-            // entire loading period. Temporal inputs and compute advance only once.
+
             while(!preparationComplete()){
                 if(materials!=null)materials.beginFrame();
                 if(compute!=null)compute.prepareMaterials(context);
@@ -574,7 +564,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private boolean setupInitialized;
     private Object setupWorld;
     private boolean effectsWarmed;
-    /** Queued effect preparation; prewarm starts its GLSL compiles on the worker pool before run() needs them. */
+
     private interface Preparation extends Runnable { default void prewarm(){} }
     private final java.util.ArrayDeque<Preparation> effectPreparation=new java.util.ArrayDeque<>();
     private final java.util.Set<Preparation> effectPrewarmed=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -630,8 +620,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             }
             if(Set.of("core/entity","core/item","core/text","core/block","core/position_tex_color","core/position_color","core/leash").contains(vertex)){
                 for(var geometryStage:List.of(GeometryStage.ENTITY,GeometryStage.BLOCK_ENTITY,GeometryStage.HAND)){
-                    // Fonts and leash meshes are world features; held signs render their item mesh.
-                    // Item meshes are entities or hands, never the block-entity model layout.
+
                     if(geometryStage==GeometryStage.HAND&&!Set.of("core/entity","core/item","core/block").contains(vertex))continue;
                     if(geometryStage==GeometryStage.BLOCK_ENTITY&&(vertex.equals("core/item")||vertex.equals("core/leash")))continue;
                     if(pack.geometry().containsKey(geometryStage.key))effectPreparation.add(geometryStep(pipeline,geometryStage));
@@ -641,16 +630,15 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         effectWorkTotal = effectPreparation.size();
         }
-        // Work is batched internally; initial world preparation drains these
-        // batches before presenting the first shader frame.
+
         long deadline=System.nanoTime()+4_000_000;int compiled=0;
-        // Like Iris, keep the compile pool busy: start the next few items' compiles while the head links.
+
         int ahead=0,started=0;
         for(var step:effectPreparation){
             if(ahead++>=2*ShaderBinaryCache.workers()||started>=4)break;
             if(effectPrewarmed.add(step)){step.prewarm();started++;}
         }
-        // run() joins the head's background compile when it is still in flight.
+
         while(!effectPreparation.isEmpty()&&compiled<2&&(compiled==0||System.nanoTime()<deadline)){
             var step=effectPreparation.removeFirst();effectPrewarmed.remove(step);step.run();compiled++;effectWorkDone++;
         }
@@ -709,10 +697,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
     public com.mojang.blaze3d.pipeline.RenderPipeline geometryPipeline(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int materialId,int renderStage){
         var program=geometryProgram(original,stage,renderStage);
         if(program==null)return original;
-        program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
+        program.compile();
         return program.pipeline;
     }
-    /** The program {@link #geometryPipeline} would use, or null when the original renders unchanged. */
+
     private GeometryProgram geometryProgram(com.mojang.blaze3d.pipeline.RenderPipeline original,GeometryStage stage,int renderStage){
         stage=geometryStage(original,stage);
         if (!framePrepared || !pack.geometry().containsKey(stage.key) || !GeometryProgram.supported(original)) return null;
@@ -770,8 +758,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         flushMips("geometry:"+program.stage.key);
         var descriptor = RenderPassDescriptor.create(label)
                 .withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(0, 0, sceneWidth, sceneHeight));
-        // See-through geometry deliberately has no depth attachment. Preserve that
-        // choice instead of rejecting the pass or attaching the world's depth buffer.
+
         if (depth != null) {
             if (depth.getWidth(0) != sceneWidth || depth.getHeight(0) != sceneHeight) {
                 throw new IllegalStateException("Geometry depth attachment dimensions do not match the prepared world frame.");
@@ -802,22 +789,19 @@ public final class VulkanPackRenderer implements AutoCloseable {
             terrainPipelines.put(created.pipeline,created);
             return created;
         });
-        program.compile(); // Cheap when current; recompiles after the device's shader cache is cleared.
+        program.compile();
         return program.pipeline;
     }
     private java.util.Set<String> freezeLegacyInputs(List<String> outputs){
         if(pack.legacy()==null)return java.util.Set.of();
-        // Snapshot before the first writer even if a different geometry stage is the
-        // eventual reader. Unlike mip demand, feedback ownership is cross-stage.
+
         var frozen=feedbackSources.computeIfAbsent(outputs,key->{
             var sources=new java.util.HashSet<String>();
             for(String output:key)if(legacyInputSources.contains(output))sources.add(output);
             return Set.copyOf(sources);
         });
         if(frozen.isEmpty())return frozen;
-        // Like Iris, gbuffer programs sample a written buffer as it was when the phase began:
-        // the copy stays valid until a fullscreen pass, compute dispatch or new frame rewrites
-        // the target, instead of being repeated for every entity/block-entity draw pass.
+
         var encoder=RenderSystem.getDevice().createCommandEncoder();
         for(String name:frozen){
             long written=targetWrites.getOrDefault(name,0L);
@@ -846,7 +830,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(value.source().startsWith("texture:")){var texture=pack.textures().get(value.source().substring(8));linear=texture.linear();repeat=texture.repeat();}
         return repeat?RenderSystem.getSamplerCache().getRepeat(linear?FilterMode.LINEAR:FilterMode.NEAREST,true):RenderSystem.getSamplerCache().getClampToEdge(linear?FilterMode.LINEAR:FilterMode.NEAREST,true);
     }
-    /** Runs on every pipeline change inside gbuffer passes; the binding plan is built once per program. */
+
     void bindLegacyInputs(RenderPass pass,String program){
         if(pack.legacy()==null)return;
         var plans=legacyStagePlans.computeIfAbsent(program,name->pack.legacy().stageInputs().getOrDefault(name,Map.of()).entrySet().stream()
@@ -882,7 +866,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()==null)return;
         drawMaterials.bind(pass,-1);
         var nearest=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        // Textured native draws replace these defaults with their real atlas and lightmap.
+
         pass.bindTexture("Sampler0",legacyWhite.view,nearest);pass.bindTexture("Sampler2",net.minecraft.client.Minecraft.getInstance().gameRenderer.lightmap(),nearest);
     }
     void closedPass(RenderPass pass){legacyFeedback.remove(pass);}
@@ -910,7 +894,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             for(int i:stage("shadow"))executePass(i,scene);
         }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
-        // Mip chains are rebuilt lazily, just before something samples them.
+
         if (pack.terrain() != null) for (String output : pack.terrain().outputs()) invalidateMips(targets.get(output));
         if(pack.translucent()!=null) {
             pack.translucent().accumulation().outputs().forEach(output->invalidateMips(targets.get(output)));
@@ -952,14 +936,13 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(spec.compute()!=null) {
             if(!spec.compute().beforeWorld()){int width=spec.stage().equals("shadow")?pack.shadow().resolution():scene.width;int height=spec.stage().equals("shadow")?pack.shadow().resolution():scene.height;uniforms.updatePass(width,height,index);compute.dispatch(spec.compute(),uniforms);invalidateFrozenInputs();}return;
         }
-        // No compute barrier here: Minecraft ends every render pass, copy and clear with a full
-        // memory barrier, and compute dispatches end with their own.
+
         var plan=passPlan(index);
         uniforms.updatePass(plan.vw(),plan.vh(),index);
         var descriptor=RenderPassDescriptor.create(()->"Lumen "+spec.stage()+" "+spec.name()).withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(plan.vx(),plan.vy(),plan.vw(),plan.vh()));
         if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.preserve()){encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);}}
         for(var target:plan.outputs())descriptor.withColorAttachment(target.next().mips.getFirst());
-        // Resolve inputs first: building a stale mip chain needs its own render passes.
+
         var views=plan.views();
         for(int i=0;i<views.length;i++){var input=plan.inputs()[i];views[i]=input.originalDepth()?legacyDepthInput(input.source(),scene):input(input.source(),scene);}
         try(var pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
@@ -994,7 +977,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         int width=first.width,height=first.height;
         boolean fullArea=vx==0&&vy==0&&vw==width&&vh==height&&outputs.stream().allMatch(target->target.width==width&&target.height==height);
-        // Blended passes read their destination, which the copy initialises.
+
         boolean blended=pack.legacy()!=null&&pack.legacy().properties().keySet().stream().anyMatch(key->key.equals("blend."+spec.name())||key.startsWith("blend."+spec.name()+"."));
         var preserve=new ArrayList<NamedTarget>();
         if(pack.legacy()!=null){
@@ -1020,10 +1003,10 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(shadows!=null&&color>=0)return shadows.colorStorageView(color);
         return input(source,scene,false);
     }
-    /** {@code buildMips} is false inside an open render pass, where gbuffer passes already flushed stale chains. */
+
     private GpuTextureView input(String source, RenderTarget scene, boolean buildMips) {
         if(source.equals("DistantDepthEmpty"))return legacyDepthTarget("Empty",scene.width,scene.height).view;
-        // Converted LOD depth once Distant Horizons drew this frame; otherwise every pixel is beyond the LODs.
+
         if(source.equals("DistantDepth")||source.equals("DistantOpaqueDepth"))return legacyDepthTarget(captured.contains(source)?source:"Empty",scene.width,scene.height).view;
         int shadowColor=indexedSource(source,"ShadowColor",'0','7');
         if(buildMips&&shadows!=null)shadows.ensureMips(source);
@@ -1102,7 +1085,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
 
     private void invalidateMips(NamedTarget target) { target.invalidateMips(); }
-    /** Builds the mip chain only when level 0 changed since it was last built. */
+
     void ensureMips(NamedTarget target) {
         if (target.mipLevels == 1 || !target.mipsStale()) return;
         generateMips(target);
@@ -1111,7 +1094,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private Map<String,List<String>> mipDemand;
     void flushMips(String family) {
         if(pack.legacy()==null){
-            // Native geometry has a fixed shadow ABI; conservatively prepare all its maps.
+
             if(shadows!=null&&!family.equals("shadow:casters"))shadows.ensureAllMips();
             return;
         }
@@ -1143,8 +1126,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     }
     static boolean evenMipSize(int width,int height){return (width==1||(width&1)==0)&&(height==1||(height&1)==0);}
     private ShaderProgram mipProgram(GpuFormat format,boolean even) {
-        // Float32 filtering is optional on Vulkan devices. Keep texelFetch reduction as fallback.
-        // lumen.benchmark.areaMips: A/B switch for frame-time comparisons.
+
         even=even&&!Boolean.getBoolean("lumen.benchmark.areaMips");
         even=even&&linearMipFormats.computeIfAbsent(format,key->{
             var device=(com.mojang.blaze3d.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();

@@ -10,7 +10,6 @@ import java.util.List;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.joml.Vector4f;
 
-/** Working images prevent feedback; history and proven single-image cases have explicit ownership. */
 final class NamedTarget implements AutoCloseable {
     static final int STORAGE_USAGE=1<<20;
     final NativeShaderPack.Target spec;
@@ -49,8 +48,7 @@ final class NamedTarget implements AutoCloseable {
                 images.add(image);
                 image.view = device.createTextureView(texture);
                 for (int mip = 0; mip < mipLevels; mip++) image.mips.add(device.createTextureView(texture, mip, 1));
-                // Views are immutable for this image's lifetime, including ping-pong/history swaps.
-                // Cache descriptors, never the live passes or their command/descriptor storage.
+
                 for (int mip = 1; mip < mipLevels; mip++) image.mipPasses.add(
                     com.mojang.blaze3d.systems.RenderPassDescriptor.create(()->"Lumen mipmap")
                         .withColorAttachment(image.mips.get(mip))
@@ -65,14 +63,10 @@ final class NamedTarget implements AutoCloseable {
     Image history() { return images.get(2); }
     void flip() { if(images.size()>1)current ^= 1; }
 
-    /** Level 0 of the current image changed; its mip chain is rebuilt before it is next sampled. */
     void invalidateMips() { if (mipLevels > 1) current().mipsStale = true; }
     boolean mipsStale() { return current().mipsStale; }
     void mipsGenerated() { current().mipsStale = false; }
 
-    // A non-persistent target's finished image becomes history by swapping it with the old
-    // history image when the next frame begins. The old history is cleared then anyway, and
-    // deferring the swap keeps current() valid for readback between frames.
     private boolean historyPending;
 
     void reset(CommandEncoder encoder) {
@@ -80,7 +74,6 @@ final class NamedTarget implements AutoCloseable {
         for (Image image : images) { encoder.clearColorTexture(image.texture, clearColor()); image.mipsStale = false; }
     }
 
-    /** Original packs copy or fully overwrite next() before every write, so its clear can be skipped. */
     void beginFrame(CommandEncoder encoder, boolean clearNext) {
         if (historyPending) {
             var finished = images.get(current);

@@ -108,7 +108,7 @@ class LegacyGeometryAdapterTest {
         out vec4 vertexColor;
         void main(){vertexColor=Color;gl_Position=ProjMat*ModelViewMat*vec4(Position+vec3(ChunkPosition-CameraBlockPos)+CameraOffset,1);}
         """;
-    /** Shaped like 26.2's rendertype_clouds.vsh: a vertices[] array and no vertex(int) helper (26.3 has the reverse). */
+
     private static final String NATIVE_CLOUDS_262="""
         #version 330
         layout(std140) uniform DynamicTransforms {mat4 ModelViewMat;vec4 ColorModulator;vec3 ModelOffset;mat4 TextureMat;};
@@ -125,7 +125,7 @@ class LegacyGeometryAdapterTest {
         """;
     @Test void originalCloudProgramsCompileAgainstTheMinecraft262CloudShader()throws Exception{
         var f=LegacyShaderCompiler.translate("gbuffers_clouds.fsh","#version 130\nvarying vec4 color;void main(){gl_FragData[0]=color;}",LegacyShaderCompiler.Stage.FRAGMENT);
-        // Solas-like: plain ftransform, then one using quad attributes (lumen_quadAttributes / lumen_cloudVertex).
+
         for(String body:List.of("color=gl_Color;gl_Position=ftransform();","color=gl_Color+vec4(at_midBlock.xyz,0)+mc_midTexCoord;gl_Position=ftransform();")){
             var v=LegacyShaderCompiler.translate("gbuffers_clouds.vsh","#version 130\nattribute vec4 at_midBlock;attribute vec4 mc_midTexCoord;varying vec4 color;void main(){"+body+"}",LegacyShaderCompiler.Stage.VERTEX);
             String adapted=LegacyGeometryAdapter.geometryVertex(NATIVE_CLOUDS_262,v,f,com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION,false,false,-1,new LegacyExpressions(Map.of()),Map.of());

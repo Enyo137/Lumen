@@ -1,9 +1,8 @@
 package org.enyo.lumen.client.render;
 
-/** Load-time alpha distribution fitting. No atlas reads, RGB changes or base-level edits. */
 public final class VegetationCoverage {
     private VegetationCoverage() {}
-    // Bilinear, clamp-to-frame integration; includes the transparent border, unlike an (n-1)^2 interior.
+
     public static double coverage(float[] alpha,int width,int height,double cutoff) {
         int covered=0;
         for(int y=0;y<height;y++)for(int x=0;x<width;x++)for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++) {
@@ -26,14 +25,13 @@ public final class VegetationCoverage {
         for(int i=0;i<12;i++){double mid=(lo+hi)*.5;if(coverage(a,w,h,mid)>target)lo=mid;else hi=mid;}
         return (lo+hi)*.5;
     }
-    /** Fits native .5 and legacy .1 tests; degenerate tiny mips use a conservative cap or mean alpha. */
+
     public static float[] fit(float[] mean,int w,int h,double lowCoverage,double highCoverage) {
         mean=mean.clone();for(int i=0;i<mean.length;i++)mean[i]=Math.round(mean[i]*255)/255f;
         double low=threshold(mean,w,h,lowCoverage),high=threshold(mean,w,h,highCoverage);
         float[] result=mean.clone();
         if(high-low<1.0/255 || low<1.0/255 || high>254.0/255){
-            // Subtexel silhouettes cannot represent fractional coverage at two thresholds.
-            // Prefer disappearance to a full opaque sprite when less than half was covered.
+
             float cap=lowCoverage<.5?25/255f:highCoverage<.5?127/255f:1;
             for(int i=0;i<result.length;i++)result[i]=Math.min(result[i],cap);
             return better(result,mean,w,h,lowCoverage,highCoverage)?result:mean.clone();

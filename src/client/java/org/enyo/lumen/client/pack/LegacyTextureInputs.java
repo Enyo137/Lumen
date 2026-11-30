@@ -3,7 +3,6 @@ package org.enyo.lumen.client.pack;
 import java.io.IOException;
 import java.util.*;
 
-/** Iris texture-stage overrides match both the authored sampler name and texture dimension. */
 final class LegacyTextureInputs {
     private LegacyTextureInputs(){}
     static NativeShaderPack.Input empty(String type,Map<String,NativeShaderPack.Texture> textures)throws IOException{

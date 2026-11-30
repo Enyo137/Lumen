@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.GpuTextureView;
 
-/** OpenGL framebuffers render within the intersection of differently sized attachments. */
 public final class LegacyRenderArea {
     private LegacyRenderArea() { }
     private static final ThreadLocal<RenderPass.RenderArea> ACTIVE=new ThreadLocal<>();
@@ -15,7 +14,7 @@ public final class LegacyRenderArea {
         var previous=ACTIVE.get();ACTIVE.set(area);
         try{return encoder.createRenderPass(descriptor);}finally{if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);}
     }
-    /** Only the facade's equal-size check is relaxed; actual Vulkan views stay intact. */
+
     public static int validationExtent(GpuTextureView view,int mip,boolean width){
         int extent=width?view.getWidth(mip):view.getHeight(mip);
         var area=ACTIVE.get();if(area==null)return extent;

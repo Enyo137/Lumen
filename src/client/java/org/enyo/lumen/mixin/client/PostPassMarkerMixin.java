@@ -19,7 +19,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Binds a pack post shader's marker-clear variant while its marker texels are empty (see PostMarkerSpecialization). */
 @Mixin(PostPass.class)
 public abstract class PostPassMarkerMixin {
     @Shadow @Final private String name;

@@ -7,7 +7,6 @@ import net.minecraft.network.chat.Component;
 import org.enyo.lumen.client.LumenShaderManager;
 import org.enyo.lumen.client.render.TerrainOptions;
 
-/** Lumen settings: terrain drawing optimisations (with Sodium, no shader pack). Saved, and live from the next frame. */
 public final class TerrainScreen extends LumenScreen {
     public TerrainScreen(Screen parent) { super(parent, "Terrain"); }
 

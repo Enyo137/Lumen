@@ -6,7 +6,6 @@ import com.mojang.blaze3d.shaders.ShaderType;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 
-/** Pipeline shader helpers shared by Lumen's programs and the crowd renderer. */
 public final class PipelineShaders {
     private PipelineShaders(){}
     public static Identifier vertex(RenderPipeline pipeline){return pipeline.getVertexShader();}
@@ -18,7 +17,7 @@ public final class PipelineShaders {
         return pipeline.getBindGroupLayouts().stream().anyMatch(layout->layout.getSamplers().contains(uniform)
             ||layout.getUniforms().stream().anyMatch(description->description.name().equals(uniform)));
     }
-    /** Copies native defines exactly; integer values stay integers so pack {@code #if} comparisons work. */
+
     public static void copyDefines(ShaderDefines defines,RenderPipeline.Builder builder){
         defines.flags().forEach(builder::withShaderDefine);
         defines.values().forEach((name,value)->{
@@ -26,12 +25,7 @@ public final class PipelineShaders {
             catch(NumberFormatException notInteger){builder.withShaderDefine(name,Float.parseFloat(value));}
         });
     }
-    /**
-     * The native shader text a shaderpack program adapts for this pipeline. A core-shader resource
-     * pack's replacement vertex shader can bring outputs and includes of its own that Lumen can't
-     * adapt, so when a pack replaced it, both stages come from Minecraft's built-in shaders. Iris
-     * likewise ignores core-shader resource packs while a shaderpack is active.
-     */
+
     public static String nativeSource(RenderPipeline pipeline,ShaderType type){
         Identifier vertex=vertex(pipeline),id=shader(pipeline,type);
         if(vertex!=null&&PackProofPipelines.changedByPack(vertex,ShaderType.VERTEX)){
@@ -40,7 +34,7 @@ public final class PipelineShaders {
         }
         return nativeSource(id,type);
     }
-    /** The native shader text Lumen adapts, from Minecraft's currently loaded shader sources. */
+
     public static String nativeSource(Identifier id,ShaderType type){
         String source=LumenIncludes.nativeShader(id,type);
         if(source==null)throw new IllegalStateException("Native shader source unavailable: "+id+" ("+type+")");

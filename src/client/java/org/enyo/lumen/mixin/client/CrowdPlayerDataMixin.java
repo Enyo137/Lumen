@@ -5,7 +5,6 @@ import org.enyo.lumen.client.crowd.CrowdPlayerData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
-/** Crowd LOD and occlusion state on each client player (see CrowdPlayerData). Render thread only. */
 @Mixin(AbstractClientPlayer.class)
 public class CrowdPlayerDataMixin implements CrowdPlayerData {
     @Unique private Object lumenCrowd$snapshot, lumenCrowd$scale;

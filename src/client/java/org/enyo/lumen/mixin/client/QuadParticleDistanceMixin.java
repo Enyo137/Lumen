@@ -20,7 +20,7 @@ abstract class QuadParticleDistanceMixin {
         if (distance == 0) return true;
         var position = camera.position();
         var bounds = particle.getBoundingBox();
-        // Keep large particles when any part of their bounds intersects the range.
+
         double x = Math.max(0, Math.max(bounds.minX - position.x, position.x - bounds.maxX));
         double y = Math.max(0, Math.max(bounds.minY - position.y, position.y - bounds.maxY));
         double z = Math.max(0, Math.max(bounds.minZ - position.z, position.z - bounds.maxZ));

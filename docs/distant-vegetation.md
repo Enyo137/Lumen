@@ -1,5 +1,7 @@
 # Distant vegetation
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 Sodium remains enabled. These changes do not use Distant Horizons, alter position decoding, disable mipmaps, change global alpha thresholds, or add fragment texture samples.
 
 ## Rendering evidence (Minecraft 26.3 / Sodium 0.9.2)

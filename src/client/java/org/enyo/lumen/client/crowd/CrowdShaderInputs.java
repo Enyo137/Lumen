@@ -3,16 +3,9 @@ package org.enyo.lumen.client.crowd;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
-/**
- * For a resource pack's own entity, item or glint vertex shader (see PackShaderWrapper.wrapVertex):
- * the per-vertex values vanilla's vertex buffer would hold for an instanced player, derived from
- * Lumen's static meshes and instance data. Each is the input half of the matching
- * {@code lumen:core/crowd_instanced_*.vsh}, which is pixel-tested against vanilla; keep them in step.
- */
 final class CrowdShaderInputs {
     private CrowdShaderInputs() {}
 
-    /** The inputs for a Lumen crowd vertex shader, or null if it has none. */
     static @Nullable String forShader(Identifier lumenShader) {
         return switch (lumenShader.getPath()) {
             case "core/crowd_instanced_item" -> ITEM;
@@ -22,16 +15,8 @@ final class CrowdShaderInputs {
         };
     }
 
-    /** Minecraft 26.2: gl_InstanceID on OpenGL, gl_InstanceIndex under glslang's Vulkan semantics (vanilla also maps one to the other). */
     private static final String INSTANCE = "#ifdef VULKAN\n#define LUMEN_CROWD_INSTANCE gl_InstanceIndex\n#else\n#define LUMEN_CROWD_INSTANCE gl_InstanceID\n#endif\n";
 
-    /**
-     * Every crowd mesh is in the entity vertex format, and every attribute of it must be declared, in
-     * format order, even when unused: Minecraft 26.2's Vulkan backend (IntermediaryShaderModule.rebind)
-     * numbers vertex inputs by counting only the format attributes the shader declares, while the
-     * pipeline's vertex layout keeps every attribute at its format index. Leaving one out shifts every
-     * later input onto the wrong data (packs' wrapped item/entity shaders drew nothing: UV0 read Color).
-     */
     private static final String ATTRIBUTES = """
             in vec3 Position;
             in vec4 Color;      // unused (instance tint)
@@ -44,7 +29,6 @@ final class CrowdShaderInputs {
     private static final String SIGNATURE =
             "void lumen_crowdInputs(out vec3 position, out vec4 color, out vec2 uv0, out ivec2 overlay, out ivec2 light, out vec3 normal)";
 
-    /** crowd_instanced_item.vsh. */
     private static final String ITEM = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             """ + SIGNATURE + """
@@ -68,7 +52,6 @@ final class CrowdShaderInputs {
             }
             """;
 
-    /** crowd_instanced_player.vsh (bodies, armour, trims, capes, shields). */
     private static final String PLAYER = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             uniform samplerBuffer ActorbotPoses;
@@ -99,7 +82,6 @@ final class CrowdShaderInputs {
             }
             """;
 
-    /** crowd_instanced_glint.vsh (vanilla glint reads Position and UV0 only). */
     private static final String GLINT = INSTANCE + ATTRIBUTES + """
             uniform samplerBuffer ActorbotInstances;
             uniform samplerBuffer ActorbotPoses;

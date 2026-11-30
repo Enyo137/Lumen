@@ -7,7 +7,6 @@ import java.nio.file.*;
 import java.security.*;
 import java.util.*;
 
-/** Content-addressed translation cache; changed includes/options never reuse stale programs. */
 final class LegacyProgramCache {
     private static final Gson JSON=new Gson();
     private final Path directory;

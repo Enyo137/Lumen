@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ChunkSectionsToRender.class)
 public abstract class ChunkTerrainMixin {
-    /** Lumen inactive and no shadow pass drawing: vanilla terrain, without Lumen's per-group work. */
+
     @org.spongepowered.asm.mixin.Unique private static boolean lumen$idle(LumenShaderManager manager) {
         return (manager == null || manager.activeRenderer() == null) && org.enyo.lumen.client.render.ShadowRenderer.drawing == null;
     }

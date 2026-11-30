@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
-/** Sodium 0.9.3 subtracts u_CameraOffset in its terrain shader; 0.9.2 folds it into u_RegionOffset. */
 class SodiumCameraOffsetTest {
     private static final String SODIUM_092 = """
             #version 330

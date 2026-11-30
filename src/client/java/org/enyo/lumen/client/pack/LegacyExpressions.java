@@ -3,7 +3,6 @@ package org.enyo.lumen.client.pack;
 import java.util.*;
 import java.util.function.ToDoubleFunction;
 
-/** Custom scalar, vector and matrix expressions, evaluated lazily with std140 packing. */
 public final class LegacyExpressions {
     @FunctionalInterface private interface Node { double value(Frame frame); }
     private final Map<String,Node> definitions=new TreeMap<>();
@@ -69,7 +68,7 @@ public final class LegacyExpressions {
         reusableFrame=new Frame(null,0);
     }
     public Map<String,String> types(){return Collections.unmodifiableMap(types);}
-    /** Conservative external dependency set; includes lazy branches without evaluating them. */
+
     public Set<String> externalInputs(){var result=new HashSet<String>();for(var reference:references)if(reference.slot<0)result.add(reference.name);return Set.copyOf(result);}
     private static List<String> arguments(String body){
         var result=new ArrayList<String>();int depth=0,first=0;
@@ -123,7 +122,7 @@ public final class LegacyExpressions {
             identifiers.appendReplacement(scalar,java.util.regex.Matcher.quoteReplacement(vector?name+"."+"xyzw".charAt(component):name));
         }identifiers.appendTail(scalar);return scalar.toString();
     }
-    // The uniform layout is fixed once the constructor has parsed every declaration.
+
     private Map<String,Integer> offsets;
     private int byteSize=-1;
     private String[] componentKeys;
@@ -144,7 +143,7 @@ public final class LegacyExpressions {
         int end=0;var offsets=offsets();for(var entry:types.entrySet()){int bytes=entry.getValue().startsWith("mat")?(entry.getValue().charAt(3)-'0')*16:(entry.getValue().contains("vec")?entry.getValue().charAt(entry.getValue().length()-1)-'0':1)*4;end=Math.max(end,offsets.get(entry.getKey())+bytes);}
         return byteSize=Math.max(16,(end+15)&-16);
     }
-    /** Std140 placement of every scalar component, resolved once instead of per frame. */
+
     private void layoutComponents(){
         var keys=new ArrayList<String>();var placement=new ArrayList<Integer>();var kinds=new StringBuilder();var offsets=offsets();
         types.forEach((name,type)->{
@@ -177,7 +176,7 @@ public final class LegacyExpressions {
         if(reset)smoothed.clear();var frame=new Frame(inputs,Math.max(0,delta));var result=new TreeMap<String,Double>();
         for(String uniform:uniforms)result.put(uniform,frame.resolve(uniform));return Collections.unmodifiableMap(result);
     }
-    /** Render-thread evaluator: lazy indexed dependencies, with no result map or boxed values. */
+
     public void evaluateAndWrite(java.nio.ByteBuffer data,ToDoubleFunction<String> inputs,double delta,boolean reset){
         if(reset)smoothed.clear();
         var frame=reusableFrame;frame.inputs=inputs;frame.delta=Math.max(0,delta);frame.depth=0;
@@ -185,7 +184,7 @@ public final class LegacyExpressions {
         try {
         if(componentKeys==null)layoutComponents();
         int size=byteSize();data.clear();for(int i=0;i<size;i++)data.put(i,(byte)0);
-        // Keep the same alphabetical evaluation order as evaluate(), including stateful calls.
+
         for(int slot:uniformSlots)frame.resolve(slot);
         for(int i=0;i<componentKeys.length;i++){
             double value=frame.results[componentSlots[i]];int offset=componentOffsets[i];
@@ -213,8 +212,7 @@ public final class LegacyExpressions {
             if(++depth>64)throw new IllegalArgumentException("Custom expression dependency nesting is too deep: "+name);
             states[slot]=1;var node=nodes[slot];
             String previous=expression;expression=name;
-            // Iris forwards IEEE floating-point values, including intermediate
-            // infinities from projected positions, without disabling the pack.
+
             try{double value=node.value(this);
                 value=switch(kinds[slot]){case "int"->(int)value;case "bool"->truth(value)?1:0;default->value;};
                 results[slot]=value;states[slot]=2;return value;}
@@ -224,7 +222,7 @@ public final class LegacyExpressions {
             var key=new SmoothKey(expression,(int)id);var old=smoothed.get(key);double value;
             double half=old!=null&&target<old?down:up;
             if(old==null||half<=0)value=target;
-            // Iris's expression smooth() uses one tenth of the supplied fade as its half-life.
+
             else value=old+(target-old)*-Math.expm1(-Math.log(2)*delta/(half*.1));
             smoothed.put(key,value);return value;
         }
@@ -251,7 +249,7 @@ public final class LegacyExpressions {
                 }return left;
             }finally{depth--;}
         }
-        /** Operators are bound while parsing, so evaluation never dispatches on operator text. */
+
         private static Node binary(String operation,Node a,Node b){
             return switch(operation){
                 case "||"->f->truth(a.value(f))||truth(b.value(f))?1:0;case "&&"->f->truth(a.value(f))&&truth(b.value(f))?1:0;
@@ -288,7 +286,7 @@ public final class LegacyExpressions {
             int expected=switch(name){case "random"->0;case "sin","cos","tan","asin","acos","atan","abs","floor","ceil","round","sqrt","exp","log","frac","signum","radians","degrees","float","int","bool","exp2","log2"->1;case "min","max","pow","mod","fmod","atan2","edge"->2;case "clamp","mix","smoothstep","equals","between"->3;case "smooth","if","in"->-1;default->throw error("Unknown expression function "+name);};
             if(expected>=0&&expected!=count||name.equals("smooth")&&(count<1||count>4)||name.equals("if")&&(count<3||(count&1)==0)||name.equals("in")&&count<2)throw error("Invalid arguments for "+name);
         }
-        /** Functions are bound to their argument nodes while parsing; arguments still evaluate left to right. */
+
         private static Node call(String name,List<Node> args){
             if(name.equals("random"))return f->Math.random();
             var nodes=args.toArray(Node[]::new);

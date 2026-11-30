@@ -3,7 +3,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
-/** Flat shader-menu controls. */
+
 final class LumenButton extends Button {
     private final boolean selected;
     LumenButton(String label,int x,int y,int width,boolean selected,Runnable action) {

@@ -20,8 +20,7 @@ abstract class LumenScreen extends Screen {
     protected void perform(Action action) {
         try { action.run(); failed = false; message = "Saved"; }
         catch (Exception e) { failed = true; message = e.getMessage() == null ? e.toString() : e.getMessage(); }
-        // Starting compilation replaces this screen. Do not parse its metadata
-        // again before the new loading screen gets its first visible frame.
+
         if (minecraft.gui.screen() == this) rebuildWidgets();
     }
     protected int rows() { return Math.max(1, (height - 160) / 24); }

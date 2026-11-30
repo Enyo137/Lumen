@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Region-owned shadow batches never replace scene preparation. */
 @Mixin(value=RenderRegion.class, remap=false)
 public abstract class SodiumShadowBatchMixin implements org.enyo.lumen.client.render.TerrainOcclusionRegion {
     @Unique private long lumen$testedEpoch;
@@ -36,7 +35,7 @@ public abstract class SodiumShadowBatchMixin implements org.enyo.lumen.client.re
     private void lumen$invalidate(CallbackInfo ci){
         org.enyo.lumen.client.render.ShadowBatchEpoch.invalidate();
         if(lumen$shadowBatches!=null)lumen$shadowBatches.values().forEach(MultiDrawBatch::clear);
-        // prepareForRender() invalidates only the active visibility domain.
+
         if(ShadowRenderer.drawing!=null)ci.cancel();
     }
     @Inject(method="clearCachedBatchFor",at=@At("HEAD"),cancellable=true)

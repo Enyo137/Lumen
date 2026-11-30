@@ -4,7 +4,6 @@ import com.mojang.blaze3d.systems.ScissorState;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import java.util.Objects;
 
-/** Compares prepared draws without changing equality for other renderer callers. */
 public final class FeatureBatching {
     public static final boolean ENABLED = !Boolean.getBoolean("lumen.features.disableBatching");
 
@@ -19,7 +18,6 @@ public final class FeatureBatching {
                 && sameScissor(first.scissorState(), next.scissorState());
     }
 
-    /** -1 when GeometryRenderPassMixin isn't applied (e.g. -Dlumen.debug.skipMixins): no material, like vanilla. */
     private static int material(PreparedRenderType prepared) {
         return (Object) prepared instanceof PreparedMaterialAccess access ? access.lumen$material() : -1;
     }

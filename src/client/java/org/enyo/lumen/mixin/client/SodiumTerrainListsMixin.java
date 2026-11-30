@@ -26,12 +26,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Sodium 0.9.2 for Minecraft 26.2 walks the region lists twice per terrain pass inside render():
- * once filling each region's cached batch, then again to draw. The regions whose batch came out
- * nonempty are captured in the first walk, in its order (reversed for translucency), so the draw
- * walk skips empty regions before binding their buffers.
- */
 @Mixin(value=DefaultChunkRenderer.class,remap=false)
 public abstract class SodiumTerrainListsMixin {
     @Unique private final SodiumTerrainLists lumen$passLists=new SodiumTerrainLists();

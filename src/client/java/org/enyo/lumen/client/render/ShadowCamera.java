@@ -8,7 +8,6 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.FrustumIntersection;
 
-/** Conventional zero-to-one depth, camera-relative light space, snapped in absolute light XY. */
 public final class ShadowCamera {
     public final Matrix4f matrix = new Matrix4f();
     public final Matrix4f view = new Matrix4f(),projection=new Matrix4f();
@@ -58,7 +57,7 @@ public final class ShadowCamera {
     public boolean intersects(double x, double y, double z, FrameContext context) {
         return intersects(x,y,z,x+16,y+16,z+16,context);
     }
-    /** Allocation-free broad phase. Legacy packs retain their conservative horizontal bounds. */
+
     public boolean intersects(double x,double y,double z,double maxX,double maxY,double maxZ,FrameContext context) {
         if(cullingDisabled)return true;
         var p=context.camera();

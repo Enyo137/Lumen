@@ -2,7 +2,6 @@ package org.enyo.lumen.client.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
 
-/** Frame-local processing shared by sprite loading and regression tests. */
 public final class VegetationMipmaps {
     private VegetationMipmaps() {}
     public static int correct(NativeImage[] images,int width,int height) {
@@ -19,7 +18,7 @@ public final class VegetationMipmaps {
                 for(int y=0;y<h;y++)for(int x=0;x<w;x++) {
                     int px=(ox>>level)+x,py=(oy>>level)+y;
                     int original=image.getPixel(px,py);
-                    // Positive-weight atlas filtering cannot gain coverage when every alpha is bounded.
+
                     int alphaByte=Math.min(original>>>24,Math.round(corrected[y*w+x]*255));
                     image.setPixel(px,py,(original&0xffffff)|(alphaByte<<24));
                 }

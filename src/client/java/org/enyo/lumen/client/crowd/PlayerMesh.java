@@ -22,33 +22,27 @@ import org.jspecify.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
-/**
- * A model's geometry uploaded once in part-local space. Each vertex carries its part's pose slot
- * (in the UV2 slot). Part matrices live in a per-frame pose table, not in the instance: slots are
- * assigned by part path ("left_arm/left_sleeve"), shared by every player model, so a body and the
- * armour pieces posed from the same render state can all read one pose record.
- */
 final class PlayerMesh implements InstanceMesh, AutoCloseable {
     private static final Map<Model<?>, PlayerMesh> CACHE = new WeakHashMap<>();
     private static final net.minecraft.resources.Identifier SHADER =
             net.minecraft.resources.Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_player");
-    /** Texels per instance: atlas origin/scale + pose index, light/overlay, tint. */
+
     static final int HEADER = 3;
     static final int PER_PART = 6;
-    /** Pose slots per record. A vanilla player model has 12 parts with cubes; the cape model adds body/cape, the shield model plate and handle. */
+
     static final int POSE_PARTS = 15;
-    /** Texels per pose record. */
+
     static final int POSE_STRIDE = POSE_PARTS * PER_PART;
     private static final Map<String, Integer> SLOTS = new HashMap<>();
-    /** Models whose parts don't fit the shared slots: always vanilla. */
+
     private static final Map<Model<?>, Boolean> UNFIT = new WeakHashMap<>();
 
     final ModelPart root;
-    /** Pose slot per part, -1 for parts without cubes. */
+
     private final Map<ModelPart, Integer> slot = new IdentityHashMap<>();
-    /** Part path -> part, for comparing two meshes' trees. */
+
     private final Map<String, ModelPart> byPath = new HashMap<>();
-    /** Paths of the parts with cubes. */
+
     private final List<String> drawnPaths = new ArrayList<>();
     private final Map<PlayerMesh, Boolean> sharesWith = new IdentityHashMap<>();
     final GpuBuffer vertices;
@@ -96,7 +90,7 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
                     for (ModelPart.Polygon polygon : cube.polygons) {
                         var normal = polygon.normal();
                         for (ModelPart.Vertex vertex : polygon.vertices()) {
-                            // Same local values Cube.compile feeds to the pose matrix. Light carries the pose slot.
+
                             builder.addVertex(vertex.worldX(), vertex.worldY(), vertex.worldZ(), -1, vertex.u(), vertex.v(),
                                     0, s, normal.x(), normal.y(), normal.z());
                         }
@@ -112,13 +106,6 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
         }
     }
 
-    /**
-     * True when this mesh (an armour model) posed from a render state gets exactly the part
-     * matrices that {@code body} posed from the same state and submit pose gets: every part this
-     * mesh draws exists in the body, and every part on its path, from the root down, has the same
-     * initial pose and skipDraw flag in both. Both are exact PlayerModels, so setupAnim sets the
-     * same values from the same state on top of identical initial poses.
-     */
     boolean sharesPoseWith(PlayerMesh body) {
         if (body == this) return true;
         Boolean cached = sharesWith.get(body);
@@ -132,7 +119,7 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
                 if (!samePart(byPath.get(at), body.byPath.get(at))) { ok = false; break; }
             }
             if (!ok) break;
-            // The body must draw it too, or its pose record holds no matrix for that slot.
+
             if (((CrowdModelPartAccess) (Object) body.byPath.get(path)).lumenCrowd$cubes().isEmpty()) { ok = false; break; }
         }
         sharesWith.put(body, ok);
@@ -143,23 +130,16 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
         return a != null && b != null && a.getInitialPose().equals(b.getInitialPose()) && a.skipDraw == b.skipDraw;
     }
 
-    /**
-     * Writes one pose record (POSE_STRIDE texels) exactly as ModelPart.render would compose the
-     * matrices: the submit pose, then translateAndRotate down the tree. Hidden or skipDraw parts
-     * get zero matrices, which collapse their faces to a point (nothing drawn), as vanilla draws nothing.
-     */
     void writePose(PoseStack.Pose pose, float[] out, int offset, PoseStack scratch) {
         writePose(pose, out, offset, scratch, root, slot);
     }
 
-    /** As above, walking a worker's copy of the model (its root and the slot of each copied part). */
     static void writePose(PoseStack.Pose pose, float[] out, int offset, PoseStack scratch, ModelPart root, Map<ModelPart, Integer> slots) {
         java.util.Arrays.fill(out, offset, offset + POSE_STRIDE * 4, 0f);
         scratch.last().set(pose);
         walk(root, slots, scratch, out, offset);
     }
 
-    /** The shared pose slot of a part path ("body", "head", "right_leg"), -1 if no mesh has it yet. */
     static int slotFor(String path) {
         Integer s = SLOTS.get(path);
         return s == null ? -1 : s;
@@ -206,7 +186,7 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
     @Override public boolean usesPoses() { return true; }
 
     private final LayerMesh[] layers = new LayerMesh[LayerMesh.Type.values().length];
-    /** This mesh drawn as a layer: sprite-mapped (trims, shields, patterns), or with the glint stage. */
+
     LayerMesh layer(LayerMesh.Type type) {
         LayerMesh m = layers[type.ordinal()];
         return m != null ? m : (layers[type.ordinal()] = new LayerMesh(this, type));

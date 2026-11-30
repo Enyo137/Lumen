@@ -16,12 +16,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Within one render pass, re-setting the pipeline, a uniform or a texture to exactly what is
- * already bound marks state dirty and re-issues identical GL binds before the next draw. With one
- * draw per player skin that is ~10 redundant GL calls per player. Identical re-sets are dropped;
- * any actual change still marks state dirty exactly as before.
- */
 @Mixin(targets = "com.mojang.blaze3d.opengl.GlRenderPass")
 public abstract class CrowdGlRenderPassMixin {
     @Unique private @Nullable RenderPipeline lumenCrowd$pipeline;
@@ -49,7 +43,6 @@ public abstract class CrowdGlRenderPassMixin {
         if (bound != null && bound.buffer() == value && bound.offset() == 0 && bound.length() == value.size()) ci.cancel();
     }
 
-    /** What this pass last bound under each sampler name; only bindTexture changes those bindings. */
     @Unique private final HashMap<String, Object[]> lumenCrowd$textures = new HashMap<>();
 
     @Inject(method = "bindTexture", at = @At("HEAD"), cancellable = true)

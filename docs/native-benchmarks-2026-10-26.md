@@ -48,7 +48,7 @@ The first interval is excluded. Work counters include the first rendered frame.
 Tail count is `ceil(samples * .005)`; tail FPS is one billion divided by the
 mean of those longest nanosecond intervals. No outliers are removed.
 
-CSV tools: `tools/summarize-frame-benchmarks.ps1` and
+CSV tools (removed with the log output they parsed in e481b02): `tools/summarize-frame-benchmarks.ps1` and
 `tools/summarize-render-measurements.ps1`. Raw local logs are in `.work/oct26-*`;
 committed summaries are under `docs/measurements`.
 

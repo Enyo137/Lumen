@@ -5,7 +5,6 @@ import org.enyo.lumen.client.pack.LegacyShaderCompiler.Stage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.spvc.*;
 
-/** Assigns locations across stages, including per-vertex arrays and interface blocks. */
 public final class LumenStageInterfaces {
     private record Variable(String key,int offset,int width,String signature) { }
     private LumenStageInterfaces() { }
@@ -24,11 +23,7 @@ public final class LumenStageInterfaces {
             }
         }
     }
-    /**
-     * The vertex module's output locations as they are now, to put back once its Vulkan module is built.
-     * Vertex modules come from VulkanDevice's shader cache and are shared by every pipeline using them;
-     * vanilla's rebind never resets vertex outputs, so a link must not leak into the next pipeline.
-     */
+
     public static Runnable keepVertexOutputs(IntermediaryShaderModule vertex)throws ShaderCompileException{
         var outputs=reflect(vertex,false,Stage.VERTEX);var data=vertex.spirv().asIntBuffer();
         int[] offsets=new int[outputs.size()],values=new int[outputs.size()];
@@ -75,7 +70,7 @@ public final class LumenStageInterfaces {
             signature=Spvc.spvc_type_get_basetype(type)+":"+Spvc.spvc_type_get_bit_width(type)+":"+vector+":"+columns;
         }
         int dimensions=Spvc.spvc_type_get_num_array_dimensions(type);
-        // SPIRV-Cross lists the outermost array dimension last.
+
         for(int i=0;i<dimensions-(stripOuter?1:0);i++){
             int size=Spvc.spvc_type_get_array_dimension(type,i);if(size<=0)throw new ShaderCompileException("Unsized varying array");
             width=Math.multiplyExact(width,size);signature+="["+size+"]";

@@ -11,11 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Takes instanceable player bodies out of a model group (they are drawn instanced later); every
- * other submit is prepared by vanilla's prepareModel, in its original order. Runs inside
- * FeatureStageMixin's per-stage split, so Lumen's tagging still applies to what stays vanilla.
- */
 @Mixin(ModelFeatureRenderer.class)
 public abstract class CrowdModelFeatureRendererMixin {
     @Shadow private <S> void prepareModel(ModelFeatureRenderer.Submit<S> submit) { throw new AssertionError(); }
@@ -33,7 +28,7 @@ public abstract class CrowdModelFeatureRendererMixin {
                 if (kept != null) kept.add(s);
             }
         }
-        if (kept == null) return; // nothing instanced: fully vanilla
+        if (kept == null) return;
         ci.cancel();
         for (ModelFeatureRenderer.Submit<?> s : kept) prepareModel(s);
     }

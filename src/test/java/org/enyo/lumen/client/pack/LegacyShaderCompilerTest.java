@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LegacyShaderCompilerTest {
     @Test void overwriteMetadataTracksInitializedAttachmentsAndCoverageHazards()throws Exception{
         var safe=LegacyShaderCompiler.translate("composite.fsh","void main(){gl_FragData[0].rgb=vec3(1);gl_FragData[2]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
-        // Without DRAWBUFFERS the targets are the written indices [0,2]; directives follow native locations.
+
         assertEquals(List.of(0,2),safe.drawBuffers());
         assertTrue(safe.source().contains("layout(location=1) out vec4 lumen_legacyOutput2;"));
         assertEquals("true",safe.directives().get("lumen.initializedOutput.0"));
@@ -18,16 +18,16 @@ class LegacyShaderCompilerTest {
         }
     }
     @Test void fullscreenProgramsDropDeclaredTargetsTheyNeverWrite()throws Exception{
-        // Bliss nether/end composite: three targets declared, only indices 1 and 2 written.
+
         var partial=LegacyShaderCompiler.translate("world-1/composite3.fsh","/* RENDERTARGETS:3,14,12 */\nvoid main(){gl_FragData[1]=vec4(1);gl_FragData[2]=vec4(.5);}",LegacyShaderCompiler.Stage.FRAGMENT);
         assertEquals(List.of(14,12),partial.drawBuffers());
         assertTrue(partial.source().contains("layout(location=0) out vec4 lumen_legacyOutput1;"));
         assertTrue(partial.source().contains("layout(location=1) out vec4 lumen_legacyOutput2;"));
         assertEquals("true",partial.directives().get("lumen.initializedOutput.1"));
-        // Fully written lists are unchanged.
+
         var full=LegacyShaderCompiler.translate("composite.fsh","/* RENDERTARGETS:3,14 */\nvoid main(){gl_FragData[0]=vec4(1);gl_FragData[1]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         assertEquals(List.of(3,14),full.drawBuffers());
-        // Geometry programs keep their declared targets; the geometry adapter fills gaps itself.
+
         var geometry=LegacyShaderCompiler.translate("gbuffers_terrain.fsh","/* RENDERTARGETS:3,14,12 */\nvoid main(){gl_FragData[1]=vec4(1);}",LegacyShaderCompiler.Stage.FRAGMENT);
         assertEquals(List.of(3,14,12),geometry.drawBuffers());
     }
@@ -243,6 +243,3 @@ class LegacyShaderCompilerTest {
         }finally{if(result!=0)org.lwjgl.util.shaderc.Shaderc.shaderc_result_release(result);org.lwjgl.util.shaderc.Shaderc.shaderc_compile_options_release(options);org.lwjgl.util.shaderc.Shaderc.shaderc_compiler_release(compiler);}
     }
 }
-
-
-

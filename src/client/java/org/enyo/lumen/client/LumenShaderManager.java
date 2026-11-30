@@ -23,11 +23,11 @@ public final class LumenShaderManager implements AutoCloseable {
     private String error;
     private boolean attemptedLoad;
     private boolean preparing;
-    // Read by the pack loading thread while the user may toggle it on the loading screen.
+
     private volatile boolean singleDimension;
     private FrameContext worldContext;
     private record DimensionRenderer(NativeShaderPack pack, VulkanPackRenderer renderer) { }
-    // Three vanilla dimensions plus the currently visited custom dimension.
+
     private final java.util.Map<String, DimensionRenderer> dimensionRenderers = new java.util.LinkedHashMap<>(4, .75f, true);
     private final java.util.Set<com.mojang.blaze3d.pipeline.RenderPipeline> terrainTemplates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
@@ -44,8 +44,6 @@ public final class LumenShaderManager implements AutoCloseable {
         org.enyo.lumen.client.crowd.CrowdOptions.configureNameTags(settings.playerNameTagOcclusion());
         org.enyo.lumen.client.crowd.CrowdOptions.configureLod(settings.playerCrowdLod());
         org.enyo.lumen.client.crowd.CrowdOptions.configureOcclusion(settings.playerCrowdOcclusion());
-        InstantInput.enabled = settings.flag("instantInput", true) && !Boolean.getBoolean("lumen.input.tickAligned");
-        // Frames at least this long are logged with their likely cause; 0 turns it off.
         org.enyo.lumen.client.diagnostics.StutterDiagnostics.thresholdNanos = settings.number("stutterLogMs", 50, 0, 10_000) * 1_000_000L;
         applyTuning();
         if (vCacheAffinityRequested() && cpuAffinity.supported()) {
@@ -57,7 +55,6 @@ public final class LumenShaderManager implements AutoCloseable {
         }
     }
 
-    /** Saved crowd and terrain tuning (Player Rendering and Terrain pages). A -D launch option still wins. */
     public static final String CROWD_TARGET_FPS = "playerCrowdTargetFps", CROWD_THRESHOLD = "playerCrowdThreshold",
             PARALLEL_POSES = "playerParallelPoses", TICK_SHORTCUTS = "playerTickShortcuts", TRIMS = "playerTrims", CAPES = "playerCapes", SHIELDS = "playerShields", CROWD_TAGS = "playerCrowdTagDistance",
             TERRAIN_UPLOAD_BUDGET = "terrainUploadBudget", TERRAIN_DRAW_LISTS = "terrainDrawLists",
@@ -122,7 +119,7 @@ public final class LumenShaderManager implements AutoCloseable {
     public boolean playerInstancing(){return settings.playerInstancing();}
     public boolean playerGlDedup(){return settings.playerGlDedup();}
     public boolean playerAttributeCache(){return settings.playerAttributeCache();}
-    /** Saved, and live from the next frame. */
+
     public void setPlayerRendering(boolean instancing,boolean glDedup,boolean attributeCache)throws IOException {
         settings.setPlayerRendering(instancing,glDedup,attributeCache);
         org.enyo.lumen.client.crowd.CrowdOptions.configure(instancing,glDedup,attributeCache);
@@ -149,10 +146,7 @@ public final class LumenShaderManager implements AutoCloseable {
         boolean supported=org.enyo.lumen.client.render.VegetationPackPolicy.supports(client.gameDirectory.toPath().resolve("shaderpacks"),settings.selectedPack());
         if(supported==org.enyo.lumen.client.render.VegetationOptions.packCoverage)return;
         org.enyo.lumen.client.render.VegetationOptions.packCoverage=supported;
-        // The atlas is shared by all terrain programs. Restore vanilla alpha before an unknown
-        // pack uses it, and corrected mips when returning to the native renderer. Only the plant
-        // sprites differ, so they are re-uploaded in place; a full reload is the fallback (an
-        // animated plant sprite from a resource pack, or an atlas that is not loaded yet).
+
         if(!org.enyo.lumen.client.render.VegetationOptions.coverage)return;
         boolean swapped=false;
         try{swapped=org.enyo.lumen.client.render.VegetationAtlasSwap.apply(supported);}
@@ -168,7 +162,7 @@ public final class LumenShaderManager implements AutoCloseable {
     });
     private record PackVariant(String dimension, NativeShaderPack pack) { }
     public ShaderLoading beginJoinPreparation() { return new ShaderLoading(); }
-    /** User-facing loading always starts after the compilation screen has been presented. */
+
     public boolean requestSelection(String fileName, net.minecraft.client.gui.screens.Screen returnScreen) throws IOException {
         if (selectedPack().equals(fileName) && renderer != null && error == null) return false;
         settings.select(fileName); vegetationPackChanged();
@@ -176,7 +170,7 @@ public final class LumenShaderManager implements AutoCloseable {
         return requestPreparation(returnScreen);
     }
     private boolean distantHorizonsEnabled = org.enyo.lumen.client.compat.DistantHorizonsCompat.renderingEnabled();
-    /** Like Iris, reload when DH rendering is toggled: the DISTANT_HORIZONS macros select different programs. */
+
     public void checkDistantHorizons() {
         boolean enabled = org.enyo.lumen.client.compat.DistantHorizonsCompat.renderingEnabled();
         if (enabled == distantHorizonsEnabled) return;
@@ -239,8 +233,7 @@ public final class LumenShaderManager implements AutoCloseable {
             initialDimension = currentDimension();
             String fileName = selectedPack();
             var options = java.util.Map.copyOf(settings.options(fileName));
-            // The opaque loading screen is already visible. Retire old GPU resources
-            // before allocating replacements, rather than doubling dimension VRAM.
+
             LumenShaderManager.this.close();
             sources = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                 try {
@@ -262,7 +255,7 @@ public final class LumenShaderManager implements AutoCloseable {
             return Math.min(index + 1, total()) + " / " + total() + (total() == 1 ? " dimension · " : " dimensions · ") + (candidate == null ? "Preparing resources" : candidate.preloadPhase());
         }
         public float progress() { return installed ? 1 : variants == null ? 0 : .08f + .92f * Math.min(1, (index + (candidate == null ? 0 : candidate.preloadProgress())) / total()); }
-        /** Single-dimension mode stops after the current dimension, keeping any already finished. */
+
         private int total() { return singleDimension ? Math.min(variants.size(), Math.max(1, index)) : variants.size(); }
         public boolean advance() {
             if (cancelled) return false;
@@ -291,7 +284,7 @@ public final class LumenShaderManager implements AutoCloseable {
             prepared.forEach(entry -> entry.renderer().close()); prepared.clear();
         }
     }
-    /** Read settings metadata without compiling shaders or changing the active renderer. */
+
     public NativeShaderPack selectedPackInfo() throws IOException {
         return settings.selectedPack().isBlank() ? null : packs.load(settings.selectedPack(), settings.options(settings.selectedPack()));
     }
@@ -312,7 +305,7 @@ public final class LumenShaderManager implements AutoCloseable {
             try { checked.put(entry.getKey(), definition.validate(entry.getValue())); }
             catch (IllegalArgumentException exception) { throw new IOException(entry.getKey() + ": " + exception.getMessage(), exception); }
         }
-        // Loading validates discrete legacy choices before any settings are written.
+
         if(checked.equals(pack.optionValues())){
             if(settings.selectedPack().equals(fileName)&&renderer==null&&VulkanPackRenderer.isVulkan()&&Minecraft.getInstance().level!=null)reload();
             return;
@@ -320,8 +313,7 @@ public final class LumenShaderManager implements AutoCloseable {
         boolean selected=settings.selectedPack().equals(fileName);
         var validated=packs.load(fileName,checked,selected?currentDimension():"minecraft:overworld");
         settings.setOptions(pack.fileName(), checked);
-        // Reuse the fully validated pack instead of invalidating it and parsing
-        // every original shader a second time immediately after saving options.
+
         if(selected) {
             if (Minecraft.getInstance().level == null) { close(); attemptedLoad = false; }
             else replace(validated);
@@ -343,8 +335,8 @@ public final class LumenShaderManager implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         NativeShaderPack pack = packs.load(fileName, settings.options(fileName), currentDimension());
         if(pack==loadedPack&&renderer!=null&&error==null)return;
-        settings.select(fileName); vegetationPackChanged(); // Kept even when loading fails, so /lumen reload retries this pack.
-        // Programs compiled during preload fail here instead of at first draw; both disable Lumen.
+        settings.select(fileName); vegetationPackChanged();
+
         try { replace(pack); }
         catch (RuntimeException exception) { fail(exception); }
     }
@@ -444,8 +436,7 @@ public final class LumenShaderManager implements AutoCloseable {
         if (attemptedLoad && renderer == null) return false;
         if (!VulkanPackRenderer.isVulkan()) return false;
         if (!attemptedLoad) {
-            // Texture registration also calls ready during startup. Defer loading
-            // until a world/server selection opens the preparation screen.
+
             if (Minecraft.getInstance().level == null) return false;
             attemptedLoad = true;
             if (!settings.selectedPack().isBlank()) {
@@ -511,7 +502,7 @@ public final class LumenShaderManager implements AutoCloseable {
 
     public void prepareWorld(RenderTarget scene, org.joml.Matrix4fc effectiveProjection) {
         if (!ready() || worldContext == null) return;
-        // GameRenderer applies bobbing and portal transforms after extraction.
+
         worldContext.projection().set(effectiveProjection);
         org.enyo.lumen.client.render.BoatWaterMask.beginFrame(effectiveProjection,worldContext.view());
         try { renderer.prepareFrame(scene, worldContext); }
@@ -552,7 +543,7 @@ public final class LumenShaderManager implements AutoCloseable {
             com.mojang.blaze3d.textures.GpuTextureView color, java.util.Optional<org.joml.Vector4fc> clearColor,
             com.mojang.blaze3d.textures.GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         if (!ready()) return null;
-        // Prepared geometry was already compiled before entering a GPU render pass.
+
         try { return renderer.geometryPass(pipeline, encoder, label, color, clearColor, depth, clearDepth); }
         catch (RuntimeException exception) { fail(exception); return null; }
     }
@@ -562,7 +553,6 @@ public final class LumenShaderManager implements AutoCloseable {
         catch (RuntimeException exception) { fail(exception); }
     }
 
-    /** Whether the active pack draws Distant Horizons LODs this frame; otherwise DH renders them itself. */
     public boolean distantHorizonsActive() {
         if (!ready()) return false;
         try { return renderer.distantHorizonsActive(); } catch (RuntimeException exception) { fail(exception); return false; }

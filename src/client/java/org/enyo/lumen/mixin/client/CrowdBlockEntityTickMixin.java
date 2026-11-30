@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Brackets the client's block-entity ticks, during which players don't move (see {@link NearbyPlayers}). */
 @Mixin(Level.class)
 public class CrowdBlockEntityTickMixin {
     @Inject(method = "tickBlockEntities", at = @At("HEAD"))

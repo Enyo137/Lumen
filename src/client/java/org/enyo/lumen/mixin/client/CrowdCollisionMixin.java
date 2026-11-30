@@ -10,7 +10,6 @@ import org.enyo.lumen.client.crowd.CrowdCollisions;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** The interpolation collision test through {@link CrowdCollisions} (exact; skips the entity scan when it can't find anything). */
 @Mixin(InterpolationHandler.class)
 public abstract class CrowdCollisionMixin {
     @WrapOperation(method = "interpolate", at = @At(value = "INVOKE",

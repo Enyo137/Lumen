@@ -1,5 +1,7 @@
 # Distant and retained geometry
 
+> **Note:** the `run*Smoke` Gradle tasks and the `client/dev` smoke-test classes were removed in commit e481b02. The smoke commands on this page are a record of past validation runs; they no longer exist in `build.gradle`. Check out a commit before e481b02 to run them.
+
 ## Distant Horizons (original packs)
 
 With Distant Horizons 3.3 installed, DH renders through Blaze3D, so its LOD

@@ -25,36 +25,23 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * One baked item quad list (a held sword, say) uploaded once in item space, exactly the values
- * VertexConsumer.putBakedQuad reads: quad positions, UVs and the face's unit normal. The
- * tint layer each quad uses is stored in the overlay slot (0 = untinted). Per instance only the
- * pose, light, overlay and tint colours are sent.
- *
- * <p>Instance layout: 0..2 model rows, 3..5 normal rows (row 3 .w = trusted normals),
- * 6 light uv (xy) and overlay uv (zw), 7 + k tint colour of layer k.
- */
 final class ItemMesh implements InstanceMesh, AutoCloseable {
     static final int HEADER = 7;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_item");
     private static final Object REJECTED = new Object();
-    /**
-     * Keyed by the quads themselves (baked quads are shared until a resource reload). Minecraft 26.2
-     * gives every holder's render state its own quad list, refilled in place, so list identity alone
-     * would make one mesh per bot; equal contents share one mesh.
-     */
+
     private static final Map<Object, Object[]> CACHE = new java.util.HashMap<>();
-    /** The cached key per meshes array: Seen entries share its quads instead of copying them. */
+
     private static final Map<Object[], BakedQuad[]> KEY_OF = new IdentityHashMap<>();
-    /** Looks the cache up straight from a live list, without copying it (most lookups find an entry). */
+
     private static final Probe PROBE = new Probe();
     private static final int CACHE_LIMIT = 4096;
-    /** Fast path per list: the contents it had when last looked up, and their meshes. Never owns meshes. */
+
     private static final Map<List<BakedQuad>, Seen> SEEN = new IdentityHashMap<>();
     private static final int SEEN_LIMIT = 16384;
-    /** Fast-path entries not looked up for this many frames are dropped (holders of players who left). */
+
     private static final int SEEN_MAX_AGE = 256;
-    /** Mid-frame, past this many meshes new item models stay vanilla (trim can only clear between frames). */
+
     private static final int CACHE_HARD_LIMIT = CACHE_LIMIT * 2;
     private static int frame;
     private static final class Seen {
@@ -64,7 +51,6 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         Seen(BakedQuad[] quads, Object[] byFoil) { this.quads = quads; this.byFoil = byFoil; this.lastFrame = frame; }
     }
 
-    /** Element identity, in order. */
     private static final class QuadsKey {
         final BakedQuad[] quads;
         final int hash;
@@ -81,7 +67,6 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         }
     }
 
-    /** A lookup-only key over a live list; equal to the QuadsKey of the same quads. Never stored. */
     private static final class Probe {
         List<BakedQuad> quads;
         int hash;
@@ -123,17 +108,17 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
             CACHE.put(new QuadsKey(snapshot, probe.hash), byFoil = new Object[ItemStackRenderState.FoilType.values().length]);
             KEY_OF.put(byFoil, snapshot);
         } else {
-            snapshot = KEY_OF.get(byFoil); // immutable: the cache key's own copy
+            snapshot = KEY_OF.get(byFoil);
         }
         probe.quads = null;
         if (seen != null) {
-            // The same holder list, refilled with other quads: reuse its entry.
+
             seen.quads = snapshot;
             seen.byFoil = byFoil;
             seen.lastFrame = frame;
             return byFoil;
         }
-        if (SEEN.size() >= SEEN_LIMIT) SEEN.clear(); // only the fast path; meshes stay in CACHE
+        if (SEEN.size() >= SEEN_LIMIT) SEEN.clear();
         SEEN.put(quads, new Seen(snapshot, byFoil));
         return byFoil;
     }
@@ -142,12 +127,11 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
     final RenderPipeline pipeline;
     private final GpuBuffer vertices;
     private final int indexCount;
-    /** Tint layers referenced by the quads. */
+
     final int tints;
 
-    /** The mesh for these quads drawn with this foil, or null when they must stay vanilla. */
     static @Nullable ItemMesh of(List<BakedQuad> quads, ItemStackRenderState.FoilType foil) {
-        // Never cleared here: batches of the frame being prepared may already use cached meshes (see trim).
+
         Object[] byFoil = byFoil(quads);
         if (byFoil == null) return null;
         Object mesh = byFoil[foil.ordinal()];
@@ -158,13 +142,11 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         return mesh == REJECTED ? null : (ItemMesh) mesh;
     }
 
-    /** Render thread, at the start of a frame's preparation (no batch refers to a mesh then). */
     static void trim() {
         if (CACHE.size() >= CACHE_LIMIT) clear();
         if (++frame % SEEN_MAX_AGE == 0) SEEN.values().removeIf(seen -> frame - seen.lastFrame > SEEN_MAX_AGE);
     }
 
-    /** Bumped whenever cached meshes are closed: crowd LOD snapshots from before then must not be drawn. */
     static int generation;
 
     private static void clear() {
@@ -177,12 +159,8 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         SEEN.clear();
     }
 
-    /**
-     * Only the plain case is instanced: one cutout item render type for every quad (so drawing
-     * order within the list is kept), no light emission, standard or no foil.
-     */
     private static @Nullable ItemMesh build(List<BakedQuad> quads, ItemStackRenderState.FoilType foil) {
-        // Minecraft 26.2 draws item glint as a separate foil pass, so glinted items stay vanilla.
+
         if (quads.isEmpty() || foil != ItemStackRenderState.FoilType.NONE) return null;
         RenderType type = null;
         int tints = 0;
@@ -229,7 +207,6 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
         }
     }
 
-    /** One instance: the submit's pose, light/overlay, and its tint layer colours (missing = white). */
     void write(PoseStack.Pose pose, int light, int overlay, int[] tintLayers, float[] out, int at) {
         Matrix4f m = pose.pose();
         out[at] = m.m00(); out[at + 1] = m.m10(); out[at + 2] = m.m20(); out[at + 3] = m.m30();
@@ -258,7 +235,7 @@ final class ItemMesh implements InstanceMesh, AutoCloseable {
     @Override public int indexCount() { return indexCount; }
     @Override public int stride() { return HEADER + tints; }
     @Override public Identifier vertexShader() { return SHADER; }
-    /** The entity layout the mesh is built in, also when drawn through the glint pipeline (POSITION_TEX). */
+
     @Override public boolean keepsEntityVertexFormat() { return true; }
 
     @Override

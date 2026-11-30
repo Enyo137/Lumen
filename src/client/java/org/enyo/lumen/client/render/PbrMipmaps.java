@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.util.function.IntUnaryOperator;
 
-/** Linear data filtering and Iris-compatible LabPBR categorical channel reduction. */
 public final class PbrMipmaps {
     private PbrMipmaps() { }
     public static int blend(int a,int b,int c,int d,boolean labSpecular) {

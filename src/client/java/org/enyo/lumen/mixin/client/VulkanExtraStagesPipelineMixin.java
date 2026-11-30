@@ -19,7 +19,7 @@ public abstract class VulkanExtraStagesPipelineMixin {
             VulkanDevice device,VulkanBindGroupLayout layout,RenderPipeline pipeline,long vertex,long fragment){
         if(pipeline.getVertexShader().getNamespace().equals("lumen"))cache=((org.enyo.lumen.client.render.NativePipelineCache)device).lumen$driverCache();
         var extras=LumenGraphicsCompiler.pending(pipeline);if(extras.isEmpty())return original.call(vkDevice,cache,infos,allocator,pointer);
-        // Both depth variants are compiled inside this stack's lifetime.
+
         var stack=MemoryStack.stackGet();
         for(int index=infos.position();index<infos.limit();index++){
             var info=infos.get(index);var previous=info.pStages();

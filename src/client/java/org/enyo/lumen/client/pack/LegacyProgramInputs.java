@@ -1,19 +1,17 @@
 package org.enyo.lumen.client.pack;
 import java.io.IOException;
 import java.util.*;
-/** Original resource names retain their stage-specific properties overrides. */
+
 public final class LegacyProgramInputs {
-    // Interpolating depth invents surfaces between unrelated pixels. Color
-    // buffers retain linear filtering for authored temporal reconstruction.
+
     static boolean linear(String source) {
         return !Set.of("SceneDepth", "OpaqueDepth", "WorldDepth", "DistantDepth", "DistantOpaqueDepth").contains(source);
     }
-    /** Depth sources any original program may sample, besides render targets and shadow maps. */
+
     static final Set<String> DEPTHS=Set.of("SceneDepth","OpaqueDepth","WorldDepth","DistantDepth","DistantOpaqueDepth","DistantDepthEmpty");
     private LegacyProgramInputs(){}
     public static String fullscreenSource(String name,String type){
-        // These undeclared texture-unit bindings use unit zero in Iris's
-        // composite renderer, where the default texture is colortex0.
+
         if(Set.of("gtexture","texture","lumen_legacyTexture","tex").contains(name))return "colortex0";
         return source(name,type);
     }
@@ -23,7 +21,7 @@ public final class LegacyProgramInputs {
             case "gaux1"->"colortex4";case "gaux2"->"colortex5";case "gaux3"->"colortex6";case "gaux4"->"colortex7";
             case "depthtex0","gdepthtex"->"SceneDepth";case "depthtex1"->"OpaqueDepth";case "depthtex2"->"WorldDepth";
             case "vxDepthTexOpaque","vxDepthTexTranslucent","vxDepthTexTrans"->"DistantDepthEmpty";
-            // Iris: all LODs, then LODs before the DH water pass.
+
             case "dhDepthTex","dhDepthTex0"->"DistantDepth";case "dhDepthTex1"->"DistantOpaqueDepth";
             case "shadow","watershadow","shadowtex0"->type.equals("sampler2DShadow")?"ShadowDepthCompare":"ShadowDepth";
             case "shadowtex1"->type.equals("sampler2DShadow")?"ShadowOpaqueDepthCompare":"ShadowOpaqueDepth";

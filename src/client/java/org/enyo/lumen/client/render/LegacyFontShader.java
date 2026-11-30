@@ -1,5 +1,5 @@
 package org.enyo.lumen.client.render;
-/** Minecraft grayscale glyphs store coverage in red rather than alpha. */
+
 final class LegacyFontShader {
     static String decorate(String source){
         if(!java.util.regex.Pattern.compile("\\btexture\\s*\\(\\s*Sampler0\\s*,").matcher(source).find())return source;

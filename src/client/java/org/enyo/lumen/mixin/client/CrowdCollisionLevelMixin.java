@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Brackets the client's entity ticks and tracks entities added meanwhile (see {@link CrowdCollisions}). */
 @Mixin(ClientLevel.class)
 public abstract class CrowdCollisionLevelMixin {
     @Inject(method = "tickEntities", at = @At("HEAD"))

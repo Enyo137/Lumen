@@ -8,13 +8,12 @@ import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-/** Water exclusion follows the submitted boat pose, including interpolation and rocking. */
 public final class BoatWaterMask {
     public static final String IMAGE="lumen_boat_masks";
     private static final ArrayList<Matrix4f> poses=new ArrayList<>();
     private static final Matrix4f projection=new Matrix4f();
     private static int count;
-    /** Used only by the development regression to simulate a missing native patch. */
+
     public static boolean debugSkipNative,debugDisableCutout;
     private BoatWaterMask(){}
     public static void resources(Map<String,NativeShaderPack.StorageImage> images){
@@ -33,8 +32,7 @@ public final class BoatWaterMask {
         if(!graph.hasImage(IMAGE))return;
         int height=graph.imageHeight(IMAGE);
         if(count+1>height){height=Math.max(height,Integer.highestOneBit(count)<<1);graph.growImage(IMAGE,4,height);}
-        // One small upload per frame; unused rows are inaccessible via the count.
-        // Boat counts can exceed the thread's native stack capacity.
+
         ByteBuffer data=org.lwjgl.system.MemoryUtil.memAlloc((count+1)*64).order(ByteOrder.nativeOrder());
         try{
             org.lwjgl.system.MemoryUtil.memSet(data,0);data.putFloat(0,count);

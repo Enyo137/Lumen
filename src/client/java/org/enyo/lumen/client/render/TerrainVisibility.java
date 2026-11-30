@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-/** Exact-view cache: movement never relies on delayed occlusion results. Render thread only. */
 public final class TerrainVisibility {
     private final Matrix4f matrix=new Matrix4f();
     private Object world;
@@ -24,7 +23,7 @@ public final class TerrainVisibility {
     public long epoch(){return epoch;}
     public boolean stable(){return stableFrames>=3;}
     public static boolean hidden(long resultEpoch,long currentEpoch,boolean zeroSamples){return resultEpoch==currentEpoch&&zeroSamples;}
-    /** Clipped near-plane boxes can report zero samples despite containing visible terrain. */
+
     public static boolean beyondNearPlane(Matrix4fc m,float x,float y,float z,float sx,float sy,float sz) {
         for(int corner=0;corner<8;corner++){
             float px=x+((corner&1)==0?0:sx),py=y+((corner&2)==0?0:sy),pz=z+((corner&4)==0?0:sz);

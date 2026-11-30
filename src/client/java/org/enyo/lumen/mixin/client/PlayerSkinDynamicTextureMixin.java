@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Pixels can be edited in place or replaced; reclassify on the next draw. */
 @Mixin(DynamicTexture.class)
 public abstract class PlayerSkinDynamicTextureMixin {
     @Inject(method = {"upload", "setPixels"}, at = @At("HEAD"))

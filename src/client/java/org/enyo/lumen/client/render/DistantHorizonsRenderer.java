@@ -21,12 +21,8 @@ import org.enyo.lumen.client.pack.LegacyDrawPrograms;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 
-/**
- * Iris's Distant Horizons path on Vulkan: DH's own LOD buffers drawn by the pack's dh_terrain and dh_water
- * programs into the gbuffers, against a separate LOD depth buffer that packs read as dhDepthTex0/1.
- */
 final class DistantHorizonsRenderer implements AutoCloseable {
-    /** DH nudges LOD column edges by this many blocks to hide seams. */
+
     private static final float MICRO_OFFSET=0.01f;
     final Program terrain,water;
     private final NativeShaderPack pack;
@@ -40,7 +36,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         final String name;
         final LegacyDraw legacy;
         final List<String> outputs;
-        /** Below eight targets, attachment zero mirrors colortex0 into Minecraft's color like other gbuffer draws. */
+
         final boolean sceneOutput;
         final RenderPipeline pipeline;
         private final List<Identifier> shaderIds;
@@ -48,13 +44,13 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         Program(String generation,String name,boolean translucent)throws IOException{
             this.name=name;outputs=LegacyDrawPrograms.outputs(pack.legacy(),List.of(name));sceneOutput=outputs.size()<8;
             legacy=new LegacyDraw(pack,name,outputs,false,false,-1,translucent?17:8);
-            // dh_water may reuse dh_terrain, so the pass, not the program, names the pipeline.
+
             String id=generation+"/distant_horizons/"+(translucent?"translucent":"opaque");
             Identifier vertex=Identifier.fromNamespaceAndPath("lumen",id+"/vertex"),fragment=Identifier.fromNamespaceAndPath("lumen",id+"/fragment");
             shaderIds=List.of(vertex,fragment);
             var builder=RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("lumen",id))
                 .withVertexShader(vertex).withFragmentShader(fragment)
-                // Iris draws DH water double-sided, like DH's own transparent pass.
+
                 .withCull(!translucent).withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withDepthStencilState(Optional.of(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL,true)))
                 .withVertexBinding(0,LegacyGeometryAdapter.DISTANT_HORIZONS_FORMAT);
@@ -64,7 +60,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
             for(String uniform:List.of("LumenFrame","LumenPass","LumenCamera","LumenWorld","LumenShadow","LumenEnvironment","LumenDistantDraw"))bindings.withUniform(uniform,UniformType.UNIFORM_BUFFER);
             legacy.bindings(bindings,Set.of());
             builder.withBindGroupLayout(bindings.build());
-            // Without a blend directive, DH's transparent pass blends like vanilla translucency.
+
             Optional<BlendFunction> blend=translucent?Optional.of(BlendFunction.TRANSLUCENT):Optional.empty();
             if(sceneOutput)builder.withColorTargetState(0,legacy.target(0,GpuFormat.RGBA8_UNORM,blend));
             for(int i=0;i<outputs.size();i++)builder.withColorTargetState(i+(sceneOutput?1:0),legacy.target(legacy.attachments.get(i),GpuFormat.valueOf(pack.targets().get(outputs.get(i)).format()),blend));
@@ -84,7 +80,6 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         }
     }
 
-    /** Null unless the pack ships dh_terrain; dh_water falls back to it, as in Iris. */
     static DistantHorizonsRenderer create(String generation,NativeShaderPack pack){
         if(pack.legacy()==null||!org.enyo.lumen.client.compat.DistantHorizonsCompat.loaded())return null;
         String terrain=LegacyDrawPrograms.select(pack.legacy(),"dh_terrain");if(terrain==null)return null;
@@ -102,7 +97,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
     void register(ComputeGraph graph){graph.register(terrain.pipeline);graph.register(water.pipeline);}
     Program program(boolean translucent){return translucent?water:terrain;}
     GpuTextureView depthView(){return depthView;}
-    /** LOD depth uses the gbuffer convention (reverse, cleared to zero); conversion yields Iris's dhDepthTex values. */
+
     void beginFrame(int width,int height){
         if(depth==null||depth.getWidth(0)!=width||depth.getHeight(0)!=height){
             closeDepth();var device=RenderSystem.getDevice();
@@ -111,7 +106,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         }
         RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(depth,0.0);
     }
-    /** Must run before the pass opens: every draw's origin is uploaded in one write. */
+
     void uploadOrigins(List<DistantHorizonsDraw> draws){
         if(draws.isEmpty())return;
         if(originStride==0){int alignment=Math.max(1,RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment());originStride=(16+alignment-1)/alignment*alignment;}
@@ -141,7 +136,7 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         catch(IOException e){throw new IllegalArgumentException(legacy.name+": "+e.getMessage(),e);}
     }
     static String fragmentSource(LegacyDraw legacy){return withTextureHelpers(legacy.fragmentSource());}
-    /** Iris injects these for DH programs; LOD block textures are not exposed, so LODs keep their vertex color. */
+
     private static String withTextureHelpers(String fragment){
         if(!fragment.contains("dh_hasTexture")&&!fragment.contains("dh_sampleTexture")&&!fragment.contains("dh_blockFaceUv"))return fragment;
         int line=fragment.indexOf('\n')+1;

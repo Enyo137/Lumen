@@ -3,7 +3,6 @@ package org.enyo.lumen.client.pack;
 import java.util.*;
 import org.enyo.lumen.client.render.GeometryStage;
 
-/** Immutable input unions for the pipelines that can share each native render pass. */
 public final class LegacyMipDemand {
     public static Map<String,List<String>> plan(LegacyPack pack){
         var result=new HashMap<String,List<String>>();
@@ -14,7 +13,7 @@ public final class LegacyMipDemand {
         for(var stage:GeometryStage.values()){
             var names=new HashSet<String>();add(names,LegacyDrawPrograms.geometry(pack,stage));
             result.put("geometry:"+stage.key,sources(pack,names));
-            // Special native passes may remap a pipeline through geometryStage().
+
             for(var override:List.of(GeometryStage.GLINT,GeometryStage.LINE,GeometryStage.ITEM,GeometryStage.ENTITY_GLOWING,
                     GeometryStage.DAMAGED_BLOCK,GeometryStage.EYES,GeometryStage.BEACON,GeometryStage.LIGHTNING,
                     GeometryStage.ENTITY_TRANSLUCENT,GeometryStage.BLOCK_ENTITY_TRANSLUCENT,GeometryStage.HAND_TRANSLUCENT))add(names,LegacyDrawPrograms.geometry(pack,override));

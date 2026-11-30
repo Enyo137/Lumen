@@ -16,10 +16,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Crowd LOD and occlusion: before the entity loop, every player's path is planned (full, update,
- * replay or not drawn); in the loop, the visibility test and extraction follow that plan.
- */
 @Mixin(LevelExtractor.class)
 public class CrowdLodExtractMixin {
     @Inject(method = "extractVisibleEntities", at = @At("HEAD"))
@@ -27,7 +23,6 @@ public class CrowdLodExtractMixin {
         CrowdLod.beginExtract(camera);
     }
 
-    /** After Entity.setViewScale (the visibility test depends on it), right before the loop. */
     @Inject(method = "extractVisibleEntities", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/multiplayer/ClientLevel;entitiesForRendering()Ljava/lang/Iterable;"))
     private void lumenCrowd$plan(Camera camera, Frustum frustum, DeltaTracker deltaTracker, LevelRenderState output, CallbackInfo ci) {
@@ -40,8 +35,7 @@ public class CrowdLodExtractMixin {
             Operation<Boolean> original) {
         int planned = CrowdLod.plannedVisible(entity);
         if (planned >= 0) return planned == 1;
-        // Players while a crowd plan runs: called directly, as the pre-pass (CrowdOcclusion) already does for
-        // players in range. Operation.call boxes the three doubles: ~17 MB/s of garbage with 2,000 players.
+
         if (CrowdLod.planning() && entity instanceof net.minecraft.client.player.AbstractClientPlayer) return self.isEntityVisible(entity, frustum, camX, camY, camZ);
         return original.call(self, entity, frustum, camX, camY, camZ);
     }

@@ -65,8 +65,7 @@ public final class LumenCommands {
         }
     }
     private static int runDeferred(FabricClientCommandSource source, Action action) {
-        // ChatScreen closes itself after command handling. Open the loader after
-        // that close so it cannot immediately dismiss the compilation screen.
+
         org.enyo.lumen.client.gui.ShaderLoadingScreen.afterScreenEvents(() -> {
             if (net.minecraft.client.Minecraft.getInstance().player == source.getPlayer()) run(source, action);
         });

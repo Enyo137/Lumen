@@ -7,11 +7,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/**
- * Lets loaded and downloaded textures (player skins among them) be the source of a GPU texture
- * copy, so a skin can be copied into the instancing atlas without reading pixels back. Adds only
- * the COPY_SRC permission bit; contents, format and sampling are unchanged.
- */
 @Mixin({DynamicTexture.class, ReloadableTexture.class})
 public class CrowdTextureCopySourceMixin {
     @ModifyArg(method = "*", require = 0, at = @At(value = "INVOKE",

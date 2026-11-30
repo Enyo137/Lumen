@@ -8,11 +8,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CrowdOcclusionTest {
-    /**
-     * The bobbed eye is the centre of the bobbed projection: the view rotation (Camera's convention:
-     * rotationYXZ(pi - yaw, -pitch, 0), view = its conjugate) followed by GameRenderer.bobView's
-     * translate and rotations sends it to the view-space origin. Built here with JOML alone.
-     */
+
     @Test void bobbedEyeIsWhereTheBobbedViewLooksFrom() {
         Random random = new Random(5);
         float[] out = new float[3];
@@ -30,7 +26,7 @@ class CrowdOcclusionTest {
             Matrix4f view = new Matrix4f().rotation(new Quaternionf(rotation).conjugate());
             Vector3f atEye = bobbed.mul(view, new Matrix4f()).transformPosition(new Vector3f(out[0], out[1], out[2]));
             assertTrue(atEye.length() < 2e-4f, "eye maps to " + atEye + " (bob " + bob + ")");
-            // And the offset is as long as the translation (rotations keep lengths).
+
             float t = (float) Math.hypot(Math.sin(a) * bob * 0.5, Math.cos(a) * bob);
             assertEquals(t, new Vector3f(out[0], out[1], out[2]).length(), 2e-4f);
         }

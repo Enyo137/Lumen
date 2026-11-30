@@ -6,27 +6,15 @@ import java.util.List;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
 
-/**
- * Exact, faster {@code EntityGetter.hasNearbyAlivePlayer} for client spawner ticks. Every spawner
- * near the camera asks each tick whether any player is within its range, and vanilla answers by
- * testing every player in the level: with 2,000 players and a few dozen spawners that is ~100k
- * distance tests per tick on the render thread.
- *
- * <p>While the client ticks block entities, nothing moves players, so they are bucketed once by
- * 16-block column and each query runs vanilla's exact test (no spectators, still alive, squared
- * distance below range squared) on the players in the columns the range can reach only. The
- * candidates are a superset of the players in range, so the answer is the same.
- */
 public final class NearbyPlayers {
     private static final int SHIFT = 4;
     private static final Long2ObjectOpenHashMap<ArrayList<Player>> CELLS = new Long2ObjectOpenHashMap<>();
     private static final ArrayList<ArrayList<Player>> FREE = new ArrayList<>();
     private static boolean ticking, built;
     private static List<? extends Player> source;
-    /** Below this many players vanilla's loop is already cheap. */
+
     static final int MIN_PLAYERS = Integer.getInteger("lumen.crowd.spawnerGridMin", 64);
 
-    /** Client Level.tickBlockEntities start / end. */
     public static void beginBlockEntities(List<? extends Player> players) {
         ticking = CrowdOptions.TICK_SHORTCUTS && players.size() >= MIN_PLAYERS;
         built = false;
@@ -43,7 +31,6 @@ public final class NearbyPlayers {
         source = null;
     }
 
-    /** -1 when the fast path doesn't apply (vanilla runs), else 0 / 1. */
     public static int query(double x, double y, double z, double range) {
         if (!ticking || range < 0) return -1;
         if (!built) build();

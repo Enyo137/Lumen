@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderPass;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/** Only render passes explicitly created by terrain draw hooks are intercepted. */
 public final class TerrainPassHooks {
     private static final Map<RenderPass, VulkanPackRenderer> PASSES = new IdentityHashMap<>();
     private static final Map<RenderPass, ShadowRenderer> SHADOWS = new IdentityHashMap<>();
@@ -16,8 +15,7 @@ public final class TerrainPassHooks {
     static void registerSpecial(RenderPass pass,VulkanPackRenderer renderer,GeometryStage stage,int renderStage){SPECIAL.put(pass,new Special(renderer,stage,renderStage));}
     static void registerMaterials(RenderPass pass,PbrTextures textures) {
         MATERIALS.put(pass,textures);
-        // Color-only layouts never bind Sampler0. Their descriptor layout still
-        // needs valid companion defaults; textured draws replace these later.
+
         textures.bind(pass,null);
     }
     public static void bindMaterials(RenderPass pass,com.mojang.blaze3d.textures.GpuTextureView albedo) {

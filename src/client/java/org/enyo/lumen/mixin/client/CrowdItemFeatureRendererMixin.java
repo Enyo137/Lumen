@@ -11,10 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Takes instanceable item submits (held swords and the like) out of a group; they are drawn
- * instanced after the solid phase. Everything else is prepared by vanilla, in its original order.
- */
 @Mixin(ItemFeatureRenderer.class)
 public abstract class CrowdItemFeatureRendererMixin {
     @Shadow private void prepareSubmit(ItemFeatureRenderer.Submit submit, boolean foil) { throw new AssertionError(); }
@@ -32,9 +28,9 @@ public abstract class CrowdItemFeatureRendererMixin {
                 if (kept != null) kept.add(s);
             }
         }
-        if (kept == null) return; // nothing instanced: fully vanilla
+        if (kept == null) return;
         ci.cancel();
-        // As vanilla: every main (or outline) submit, then every foil (glint) submit.
+
         for (ItemFeatureRenderer.Submit s : kept) prepareSubmit(s, false);
         for (ItemFeatureRenderer.Submit s : kept) prepareSubmit(s, true);
     }

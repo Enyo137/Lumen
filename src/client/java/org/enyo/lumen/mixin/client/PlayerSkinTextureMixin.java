@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Default and resource-pack skins: the image is only available while it is uploaded. */
 @Mixin(ReloadableTexture.class)
 public abstract class PlayerSkinTextureMixin {
     @Shadow @Final private Identifier resourceId;

@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 @Pseudo
 @Mixin(targets="net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderer",remap=false)
 public abstract class SodiumTerrainStateMixin extends net.caffeinemc.mods.sodium.client.render.model.AbstractBlockRenderContext {
-    // Stamp at the actual quad submission, using the renderer's source state.
-    // Model callbacks must not supply a neighbouring/nested model's ambient scope.
+
     @WrapMethod(method="bufferQuad")
     private void lumen$sourceState(net.caffeinemc.mods.sodium.client.render.model.MutableQuadViewImpl quad,float[] brightness,
             net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material material,Operation<Void> original){

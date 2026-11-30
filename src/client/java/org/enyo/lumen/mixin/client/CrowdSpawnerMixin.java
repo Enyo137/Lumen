@@ -10,7 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Client spawner ticks: the "player in range" test through {@link NearbyPlayers} (same answer, no loop over every player). */
 @Mixin(BaseSpawner.class)
 public class CrowdSpawnerMixin {
     @Shadow private int requiredPlayerRange;

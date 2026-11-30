@@ -12,7 +12,6 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import static org.lwjgl.vulkan.VK10.*;
 
-/** Native sampled volumes keep the normal Minecraft descriptor and retirement paths. */
 public final class RawTextureUpload {
     private static final ThreadLocal<NativeShaderPack.RawTexture> CREATING=new ThreadLocal<>();
     private RawTextureUpload(){}

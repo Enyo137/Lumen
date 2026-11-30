@@ -11,7 +11,6 @@ import org.enyo.lumen.client.pack.NativeShaderPack;
 import org.enyo.lumen.mixin.client.GpuDeviceAccessor;
 import java.util.*;
 
-/** Native geometry decoding with pack-authored light-space deformation and MRT fragments. */
 public final class ShadowProgram {
     public static final String UNIFORM = """
             layout(std140) uniform LumenShadow {
@@ -64,7 +63,7 @@ public final class ShadowProgram {
         if(legacy!=null)legacy.registerStages(pipeline);
         if(legacy!=null&&legacy.meshNeeded(LegacyDraw.format(original),stage.equals("terrain")))LegacyMeshAttributes.register(pipeline);
     }
-    /** Legacy public decoder remains useful to compiler tests. */
+
     public static String vertex(String nativeSource,boolean sodium) { return transformVertex(TerrainProgram.adaptVertex(nativeSource,sodium,Set.of("LumenTerrainUV")),"LumenTerrainPosition",false,null); }
     private static String transformVertex(String adapted,String position,boolean shadowPosition,String hook) {
         int versionEnd=adapted.indexOf('\n');
@@ -73,7 +72,7 @@ public final class ShadowProgram {
         adapted=adapted.substring(0,versionEnd+1)+extra+adapted.substring(versionEnd+1);
         if(hook!=null) {
             hook=hook.replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");
-            // Hook functions can reference all adapted native attributes/varyings.
+
             int main=adapted.lastIndexOf("void main()");adapted=adapted.substring(0,main)+hook+"\n"+adapted.substring(main);
         }
         int end=adapted.lastIndexOf('}');
@@ -104,7 +103,7 @@ public final class ShadowProgram {
             GeometryProgram.defines(result,stage.equals("entities")?GeometryStage.ENTITY:GeometryStage.BLOCK_ENTITY,original.getVertexShader().getPath().equals("core/block"));
         return StorageShader.decorate(PbrShader.decorate(result,pack.materials()),pack,null);
     }
-    /** Fragment interface reflection; deferred so construction stays cheap enough to run ahead of compilation. */
+
     private Set<String> inputs(){
         if(inputs==null){
             var allowed=new HashSet<>(stage.equals("terrain")?TerrainProgram.INPUTS:GeometryProgram.INPUTS);allowed.add("LumenShadowPosition");
@@ -114,7 +113,7 @@ public final class ShadowProgram {
         return inputs;
     }
     private java.util.concurrent.CompletableFuture<Void> prewarm;
-    /** Translates sources and starts the reflection and stage compiles on the worker pool; native vertices need reflection, so they compile later. */
+
     void prewarm(){
         if(prewarm!=null||compilation.valid())return;
         String nativeSource=legacy==null?null:nativeVertex();
@@ -131,8 +130,8 @@ public final class ShadowProgram {
     }
     void compile() {
         if(compilation.valid())return;
-        ShaderBinaryCache.await(prewarm); // Background translation fills the shared source memo.
-        inputs(); // Validates the fragment interface for legacy programs too.
+        ShaderBinaryCache.await(prewarm);
+        inputs();
         ShaderSource source=(id,type)->{
             if(type==ShaderType.FRAGMENT)return fragment();
             String nativeSource=nativeVertex();

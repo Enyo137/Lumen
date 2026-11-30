@@ -18,7 +18,6 @@ import static com.sun.jna.platform.win32.WinNT.LOGICAL_PROCESSOR_RELATIONSHIP.Re
 import static com.sun.jna.platform.win32.WinNT.LOGICAL_PROCESSOR_RELATIONSHIP.RelationGroup;
 import static com.sun.jna.platform.win32.WinNT.PROCESSOR_CACHE_TYPE.CacheUnified;
 
-/** Optional process affinity for Ryzen X3D systems with an asymmetric last-level cache. */
 public final class VCacheAffinity {
     private final Supplier<Backend> detect;
     private Backend backend;
@@ -62,7 +61,7 @@ public final class VCacheAffinity {
             originalMask = current;
             appliedMask = target;
         } else {
-            // An external affinity manager may have taken ownership since the setting was applied.
+
             if (originalMask != appliedMask && backend.read() == appliedMask) backend.write(originalMask);
             originalMask = 0;
             appliedMask = 0;

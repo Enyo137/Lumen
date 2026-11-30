@@ -4,7 +4,6 @@ import com.mojang.blaze3d.shaders.ShaderType;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Package bridge for Minecraft's non-public SPIR-V reflection records. */
 public final class LumenTerrainReflection {
     private LumenTerrainReflection() { }
     public static Set<String> inputs(String source, int outputCount) {

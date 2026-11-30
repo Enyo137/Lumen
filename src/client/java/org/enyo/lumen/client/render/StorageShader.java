@@ -3,7 +3,6 @@ package org.enyo.lumen.client.render;
 import java.util.*;
 import org.enyo.lumen.client.pack.NativeShaderPack;
 
-/** Separate descriptor set leaves Minecraft/Sodium's native bindings and push constants intact. */
 public final class StorageShader {
     private StorageShader() { }
     public static List<String> names(NativeShaderPack pack) { return pack.images().keySet().stream().sorted().toList(); }
@@ -14,9 +13,7 @@ public final class StorageShader {
             String value=qualifier.strip();if(value.matches("(?:r|rg|rgba)(?:8|16|32)(?:f|i|ui|_snorm)?|rgb10_a2(?:ui)?|r11f_g11f_b10f"))result.put(matcher.group(2),value);
         }return result;
     }
-    /** Extra descriptors preserve bitwise aliases used by OpenGL image load/store. */
-    // Source audits also decorate packs without constructing a ComputeGraph.
-    // Weak keys keep those packs collectible after their repository cache expires.
+
     private static final java.lang.ref.ReferenceQueue<NativeShaderPack> IMAGE_VIEW_QUEUE=new java.lang.ref.ReferenceQueue<>();
     private static final Map<PackKey,Map<String,String>> IMAGE_VIEWS=new HashMap<>();
     private static final class PackKey extends java.lang.ref.WeakReference<NativeShaderPack>{
@@ -27,8 +24,7 @@ public final class StorageShader {
     }
     public static synchronized Map<String,String> imageViews(NativeShaderPack pack){
         java.lang.ref.Reference<? extends NativeShaderPack> expired;while((expired=IMAGE_VIEW_QUEUE.poll())!=null)IMAGE_VIEWS.remove(expired);
-        // NativeShaderPack is a record: its structural hash traverses every shader
-        // and uniform map. Each draw source only needs the same live pack's cache.
+
         var views=IMAGE_VIEWS.get(new PackKey(pack,null));
         if(views==null){views=findImageViews(pack);IMAGE_VIEWS.put(new PackKey(pack,IMAGE_VIEW_QUEUE),views);}
         return views;

@@ -7,7 +7,6 @@ import net.minecraft.network.chat.Component;
 import org.enyo.lumen.client.LumenShaderManager;
 import org.enyo.lumen.client.crowd.CrowdOptions;
 
-/** Lumen settings: the crowd (many-player) rendering optimisations. Saved, and live from the next frame. */
 public final class PlayerRenderingScreen extends LumenScreen {
     private static final int[] TARGET_FPS = {30, 45, 60, 75, 90, 120, 144, 165, 240, 0};
     private static final int[] THRESHOLDS = {50, 100, 200, 300, 500, 1000};
@@ -20,7 +19,7 @@ public final class PlayerRenderingScreen extends LumenScreen {
         var m = manager();
         if (m == null) { message = "Lumen could not initialize. Check the game log."; failed = true; return; }
         boolean instancing = m.playerInstancing(), glDedup = m.playerGlDedup(), cache = m.playerAttributeCache();
-        // One column when fourteen rows fit above Done, otherwise two narrower columns.
+
         boolean wide = 40 + 14 * 24 > height - 34;
         int colW = wide ? Math.min(300, (width - 30) / 2) : 300, x0 = wide ? width / 2 - colW - 5 : width / 2 - 150, x1 = wide ? width / 2 + 5 : x0;
         int top = 40, step = 24, rows = wide ? 7 : 14;

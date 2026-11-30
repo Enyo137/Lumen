@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Where each game-loop iteration spends its time, for {@link StutterDiagnostics}. Plain injects: no allocation. */
 @Mixin(Minecraft.class)
 public abstract class StutterTimingMixin {
     @Unique private static final String PACKETS = "Lnet/minecraft/network/PacketProcessor;processQueuedPackets()V";
@@ -45,7 +44,6 @@ public abstract class StutterTimingMixin {
     @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = ACQUIRE, shift = At.Shift.AFTER))
     private void lumenStutter$acquired(boolean advance, CallbackInfo ci) { StutterDiagnostics.end(StutterDiagnostics.ACQUIRE); }
 
-    // Frame setup: GUI and level updates, picking, extracting the render state, pending GPU tasks.
     @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = PREPARE))
     private void lumenStutter$prepare(boolean advance, CallbackInfo ci) { StutterDiagnostics.begin(StutterDiagnostics.PREPARE); }
     @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = RENDER))

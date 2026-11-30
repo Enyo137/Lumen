@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Integrates Sodium terrain submission with Lumen's shader passes. */
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer", remap = false)
 public abstract class SodiumTerrainMixin {
@@ -22,9 +21,7 @@ public abstract class SodiumTerrainMixin {
     private com.mojang.blaze3d.pipeline.RenderTarget lumen$shadowTarget(
             net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass terrain,
             Operation<com.mojang.blaze3d.pipeline.RenderTarget> original) {
-        // Shadow rendering runs before the frame graph allocates the translucent
-        // scene target. These views are only arguments to lumen$terrain below,
-        // which replaces them with the shadow attachments before creating a pass.
+
         return org.enyo.lumen.client.render.ShadowRenderer.drawing != null
                 ? net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget()
                 : original.call(terrain);
@@ -40,7 +37,7 @@ public abstract class SodiumTerrainMixin {
             com.mojang.blaze3d.buffers.GpuBuffer offsets,Operation<Void> original) {
         var manager=LumenShaderManager.INSTANCE;
         if((manager==null||manager.activeRenderer()==null)&&org.enyo.lumen.client.render.ShadowRenderer.drawing==null){
-            // Lumen inactive: Sodium's own draw, without Lumen's per-pass bookkeeping.
+
             original.call(matrices,lists,terrain,camera,fog,cull,sampler,uniform,offsets);
             return;
         }

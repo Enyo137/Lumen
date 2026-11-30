@@ -7,15 +7,9 @@ import java.util.Locale;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
-/**
- * Iris's standard environment macros, detected from the running game and Vulkan device as
- * Iris 26.3 does instead of being fixed at build time. Extension macros differ deliberately:
- * Iris defines every glslang extension on Vulkan, while Lumen defines only those the device
- * can execute, so packs never select half-float, int64 or subgroup paths the GPU lacks.
- */
 public final class StandardMacros {
     private StandardMacros() { }
-    /** Used without a Vulkan device (tests, early menus): syntax-only extensions core in GLSL 4.50. */
+
     private static final List<String> CORE_EXTENSIONS=List.of(
         "GL_ARB_compute_shader","GL_ARB_conservative_depth","GL_ARB_derivative_control","GL_ARB_draw_instanced",
         "GL_ARB_enhanced_layouts","GL_ARB_explicit_attrib_location","GL_ARB_explicit_uniform_location",
@@ -29,26 +23,19 @@ public final class StandardMacros {
     private static volatile String detected;
     private static volatile List<String> detectedExtensions;
 
-    /** Macro block placed after {@code #version}; stable for the device's lifetime. */
     public static String header() {
         String cached=detected;
         if(cached!=null)return cached;
         var device=RenderSystem.tryGetDevice();
         var text=new StringBuilder();
         text.append("#define IS_IRIS 1\n#define IRIS_VERSION 11104\n");
-        // Level 2: block.properties accepts %tags, including state-qualified %tag:prop=value
-        // selectors (LegacyMaterialMap), and item/entity.properties accept %tags too.
+
         text.append("#define IRIS_TAG_SUPPORT 2\n");
-        // Sodium and vanilla 26.x both sort translucent terrain within sections; packs drop
-        // effects such as Complementary's fancy glass when this is missing.
+
         text.append("#define IRIS_HAS_TRANSLUCENCY_SORTING 1\n");
-        // As Iris: block textures may be connected only when Continuity is installed. Packs then skip
-        // their own connected-glass imitation and check for real CTM sprites instead.
+
         if(continuity())text.append("#define IRIS_HAS_CONNECTED_TEXTURES 1\n");
-        // IRIS_INLINE_GLINT is deliberately absent. Minecraft 26.2 draws glint only as a separate
-        // GLINT pass (gbuffers_armor_glint); inline glint pipelines (ITEM_CUTOUT_GLINT and others)
-        // arrived in 26.3, and Iris defines the macro only there. Defining it here would add glint
-        // inside the item program on top of the separate pass: double glint on every enchanted item.
+
         text.append("#define MC_VERSION ").append(minecraftVersion()).append('\n');
         text.append("#define MC_GL_VERSION 460\n#define MC_GLSL_VERSION 450\n");
         text.append("#define ").append(os()).append(" 1\n");
@@ -57,22 +44,19 @@ public final class StandardMacros {
         text.append("#define ").append(vendor(vendor)).append(" 1\n");
         text.append("#define ").append(renderer(name)).append(" 1\n");
         for(String extension:extensions())text.append("#define MC_").append(extension).append(" 1\n");
-        // Without a device the detection is provisional; detect again once Vulkan is running.
+
         if(device!=null)detected=text.toString();
         return text.toString();
     }
-    /**
-     * Continuity provides connected textures (CTM) on Fabric; false outside a Fabric runtime (unit tests).
-     * {@code -Dlumen.connectedTexturesMacros=true} selects the CTM branches offline, like the DH audit switch.
-     */
+
     static boolean continuity(){
         if(Boolean.getBoolean("lumen.connectedTexturesMacros"))return true;
         try{return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("continuity");}
         catch(RuntimeException|LinkageError noLoader){return false;}
     }
-    /** Set at device creation when Lumen enabled VK_NV_shader_subgroup_partitioned. */
+
     public static volatile boolean partitionedSubgroups;
-    /** Extensions whose {@code #extension} directives survive preprocessing; the same set as the macros. */
+
     public static List<String> extensions() {
         var cached=detectedExtensions;
         if(cached!=null)return cached;
@@ -87,7 +71,7 @@ public final class StandardMacros {
             VK12.vkGetPhysicalDeviceFeatures2(physical,all);var v10=all.features();
             var subgroup=VkPhysicalDeviceSubgroupProperties.calloc(stack).sType$Default();
             VK12.vkGetPhysicalDeviceProperties2(physical,VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(subgroup.address()));
-            // Features below are enabled whenever supported (VulkanStorageFeaturesMixin).
+
             if(v10.tessellationShader())result.add("GL_ARB_tessellation_shader");
             if(v10.shaderFloat64())result.add("GL_ARB_gpu_shader_fp64");
             if(v10.shaderInt64())result.add("GL_ARB_gpu_shader_int64");
@@ -113,7 +97,7 @@ public final class StandardMacros {
         detectedExtensions=List.copyOf(result);
         return detectedExtensions;
     }
-    /** Iris's encoding: 26.2 becomes 260200 and 1.21.11 becomes 12111. */
+
     static String minecraftVersion() {
         String version;
         try{version=net.minecraft.DetectedVersion.tryDetectVersion().name();}catch(RuntimeException|LinkageError unavailable){version="26.2";}
@@ -124,14 +108,14 @@ public final class StandardMacros {
     }
     static String os() {
         String name=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
-        // Iris uses a distinct macro on macOS Vulkan: OpenGL-specific Mac workarounds do not apply to MoltenVK.
+
         return name.startsWith("windows")?"MC_OS_WINDOWS":name.startsWith("mac")||name.contains("darwin")?"MC_OS_MAC_VK":name.contains("linux")||name.contains("nux")?"MC_OS_LINUX":"MC_OS_UNKNOWN";
     }
     static String vendor(String vendor) {
         vendor=vendor.toLowerCase(Locale.ROOT);
         return vendor.startsWith("nvidia")?"MC_GL_VENDOR_NVIDIA":vendor.startsWith("amd")?"MC_GL_VENDOR_AMD":vendor.startsWith("intel")?"MC_GL_VENDOR_INTEL":vendor.startsWith("ati")?"MC_GL_VENDOR_ATI":"MC_GL_VENDOR_OTHER";
     }
-    /** Matched on the device name: Vulkan's driver string starts with a version number, so Iris's driver-string match never fires. */
+
     static String renderer(String device) {
         device=device.toLowerCase(Locale.ROOT);
         if(device.contains("quadro")||device.matches(".*\\brtx a\\d.*")||device.contains("rtx pro"))return "MC_GL_RENDERER_QUADRO";

@@ -12,11 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Crowd tick cost: Player.tick asks isEquipped(TURTLE_HELMET) every tick for every player, and
- * vanilla looks up each slot's EQUIPPABLE component before checking the item. The same two pure
- * checks, item first, give the same answer without the six component-map lookups.
- */
 @Mixin(Player.class)
 public abstract class CrowdPlayerTickMixin {
     @Inject(method = "isEquipped", at = @At("HEAD"), cancellable = true)

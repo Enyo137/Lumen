@@ -8,7 +8,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
-/** Normal Minecraft key mapping: K by default, persisted and rebindable in Controls. */
 final class LumenKeyBindings {
     private LumenKeyBindings() { }
     static void register() {

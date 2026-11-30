@@ -28,8 +28,7 @@ public abstract class VulkanDeviceMixin implements NativePipelineCache {
     @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="compilePipeline")
     private VulkanRenderPipeline lumen$equivalentPipeline(RenderPipeline pipeline,com.mojang.blaze3d.shaders.ShaderSource source,com.llamalad7.mixinextras.injector.wrapoperation.Operation<VulkanRenderPipeline> original){
         if(!pipeline.getVertexShader().getNamespace().equals("lumen"))return original.call(pipeline,source);
-        // Source providers can perform the legacy bridge. Fingerprinting and a
-        // cache miss must consume the same result without translating twice.
+
         var memo=new java.util.HashMap<java.util.List<Object>,String>();
         com.mojang.blaze3d.shaders.ShaderSource cached=(id,type)->memo.computeIfAbsent(java.util.List.of(id,type),key->source.get(id,type));
         return lumen$equivalent.acquire(org.enyo.lumen.client.render.EquivalentPipelines.key(pipeline,cached),()->original.call(pipeline,cached));

@@ -12,11 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.lwjgl.system.MemoryUtil;
 
-/**
- * Stores immutable, unlinked SPIR-V; every consumer gets its own rebindable module.
- * Like Iris, GLSL is compiled on a worker pool ahead of the render thread, which then
- * only links the finished modules. Identical sources compile once, even while in flight.
- */
 public final class ShaderBinaryCache {
     private static ShaderBinaryCache runtime;
     public static ShaderBinaryCache runtime(){
@@ -24,11 +19,11 @@ public final class ShaderBinaryCache {
         if(runtime==null||!runtime.directory.equals(directory))runtime=new ShaderBinaryCache(directory);
         return runtime;
     }
-    // Half the cores, at most eight: compilation shares the CPU with chunk meshing and the game.
+
     private static final int WORKERS=Math.clamp(Math.min(8,(Runtime.getRuntime().availableProcessors()+1)/2),1,Runtime.getRuntime().availableProcessors());
     private static final ExecutorService COMPILERS=Executors.newFixedThreadPool(WORKERS,
         Thread.ofPlatform().daemon().priority(Thread.NORM_PRIORITY-1).name("Lumen shader compiler-",0).factory());
-    // Each worker owns a compiler; shaderc compiler objects are not shared between threads.
+
     private static final ThreadLocal<GlslCompiler> GRAPHICS=ThreadLocal.withInitial(GlslCompiler::new);
     private final Path directory;
     private final Map<String,CompletableFuture<byte[]>> pending=new ConcurrentHashMap<>();
@@ -37,22 +32,21 @@ public final class ShaderBinaryCache {
     public ShaderBinaryCache(Path directory){this.directory=directory;}
     public long hits(){return hits.get();}
     public long misses(){return misses.get();}
-    /** Shaders compiled on the worker pool rather than the render thread. */
+
     public long prewarmed(){return prewarmed.get();}
     public static int workers(){return WORKERS;}
-    /** Runs CPU-only shader preparation (source translation) on the compile pool. */
+
     public static CompletableFuture<Void> submit(Runnable task){return CompletableFuture.runAsync(task,COMPILERS);}
     public static java.util.concurrent.Executor executor(){return COMPILERS;}
-    /** Waits for background preparation; failures are left for the caller's own synchronous attempt to report. */
+
     public static void await(CompletableFuture<?> task){
         if(task==null)return;
         try{task.join();}catch(CompletionException|CancellationException ignored){}
     }
     private static String computeKey(String source){return HexFormat.of().formatHex(digest(("mc26.2-compute-vulkan1.2-v2\n"+source).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
-    // Version the key alongside Minecraft's compiler flags/global defines.
+
     private static String graphicsKey(ShaderType type,String source){return HexFormat.of().formatHex(digest(("mc26.2-glsl-v1\n"+type+"\n"+source).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
 
-    /** Starts compiling a graphics stage exactly as {@link #compile} would; completes immediately when cached. */
     public CompletableFuture<?> prewarm(String name,String source,ShaderType type){
         String key=graphicsKey(type,source);Path file=directory.resolve(key+".spv");
         return schedule(key,file,()->{
@@ -72,7 +66,7 @@ public final class ShaderBinaryCache {
             byte[] payload=compile.get();prewarmed.incrementAndGet();store(file,payload);return payload;
         },COMPILERS));
     }
-    /** A finished background compile, or null so the caller compiles and reports any error itself. */
+
     private byte[] take(String key){
         var future=pending.remove(key);
         if(future==null)return null;
@@ -100,12 +94,12 @@ public final class ShaderBinaryCache {
             ByteBuffer bytes=MemoryUtil.memAlloc(payload.length);bytes.put(payload).flip();
             try{
                 var module=IntermediaryShaderModule.createFromSpirv(name,bytes);
-                // Rehydrate the same interface adjustments as a fresh native compile.
+
                 if(source.contains("#define LUMEN_STORAGE 1"))LumenStorageReflection.separate(module);
                 if(type==ShaderType.FRAGMENT&&source.contains("#define LUMEN_NATIVE 1"))LumenOutputLocations.restore(module,source);
                 (fresh?misses:hits).incrementAndGet();return module;
             }
-            catch(ShaderCompileException|RuntimeException e){MemoryUtil.memFree(bytes);/* Recompile below. */}
+            catch(ShaderCompileException|RuntimeException e){MemoryUtil.memFree(bytes);}
         }
         misses.incrementAndGet();
         var module=compiler.createIntermediary(name,source,type);
@@ -114,7 +108,7 @@ public final class ShaderBinaryCache {
         return module;
     }
     private static byte[] payload(ByteBuffer spirv){byte[] payload=new byte[spirv.remaining()];spirv.duplicate().get(payload);return payload;}
-    /** A missing, damaged or unwritable cache never prevents loading. */
+
     private byte[] read(Path file){
         try{
             long size=Files.size(file);

@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** Retains Sodium's size budget, priority queues, estimator and unlimited loading-screen path. */
 @Mixin(value=RenderSectionManager.class, remap=false)
 public abstract class SodiumUploadBudgetMixin {
     @Shadow private long averageFrameDuration;

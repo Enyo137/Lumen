@@ -2,7 +2,7 @@ package org.enyo.lumen.client.render;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.List;
 import net.minecraft.resources.Identifier;
-/** Retires only Lumen pipelines through the game's deferred GPU destruction queue. */
+
 public interface NativePipelineCache {
     long lumen$generation();
     long lumen$driverCache();

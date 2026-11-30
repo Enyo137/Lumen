@@ -6,7 +6,6 @@ import net.minecraft.client.gui.render.GuiRenderer;
 import org.enyo.lumen.client.render.GeometryHooks;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** GUI previews use the native item/entity paths without world submission tracking. */
 @Mixin(GuiRenderer.class)
 public abstract class GuiGeometryMixin {
     @WrapMethod(method="render")

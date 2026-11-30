@@ -1,6 +1,5 @@
 package org.enyo.lumen.client.render;
 
-/** Raw linear PBR maps plus a UV-derived, orthonormal tangent frame. */
 public final class PbrShader {
     private PbrShader() { }
     public static String decorate(String source, boolean materials) {

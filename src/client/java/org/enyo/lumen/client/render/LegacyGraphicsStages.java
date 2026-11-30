@@ -6,7 +6,6 @@ import java.util.*;
 import java.util.function.Supplier;
 import org.enyo.lumen.client.pack.*;
 
-/** Extra original graphics stages, kept outside Minecraft's two-stage pipeline API. */
 public final class LegacyGraphicsStages {
     public record Source(LegacyShaderCompiler.Stage stage,String source) { }
     private static final Map<RenderPipeline,Supplier<List<Source>>> SOURCES=new IdentityHashMap<>();
@@ -16,13 +15,13 @@ public final class LegacyGraphicsStages {
     public static List<Source> sources(RenderPipeline pipeline){return SOURCES.get(pipeline).get();}
     public static void register(RenderPipeline pipeline,Supplier<List<Source>> sources){SOURCES.put(pipeline,sources);}
     public static void unregister(RenderPipeline pipeline){SOURCES.remove(pipeline);}
-    /** Engine varyings carry per-draw overlay and boat coverage through authored stages. */
+
     public static String forward(String source,LegacyShaderCompiler.Stage stage,String type,String name,boolean flat){
         String input=name+"_input";String qualifier=flat?"flat ":"";
         String declarations=qualifier+"in "+type+" "+input+"[];\n"+qualifier+"out "+type+" "+name+(stage==LegacyShaderCompiler.Stage.TESS_CONTROL?"[]":"")+";\n";
         int newline=source.indexOf('\n');source=source.substring(0,newline+1)+declarations+source.substring(newline+1);
         if(stage==LegacyShaderCompiler.Stage.GEOMETRY){
-            // Flat engine metadata is constant across a primitive.
+
             source=source.replace("EmitVertex();",name+"="+input+"[0];EmitVertex();");
         }else{
             String original="lumen_forward_"+name;
