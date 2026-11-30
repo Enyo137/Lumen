@@ -44,7 +44,6 @@ public final class VegetationAtlasSwap {
         for(var sprite:targets)((VegetationMipVariants)sprite.contents()).lumen$useMipVariant(corrected);
         long started=System.nanoTime();
         if(!targets.isEmpty())upload(atlas,access,targets,corrected);
-        VegetationDiagnostics.atlasSwaps.incrementAndGet();
         org.enyo.lumen.client.LumenClient.LOGGER.info("Lumen switched {} plant sprites to {} mipmaps in place ({} ms, no resource reload)",
             targets.size(),corrected?"coverage-corrected":"vanilla",(System.nanoTime()-started)/1_000_000.0);
         return true;

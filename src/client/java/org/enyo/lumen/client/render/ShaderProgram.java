@@ -132,7 +132,6 @@ final class ShaderProgram {
         long generation=backend instanceof NativePipelineCache cache?cache.lumen$generation():Long.MIN_VALUE;
         if(compiledDevice==device&&compiledGeneration==generation&&generation!=Long.MIN_VALUE)return;
         if (!RenderSystem.getDevice().precompilePipeline(pipeline, sources).isValid()) {
-            if(Boolean.getBoolean("lumen.solasSmokeTest"))try{java.nio.file.Files.writeString(java.nio.file.Path.of("failed-legacy-pass.frag"),debugFragment);}catch(java.io.IOException ignored){}
             throw new IllegalStateException("Shader compilation failed: " + pipeline.getLocation() + "; inspect latest.log.");
         }
         compiledDevice=device;compiledGeneration=generation;

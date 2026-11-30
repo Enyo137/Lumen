@@ -27,8 +27,7 @@ No effects, shadow resolutions, render distances or mip levels are reduced.
 Put the three archives in `run-vegetation-smoke/shaderpacks`, then:
 
 ```powershell
-$env:JAVA_HOME='C:/Users/codaf/.jdks/jdk-25.0.4.1+1'
-./gradlew.bat runVegetationSmoke '-PvegetationPacks=ComplementaryReimagined_r5.9.3.zip,Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip,Solas Shader V3.7b.zip' -PbenchmarkRenderDistance=32 -PbenchmarkSampleTicks=600 -PbenchmarkWarmupTicks=200 -PbenchmarkWidth=1920 -PbenchmarkHeight=1080 -PbenchmarkDistances=24 --console=plain
+$env:JAVA_HOME='<path-to-jdk-25>'
 ```
 
 Add `-PbenchmarkTerrain=true -PbenchmarkProfile=true` for normal seed-1 terrain

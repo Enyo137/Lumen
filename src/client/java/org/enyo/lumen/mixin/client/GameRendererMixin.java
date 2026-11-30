@@ -20,13 +20,8 @@ public abstract class GameRendererMixin {
     @Shadow @Final private RenderTarget mainRenderTarget;
     @Unique private Matrix4f lumen$originalProjection;
 
-    @Inject(method="render",at=@At("HEAD"))
-    private void lumen$measureFrame(DeltaTracker tracker,boolean advance,CallbackInfo ci){org.enyo.lumen.client.dev.ContainerFrameTimings.begin();}
-    @Inject(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/render/GuiRenderer;render()V"))
-    private void lumen$measureGui(DeltaTracker tracker,boolean advance,CallbackInfo ci){org.enyo.lumen.client.dev.ContainerFrameTimings.gui();}
     @Inject(method="render",at=@At("RETURN"))
-    private void lumen$measureFinish(DeltaTracker tracker,boolean advance,CallbackInfo ci){
-        org.enyo.lumen.client.dev.ContainerFrameTimings.end();
+    private void lumen$loadingFrame(DeltaTracker tracker,boolean advance,CallbackInfo ci){
         if(minecraft.gui.screen() instanceof org.enyo.lumen.client.gui.ShaderLoadingScreen screen)screen.frameRendered();
     }
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V"))
@@ -50,7 +45,6 @@ public abstract class GameRendererMixin {
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"))
     private void lumen$captureWorldBeforeHand(DeltaTracker deltaTracker, CallbackInfo ci) {
-        if (org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED) org.enyo.lumen.client.dev.TerrainDepthParity.frame(mainRenderTarget);
         if (LumenShaderManager.INSTANCE != null) LumenShaderManager.INSTANCE.captureWorld(mainRenderTarget);
     }
 

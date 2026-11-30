@@ -24,7 +24,6 @@ public final class LumenTerrainReflection {
             }
             return Set.copyOf(inputs);
         } catch (ShaderCompileException exception) {
-            if(Boolean.getBoolean("lumen.backgroundTest"))try{java.nio.file.Files.createDirectories(java.nio.file.Path.of(".work"));java.nio.file.Files.writeString(java.nio.file.Path.of(".work/failed-terrain-fragment.glsl"),source);}catch(java.io.IOException ignored){}
             throw new IllegalArgumentException("Invalid terrain fragment: " + exception.getMessage(), exception);
         }
     }

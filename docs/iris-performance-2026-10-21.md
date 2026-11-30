@@ -7,10 +7,7 @@ optimization is not implemented, not that performance work is complete.
 
 ## Reproduction and baseline
 
-Workspace: `C:/Users/codaf/Documents/Lumen`. JDK:
-`C:/Users/codaf/.jdks/jdk-25.0.4.1+1`. Baseline HEAD:
-`45a3bd35e37b86a17b297ab67da6b18180949bde`, plus the user's existing working tree.
-There was no applicable `AGENTS.md` in the workspace or its ancestors.
+JDK: 25.0.4.1. Baseline HEAD: `45a3bd35e37b86a17b297ab67da6b18180949bde`.
 The initial `gradlew test` baseline succeeded with up-to-date outputs
 (`.work/iris-baseline-tests.log`); this was not a fresh test execution. The first
 forced suite, after early edits, completed 235 cases without failures (the opt-in

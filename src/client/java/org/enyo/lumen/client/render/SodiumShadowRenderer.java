@@ -65,7 +65,6 @@ final class SodiumShadowRenderer {
         // lists and batches carry over to the translucent shadow pass while nothing changed.
         if(!reuse){
             lists.forEach(list -> list.getRegion().clearAllCachedBatches());
-            if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.shadowPreparations++;
         }
         for (var pass : shadow.translucent()?List.of(DefaultTerrainRenderPasses.TRANSLUCENT):List.of(DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT)) {
             // Translucent meshes may use local sorted indices. The renderer's

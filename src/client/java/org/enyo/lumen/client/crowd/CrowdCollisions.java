@@ -67,7 +67,7 @@ public final class CrowdCollisions {
 
     /** Level.noCollision(entity, box) as InterpolationHandler.interpolate calls it, or -1 for vanilla. */
     public static int noCollision(Level where, Entity entity, AABB box) {
-        if (where != level || level == null || CUSTOM_FILTER.get(entity.getClass()) || !level.dragonParts().isEmpty()) return -1;
+        if (where != level || level == null || entity == null || CUSTOM_FILTER.get(entity.getClass()) || !level.dragonParts().isEmpty()) return -1;
         if (!built) {
             for (Entity e : level.entitiesForRendering()) if (COLLIDABLE.get(e.getClass())) CANDIDATES.add(e);
             built = true;

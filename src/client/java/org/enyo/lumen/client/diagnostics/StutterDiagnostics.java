@@ -11,7 +11,6 @@ import javax.management.NotificationEmitter;
 import javax.management.openmbean.CompositeData;
 import net.minecraft.client.Minecraft;
 import org.enyo.lumen.client.LumenClient;
-import org.enyo.lumen.client.dev.FramePhaseTimings;
 
 /**
  * Logs really bad stutters during play (one game-loop iteration over {@code stutterLogMs}, default
@@ -84,16 +83,6 @@ public final class StutterDiagnostics {
         long nanos = System.nanoTime() - phaseStart[phase];
         phaseSum[phase] += nanos;
         if (phase == TICKS) ticksThisLoop++;
-        if (FramePhaseTimings.ENABLED) {
-            switch (phase) {
-                case ACQUIRE -> FramePhaseTimings.add(FramePhaseTimings.ACQUIRE, nanos);
-                case RECORD -> FramePhaseTimings.add(FramePhaseTimings.RENDER, nanos);
-                case SUBMIT -> FramePhaseTimings.add(FramePhaseTimings.SUBMIT, nanos);
-                case PRESENT -> FramePhaseTimings.add(FramePhaseTimings.PRESENT, nanos);
-                case INSTANT_INPUT -> FramePhaseTimings.add(FramePhaseTimings.INPUT, nanos);
-                default -> { }
-            }
-        }
     }
 
     public static void chunkReceived() {

@@ -45,7 +45,9 @@ class LegacyGeometryAdapterTest {
         try(var compiler=new com.mojang.blaze3d.vulkan.glsl.GlslCompiler();var compiled=compiler.createIntermediary("varying repair",source,com.mojang.blaze3d.shaders.ShaderType.VERTEX)){assertNotNull(compiled);}
     }
     @Test void installedBlissWaterAndEmissiveDrawRulesCompile()throws Exception{
-        var folder=java.nio.file.Path.of("C:/Users/codaf/AppData/Roaming/ModrinthApp/profiles/1.21.8/shaderpacks");
+        String directory=System.getProperty("lumen.packAuditDirectory");
+        org.junit.jupiter.api.Assumptions.assumeTrue(directory!=null&&!directory.isBlank());
+        var folder=java.nio.file.Path.of(directory);
         org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isRegularFile(folder.resolve("Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip")));
         var pack=new ShaderPackRepository(folder).load("Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip");
         for(boolean water:new boolean[]{false,true}){

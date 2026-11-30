@@ -19,29 +19,5 @@ hs_err_pid*
 
 # Common working directory
 run
-run-vulkan-smoke/
 .work/
-run-terrain-smoke/
-run-gui-smoke/
-run-key-bindings-smoke/
-run-shadow-smoke/
-run-geometry-smoke/
-run-pbr-smoke/
-
-/run-compute-smoke/
-
-/run-water-smoke/
-/run-engine-smoke/
-/run-shader-loading-smoke/
-/run-pack-matrix-smoke/
-/run-pack-visual-smoke/
-/run-pack-reference-smoke/
-/run-dh-smoke/
-
-/run-solas-smoke/
-/run-solas-reference/
 /logs/
-/run-dropped-item-smoke/
-
-run-crowd-smoke/
-run-vegetation-smoke/

@@ -63,7 +63,7 @@ subset can use the supported graph today.
 Regenerate the audit with PowerShell:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/audit-solas.ps1 -SourceDirectory 'C:\Users\codaf\Downloads\Solas Shader V3.7b'
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/audit-solas.ps1 -SourceDirectory '<path-to-Solas-Shader-V3.7b>'
 ```
 
 ## Evidence and limits

@@ -82,17 +82,11 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private final Map<String,StaticTexture> legacyDepthViews=new LinkedHashMap<>();
     private final Map<RenderPass,java.util.Set<String>> legacyFeedback=new java.util.IdentityHashMap<>();
     private final Map<com.mojang.blaze3d.pipeline.RenderPipeline, GeometryProgram> geometryPipelines = new java.util.IdentityHashMap<>();
-    private final java.util.Set<GeometryStage> geometryObserved = java.util.EnumSet.noneOf(GeometryStage.class);
 
-    private static final boolean GEOMETRY_DIAGNOSTICS=Boolean.getBoolean("lumen.geometrySmokeTest")||Boolean.getBoolean("lumen.packMatrixDiagnostics");
-    private static final boolean PACK_MATRIX_DIAGNOSTICS=Boolean.getBoolean("lumen.packMatrixDiagnostics");
-    // Smoke tests read raw depth snapshots back; production only needs the converted copies.
-    private static final boolean KEEP_DEPTH_SNAPSHOTS=PACK_MATRIX_DIAGNOSTICS||Boolean.getBoolean("lumen.solasSmokeTest");
     private static final Set<String> WORLD_SNAPSHOTS=Set.of("WorldColor","WorldDepth","OpaqueColor","OpaqueDepth","HandColor");
     private static final Set<String> SCENE_DEPTHS=Set.of("SceneDepth","OpaqueDepth","WorldDepth");
     private static final Set<String> SHADOW_DEPTHS=Set.of("ShadowDepth","ShadowDepthCompare","ShadowOpaqueDepth","ShadowOpaqueDepthCompare");
     private static final Set<String> ATLASES=Set.of("NormalAtlas","SpecularAtlas","BlockAtlas");
-    private static final Set<String> DIAGNOSTIC_PASSES=Set.of("deferred5","composite","composite1","composite21","composite48","composite49","composite50");
     /** Pack-static data derived once instead of rescanned every frame. */
     private final Map<String,int[]> stagePasses=new java.util.HashMap<>();
     private final java.util.EnumSet<GeometryStage> enabledGeometry=java.util.EnumSet.noneOf(GeometryStage.class);
@@ -165,7 +159,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
             if(input.getValue().source().equals("OpaqueDepth")&&!originalDepthSampler(input.getKey(),"OpaqueDepth"))opaqueRaw=true;
         if(pack.legacy()!=null)for(var inputs:pack.legacy().stageInputs().values())for(var input:inputs.entrySet())
             if(input.getValue().source().equals("OpaqueDepth")&&!originalDepthSampler(input.getKey(),"OpaqueDepth"))opaqueRaw=true;
-        opaqueSnapshotNeeded=opaqueRaw||KEEP_DEPTH_SNAPSHOTS;
+        opaqueSnapshotNeeded=opaqueRaw;
         if(watchingWorld)WorldGeometryChanges.watch();
     }
     private int[] stage(String name){return stagePasses.getOrDefault(name,new int[0]);}
@@ -363,7 +357,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
     public boolean translucentEnabled() { return framePrepared&&pack.translucent()!=null; }
     public boolean translucentSurfaceEnabled() { return translucentEnabled()&&pack.translucent().surface()!=null; }
     public GpuTexture translucentDepthTexture() { return translucentDepth==null?null:translucentDepth.texture; }
-    public void renderShadows() { if (shadows != null && framePrepared && !shadows.rendered()) {org.enyo.lumen.client.dev.GpuPassTimings.push("pack shadow geometry");try{shadows.render();}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}var scene=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();for(int i:stage("shadow"))executePass(i,scene);} }
+    public void renderShadows() { if (shadows != null && framePrepared && !shadows.rendered()) {shadows.render();var scene=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();for(int i:stage("shadow"))executePass(i,scene);} }
     public org.joml.Vector2f jitter() { return pack.temporalJitter() ? TemporalJitter.sample(uniforms.frameIndex()) : new org.joml.Vector2f(); }
 
     public void captureOpaque(RenderTarget scene) {
@@ -770,7 +764,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
             GpuTextureView color, Optional<org.joml.Vector4fc> clearColor, GpuTextureView depth, java.util.OptionalDouble clearDepth) {
         var program = geometryPipelines.get(pipeline);
         if (program == null || !framePrepared) return null;
-        if (GEOMETRY_DIAGNOSTICS && geometryObserved.add(program.stage)) org.enyo.lumen.client.LumenClient.LOGGER.info("Geometry draw: {} {} (original={}, outputs={})", program.stage, pipeline,program.legacy==null?"native":program.legacy.name,program.geometry.outputs());
         if (color.getWidth(0) != sceneWidth || color.getHeight(0) != sceneHeight) {
             throw new IllegalStateException("Geometry color attachment dimensions do not match the prepared world frame.");
         }
@@ -913,7 +906,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         if(pack.legacy()!=null&&context.worldIdentity()==null&&scene.getDepthTextureView()!=null){convertLegacyDepth("LegacyDepth",scene.getDepthTextureView());captured.add("LegacyDepth");}
         if (shadows != null && !shadows.rendered()) {
             if (context.worldIdentity() != null) throw new IllegalStateException("Shadow caster stage did not execute.");
-            org.enyo.lumen.client.dev.GpuPassTimings.push("pack shadow geometry");try{shadows.render();}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}
+            shadows.render();
             for(int i:stage("shadow"))executePass(i,scene);
         }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -954,13 +947,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         framePrepared = false;
     }
 
-    private final java.util.Map<String,Integer> diagnosticPassFrames=new java.util.HashMap<>();
     private void executePass(int index,RenderTarget scene) {
-        if(!org.enyo.lumen.client.dev.GpuPassTimings.ENABLED){executePassUntimed(index,scene);return;}
-        var timed=pack.passes().get(index);org.enyo.lumen.client.dev.GpuPassTimings.push("pack "+timed.stage()+" "+timed.name());
-        try{executePassUntimed(index,scene);}finally{org.enyo.lumen.client.dev.GpuPassTimings.pop();}
-    }
-    private void executePassUntimed(int index,RenderTarget scene) {
         var spec=pack.passes().get(index);var program=programs.get(index);
         if(spec.compute()!=null) {
             if(!spec.compute().beforeWorld()){int width=spec.stage().equals("shadow")?pack.shadow().resolution():scene.width;int height=spec.stage().equals("shadow")?pack.shadow().resolution():scene.height;uniforms.updatePass(width,height,index);compute.dispatch(spec.compute(),uniforms);invalidateFrozenInputs();}return;
@@ -970,7 +957,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var plan=passPlan(index);
         uniforms.updatePass(plan.vw(),plan.vh(),index);
         var descriptor=RenderPassDescriptor.create(()->"Lumen "+spec.stage()+" "+spec.name()).withRenderArea(new com.mojang.blaze3d.systems.RenderPass.RenderArea(plan.vx(),plan.vy(),plan.vw(),plan.vh()));
-        if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.preserve()){encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.preservationBytes+=(long)target.width*target.height*target.current().texture.getFormat().blockSize();}}
+        if(plan.copyBeforeWrite()){var encoder=RenderSystem.getDevice().createCommandEncoder();for(var target:plan.preserve()){encoder.copyTextureToTexture(target.current().texture,target.next().texture,0,0,0,0,0,target.width,target.height);}}
         for(var target:plan.outputs())descriptor.withColorAttachment(target.next().mips.getFirst());
         // Resolve inputs first: building a stale mip chain needs its own render passes.
         var views=plan.views();
@@ -985,9 +972,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
         }
         for(String output:plan.outputNames())targetWritten(output);
         for(var target:plan.flips()){target.flip();target.invalidateMips();}
-        if(PACK_MATRIX_DIAGNOSTICS&&DIAGNOSTIC_PASSES.contains(spec.name())&&diagnosticPassFrames.merge(spec.name(),1,Integer::sum)==30){
-            for(String output:spec.outputs())diagnosticPassImage(spec.name(),output);
-        }
     }
     private PassPlan passPlan(int index){
         if(passPlans==null)passPlans=new PassPlan[pack.passes().size()];
@@ -1024,22 +1008,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
         boolean copy=!preserve.isEmpty();
         var inputs=spec.inputs().entrySet().stream().map(entry->InputPlan.of(entry.getKey(),entry.getValue(),pack,true)).toArray(InputPlan[]::new);
         return passPlans[index]=new PassPlan(inputs,vx,vy,vw,vh,outputs,List.copyOf(flips),copy,List.copyOf(written),new GpuTextureView[inputs.length],List.copyOf(preserve));
-    }
-    private void diagnosticPassImage(String passName,String output){
-        var image=targets.get(output).current().texture;
-        long bytes=(long)image.getWidth(0)*image.getHeight(0)*image.getFormat().blockSize();
-        var buffer=RenderSystem.getDevice().createBuffer(()->"Pack pass diagnostic",com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ,bytes);
-        String dimension=preparedContext.dimension().substring(preparedContext.dimension().indexOf(':')+1);
-        var directory=net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().getParent().resolve(".work/pack-pass-diagnostics").resolve(pack.name().replaceAll("[^A-Za-z0-9._-]","_"));
-        String filename=dimension+"-"+passName+"-"+output+"-"+image.getWidth(0)+"x"+image.getHeight(0)+"-"+image.getFormat()+".bin";
-        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(image,buffer,0,()->{
-            try(var mapped=buffer.map(true,false)){
-                java.nio.file.Files.createDirectories(directory);
-                try(var channel=java.nio.channels.FileChannel.open(directory.resolve(filename),java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,java.nio.file.StandardOpenOption.WRITE)){
-                    var data=mapped.data();while(data.hasRemaining())channel.write(data);
-                }
-            }catch(Exception failure){org.enyo.lumen.client.LumenClient.LOGGER.warn("Pack pass diagnostic failed",failure);}finally{buffer.close();}
-        },0);
     }
     private static int indexedSource(String source,String prefix,char first,char last){
         if(source.length()!=prefix.length()+1||!source.startsWith(prefix))return -1;
@@ -1138,7 +1106,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
     void ensureMips(NamedTarget target) {
         if (target.mipLevels == 1 || !target.mipsStale()) return;
         generateMips(target);
-        if(org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED)org.enyo.lumen.client.dev.RenderPerformanceProbe.mipChains++;
         target.mipsGenerated();
     }
     private Map<String,List<String>> mipDemand;

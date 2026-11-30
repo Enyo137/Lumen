@@ -5,7 +5,7 @@
   "plugin": "org.enyo.lumen.mixin.client.LumenMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "BackgroundTestWindowMixin", "BackgroundFramerateMixin", "FramerateCeilingOptionsMixin", "FramerateCeilingLimiterMixin", "RenderSystemMixin", "WorldGeometryChangesMixin", "WorldGeometryChunkMixin",
+    "BackgroundFramerateMixin", "FramerateCeilingOptionsMixin", "FramerateCeilingLimiterMixin", "RenderSystemMixin", "WorldGeometryChangesMixin", "WorldGeometryChunkMixin",
     "GameRendererMixin", "GuiGeometryMixin", "GuiAnimatedItemsMixin", "AnimatedItemAtlasMixin", "ShaderConnectMixin", "ShaderWorldJoinMixin", "ShaderLoadingNetworkMixin",
     "GpuDeviceAccessor", "TextureManagerAccessor", "AbstractTextureAccessor", "DynamicUniformCapacityMixin",
     "VulkanDeviceMixin", "VulkanGraphicsStagesMixin", "VulkanExtraStagesPipelineMixin", "VulkanPipelineOwnershipMixin", "VulkanGraphicsBindingsMixin", "IndependentBlendMixin", "ShadowSamplerMixin", "VulkanCommandsAccessor", "VulkanStorageFeaturesMixin", "VulkanStoragePipelineMixin", "VulkanStoragePassMixin",
@@ -13,7 +13,6 @@
     "TerrainRenderPassMixin", "SpecialPassMixin", "SkyRendererMixin", "LegacyAttachmentExtentMixin",
     "ParticleEngineLightMixin", "ParticleLightMixin", "QuadParticleDistanceMixin", "QuadParticleGeometryMixin",
     "ChunkTerrainMixin",
-    "TerrainTestOptionsMixin",
     "LevelShadowMixin", "ShadowLevelTargetsMixin",
     "LevelShadowAccessor", "EnvironmentLevelAccessor", "BiomeClimateAccessor",
     "ViewAreaShadowAccessor",
@@ -27,7 +26,7 @@
     "FeatureStageMixin", "FeatureBatchingMixin",
     "GeometryRenderPassMixin",
     "PbrAtlasAccessor", "PbrAnimationMixin", "PbrAnimationSourceMixin", "PbrFrameInfoAccessor",
-    "PbrTextureSourceMixin", "VegetationMipMixin", "VegetationAtlasAccessor", "VegetationShaderSourceMixin", "VegetationTimingsMixin",
+    "PbrTextureSourceMixin", "VegetationMipMixin", "VegetationAtlasAccessor", "VegetationShaderSourceMixin",
     "PbrRenderPassMixin", "VulkanRawTextureMixin", "VulkanRawTextureViewMixin", "VulkanSampledVolumeMixin", "VulkanVolumeRebindingMixin",
     "ShaderManagerPrepareAccess", "ShaderSourceKeyAccess", "PipelineGenerationMixin",
     "CrowdModelPartAccess",
@@ -35,7 +34,7 @@
     "CrowdNameTagOcclusionMixin", "CrowdSeeThroughPassMixin", "CrowdRenderTypeStateAccess", "CrowdRenderSetupAccess", "CrowdTextureBindingAccess", "CrowdPoseAccess",
     "CrowdTextureCopySourceMixin", "CrowdFeatureDispatcherMixin", "CrowdPreparedFrameMixin", "CrowdModelFeatureRendererMixin", "CrowdItemFeatureRendererMixin",
     "CrowdGlRenderPassMixin", "CrowdNameTagAttributeMixin", "CrowdAttributeCacheMixin",
-    "CrowdFrameTimerMixin", "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdFreezeAnimationMixin", "CrowdPlayerRemovalLogMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPinPartialTickMixin", "CrowdPlayerTickMixin", "CrowdCollisionMixin", "CrowdCollisionLevelMixin", "GpuTimingsGameRendererMixin", "GpuTimingsFrameGraphMixin", "GpuTimingsGuiMixin", "GpuTimingsFeatureMixin", "GpuTimingsSodiumMixin", "StutterTimingMixin", "StutterEventsMixin", "StutterChunkMixin", "InstantInputMixin", "InstantInputKeyMixin", "CrowdPlayerDataMixin"
+    "CrowdBudgetMixin", "CrowdEntityRendererAccess", "CrowdVisibilityRendererMixin", "CrowdLevelRenderMixin", "CrowdSpawnerMixin", "CrowdBlockEntityTickMixin", "CrowdLodExtractMixin", "CrowdLodSubmitMixin", "CrowdPlayerTickMixin", "CrowdCollisionMixin", "CrowdCollisionLevelMixin", "StutterTimingMixin", "StutterEventsMixin", "StutterChunkMixin", "InstantInputMixin", "InstantInputKeyMixin", "CrowdPlayerDataMixin"
   ],
   "injectors": {
     "defaultRequire": 1

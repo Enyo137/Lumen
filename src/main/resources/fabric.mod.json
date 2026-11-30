@@ -13,9 +13,6 @@
   "entrypoints": {
     "sodium:config_api_user": ["org.enyo.lumen.client.gui.LumenSodiumConfig"],
     "modmenu": ["org.enyo.lumen.client.gui.LumenModMenu"],
-    "fabric-client-gametest": [
-      "org.enyo.lumen.client.dev.SmokeTestDispatcher"
-    ],
     "fabric-datagen": [
       "org.enyo.lumen.client.LumenDataGenerator"
     ],

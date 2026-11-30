@@ -68,8 +68,8 @@ No settings or effect frequency were reduced for this work. Native
 `run-vegetation-smoke/shaderpacks`.
 
 ```powershell
-$env:JAVA_HOME='C:/Users/codaf/.jdks/jdk-25.0.4.1+1'
-./gradlew.bat test runVulkanSmoke runVegetationSmoke '-PvegetationPacks=Lumen-Shadow-Advanced,ComplementaryReimagined_r5.9.3.zip' --console=plain
+$env:JAVA_HOME='<path-to-jdk-25>'
+./gradlew.bat test --console=plain
 ```
 
 Allocation accounting and counters are opt-in through the vegetation smoke flag.

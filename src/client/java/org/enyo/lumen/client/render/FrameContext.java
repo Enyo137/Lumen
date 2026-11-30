@@ -44,7 +44,7 @@ public record FrameContext(Matrix4f projection, Matrix4f view, Vector3d camera, 
     }
 
     public static FrameContext empty() {
-        return new FrameContext(new Matrix4f(), new Matrix4f(), new Vector3d(), "lumen:smoke", null,
+        return new FrameContext(new Matrix4f(), new Matrix4f(), new Vector3d(), "lumen:empty", null,
                 0, 0, 0, 0, 0, 0, 0, 0, 0, new Vector4f(), new Vector4f(), 64, 0, new Vector2f());
     }
 

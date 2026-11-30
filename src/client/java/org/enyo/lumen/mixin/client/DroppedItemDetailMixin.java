@@ -17,19 +17,12 @@ public abstract class DroppedItemDetailMixin {
                               CameraRenderState camera, Operation<Void> original) {
         int count = state.count;
         int copies = DroppedItemDetail.copies(count, state.distanceToCameraSq, state.appearsGlowing());
-        long start = DroppedItemDetail.MEASURE ? System.nanoTime() : 0;
         state.count = copies;
         try {
             original.call(state, pose, collector, camera);
         } finally {
             // Render state can be reused by another pass; never leave the reduced count behind.
             state.count = count;
-            if (DroppedItemDetail.MEASURE) {
-                DroppedItemDetail.submissions++;
-                DroppedItemDetail.originalCopies += count;
-                DroppedItemDetail.renderedCopies += copies;
-                DroppedItemDetail.submitNanos += System.nanoTime() - start;
-            }
         }
     }
 }

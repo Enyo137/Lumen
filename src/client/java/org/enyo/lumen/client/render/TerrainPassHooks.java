@@ -28,7 +28,6 @@ public final class TerrainPassHooks {
     public static void registerGeometry(RenderPass pass) { GEOMETRY.add(pass); }
     public static void registerGeometry(RenderPass pass,VulkanPackRenderer renderer){GEOMETRY.add(pass);OWNERS.put(pass,renderer);}
     public static void registerShadow(RenderPass pass, ShadowRenderer renderer) { SHADOWS.put(pass, renderer); }
-    private static final boolean GEOMETRY_SMOKE_TEST = Boolean.getBoolean("lumen.geometrySmokeTest");
     private TerrainPassHooks() { }
     public static boolean interceptsPipelines() {
         return !PASSES.isEmpty()||!SHADOWS.isEmpty()||!GEOMETRY.isEmpty()||!SPECIAL.isEmpty();
@@ -36,7 +35,6 @@ public final class TerrainPassHooks {
     static void register(RenderPass pass, VulkanPackRenderer renderer) { PASSES.put(pass, renderer); }
     public static RenderPipeline pipeline(RenderPass pass, RenderPipeline original) {
         if(GeometryHooks.guiRendering())return GeometryHooks.nativePipeline(original);
-        if (GEOMETRY_SMOKE_TEST && GeometryHooks.nativePipeline(original) != original && !GEOMETRY.contains(pass)) org.enyo.lumen.client.LumenClient.LOGGER.info("Geometry fallback outside registered pass: {}", original);
         var shadow = SHADOWS.get(pass);
         if (shadow != null){var pipeline=shadow.owns(original)?shadow.currentCasterPipeline(original):shadow.pipeline(original);shadow.bindLegacy(pass,pipeline);return pipeline;}
         if (GEOMETRY.contains(pass) && ShadowRenderer.drawing != null){var renderer=ShadowRenderer.drawing;var pipeline=renderer.currentCasterPipeline(original);renderer.bindLegacy(pass,pipeline);return pipeline;}

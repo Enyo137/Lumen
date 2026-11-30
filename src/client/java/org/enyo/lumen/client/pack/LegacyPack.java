@@ -99,7 +99,6 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         String distantMacros=org.enyo.lumen.client.compat.DistantHorizonsCompat.macros()+IrisFeatures.macros(properties);
         var translations=new LinkedHashMap<String,java.util.concurrent.CompletableFuture<LegacyShaderCompiler.Program>>();
         int translationWindow=org.enyo.lumen.client.render.ShaderBinaryCache.workers();
-        var timing=org.enyo.lumen.client.dev.RenderPerformanceProbe.ENABLED?new org.enyo.lumen.client.dev.TranslationTimings():null;
         try {
         for(String path:programSources){
             String name=path.substring(0,path.length()-4);
@@ -108,18 +107,14 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             // Part of the translated source, so cached programs follow the DH state.
             String expanded=distantMacros+expansion.expand(selectedPaths.get(path));
             String selected=selectedPaths.get(path);
-            long submitted=timing==null?0:System.nanoTime();
             translations.put(path,java.util.concurrent.CompletableFuture.supplyAsync(()->{
-                long began=timing==null?0:timing.begin(submitted);
                 try{return cache==null?LegacyShaderCompiler.translate(selected,expanded,stage):cache.translate(selected,expanded,stage);}
                 catch(IOException e){throw new java.util.concurrent.CompletionException(e);}
-                finally{if(timing!=null)timing.end(began);}
             },org.enyo.lumen.client.render.ShaderBinaryCache.executor()));
             // Keep expanded sources and intermediate translations bounded, even for huge packs.
             if(translations.size()>=translationWindow)collectTranslations(translations,programs);
         }
         collectTranslations(translations,programs);
-        if(timing!=null)timing.report(fileName,dimension);
         } finally { translations.values().forEach(future->future.cancel(false)); }
         var blockers=new ArrayList<String>();
         var missingFeatures=IrisFeatures.missingRequired(properties);

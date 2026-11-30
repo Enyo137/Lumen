@@ -24,10 +24,6 @@ public class LumenClient implements ClientModInitializer {
                 if (LumenShaderManager.INSTANCE != null) LumenShaderManager.INSTANCE.captureOpaque(context.gameRenderer().mainRenderTarget());
             });
             LOGGER.info("Lumen initialized. Native packs: shaderpacks; commands: /lumen");
-            if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()
-                    && Boolean.getBoolean("lumen.vulkanSmokeTest")) {
-                org.enyo.lumen.client.dev.VulkanSmokeTest.register();
-            }
         } catch (java.io.IOException exception) {
             LOGGER.error("Could not initialize Lumen's shader pack directory or settings", exception);
         }

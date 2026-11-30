@@ -1,12 +1,11 @@
 package org.enyo.lumen.client.crowd;
 
 /**
- * Switches for the large-crowd player optimisations (ported from ActorBot Optimiser). Read on the
- * render thread; each is checked per frame, so changing one takes effect on the next frame.
+ * Switches for the large-crowd player optimisations. Read on the render thread; each is checked
+ * per frame, so changing one takes effect on the next frame.
  * The saved values come from lumen.properties (Lumen settings, "Player Rendering"). The system
  * properties -Dlumen.crowd.disable=true (all) or -Dlumen.crowd.disable{Instancing,GlDedup,
  * AttributeCache}=true force a feature off regardless of the saved setting.
- * Mutable so the crowd smoke test can A/B against vanilla in one session.
  */
 public final class CrowdOptions {
     private static final boolean ALL_OFF = Boolean.getBoolean("lumen.crowd.disable");
@@ -96,14 +95,6 @@ public final class CrowdOptions {
 
     public static void configureNameTags(boolean occlusion) {
         NAME_TAG_OCCLUSION = occlusion && !NAME_TAG_OCCLUSION_FORCED_OFF;
-    }
-
-    /** The no-visual-change switches only; name-tag occlusion is a deliberate visual change and stays as it is. */
-    public static void setAll(boolean enabled) {
-        INSTANCING = enabled;
-        TICK_SHORTCUTS = enabled && !TICK_SHORTCUTS_FORCED_OFF;
-        GL_DEDUP = enabled;
-        ATTRIBUTE_CACHE = enabled;
     }
 
     private CrowdOptions() {}

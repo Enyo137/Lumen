@@ -29,10 +29,8 @@ public abstract class VegetationMipMixin implements VegetationMipVariants {
         if(!VegetationOptions.coverage || !SmallPlants.sprite(name.getNamespace(),name.getPath()) || (mipmapStrategy!=MipmapStrategy.AUTO && mipmapStrategy!=MipmapStrategy.STRICT_CUTOUT) || alphaCutoffBias!=0 || byMipLevel.length<2)return;
         boolean animated=((SpriteContents)(Object)this).isAnimated();
         if(animated && !VegetationOptions.packCoverage)return;
-        long started=System.nanoTime();
         NativeImage[] vanilla=animated?null:lumen$copy(byMipLevel);
         int levels=VegetationMipmaps.correct(byMipLevel,width,height);
-        if(name.getPath().equals("block/oxeye_daisy"))VegetationDiagnostics.oxeyeMips.addAndGet(levels);
         if(vanilla!=null){
             if(levels==0){for(var image:vanilla)image.close();}
             else{
@@ -40,7 +38,6 @@ public abstract class VegetationMipMixin implements VegetationMipVariants {
                 if(!VegetationOptions.packCoverage)lumen$useMipVariant(false);
             }
         }
-        VegetationDiagnostics.mipNanos.addAndGet(System.nanoTime()-started);
     }
     @Unique private static NativeImage[] lumen$copy(NativeImage[] source){
         var copy=new NativeImage[source.length];

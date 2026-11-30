@@ -40,7 +40,6 @@ final class LegacyCustomUniforms implements AutoCloseable {
     private boolean needs(String name){return required.contains(name)||required.contains(name+"Inverse");}
     boolean requires(String name){return required.contains(name);}
     private org.joml.Matrix4f matrix(String name){return matrixScratch.computeIfAbsent(name,ignored->new org.joml.Matrix4f());}
-    private static final boolean DIAGNOSTICS=Boolean.getBoolean("lumen.packMatrixDiagnostics");
     final GpuBuffer buffer;
     LegacyCustomUniforms(LegacyPack pack){
         expressions=new LegacyExpressions(pack.properties());
@@ -149,8 +148,6 @@ final class LegacyCustomUniforms implements AutoCloseable {
             };
         };
         expressions.evaluateAndWrite(data,resolve,delta,!valid);
-        // Diagnostic runs log what the pack actually receives (custom uniforms are invisible otherwise).
-        if(DIAGNOSTICS&&frame%200==100){var used=new java.util.TreeMap<String,Double>();for(String input:expressions.externalInputs())used.put(input,resolve.applyAsDouble(input));org.enyo.lumen.client.LumenClient.LOGGER.info("PACK_CUSTOM_UNIFORMS frame {}: inputs {} uniforms {}",frame,used,expressions.evaluate(resolve,0,false));}
         previousCamera.set(context.camera());
         previousView.set(matrices.get("gbufferModelView"));if(matrices.containsKey("gbufferProjection"))previousProjection.set(matrices.get("gbufferProjection"));
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(),data);
