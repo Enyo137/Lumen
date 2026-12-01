@@ -61,6 +61,9 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
         for(String folder:optionFolders)for(String program:programNames())for(var stage:LegacyShaderCompiler.Stage.values()){
             String path=folder+program+"."+stage.extension;if(reader.exists(path))discovery.expand(path);
         }
+        // Deliberately from the raw properties (every #if branch): the option set must not depend on option values
+        // or dimension. Changing an option can reveal a branch's screen, and saved values for options missing from
+        // the set fail with "Unknown shader option". Screens and profiles shown are re-read after preprocessing below.
         var menuNames=new HashSet<String>();screens.values().forEach(menuNames::addAll);
         properties.forEach((key,value)->{if(key.startsWith("profile."))for(String token:value.split("\\s+"))menuNames.add(token.replaceFirst("^!","").split("=",2)[0]);});
         for(String source:List.of(discovery.optionSource())){
@@ -82,11 +85,13 @@ public record LegacyPack(Map<String,LegacyShaderCompiler.Program> programs,Map<S
             if(!choices.get(override.getKey()).contains(value))throw new IOException("Unsupported choice for "+override.getKey()+": "+value);
             values.put(override.getKey(),value);
         }
-        var profiles=new LinkedHashMap<String,Map<String,String>>();
-        for(String key:properties.keySet())if(key.startsWith("profile."))profile(key.substring(8),properties,options,profiles,new HashSet<>());
         var expansion=new LegacyShaderCompiler.Expansion(reader,values);
         String shaderMacros=expansion.expand(selectedPaths.values().iterator().next());
         properties=LegacyResources.properties(reader,values,dimension,"shaders.properties",shaderMacros);
+        screens.clear();
+        properties.forEach((key,value)->{if(key.equals("screen")||key.startsWith("screen.")&&!key.endsWith(".columns"))screens.put(key.equals("screen")?"":key.substring(7),List.of(value.strip().split("\\s+")));});
+        var profiles=new LinkedHashMap<String,Map<String,String>>();
+        for(String key:properties.keySet())if(key.startsWith("profile."))profile(key.substring(8),properties,options,profiles,new HashSet<>());
         var activeProperties=new TreeMap<>(properties);
         for(var entry:properties.entrySet())if(entry.getKey().startsWith("program."+dimensionFolder))activeProperties.put("program."+entry.getKey().substring(("program."+dimensionFolder).length()),entry.getValue());
         properties=activeProperties;

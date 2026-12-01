@@ -27,6 +27,8 @@ public final class ShaderBinaryCache {
     private static final ThreadLocal<GlslCompiler> GRAPHICS=ThreadLocal.withInitial(GlslCompiler::new);
     private final Path directory;
     private final Map<String,CompletableFuture<byte[]>> pending=new ConcurrentHashMap<>();
+    /** Keys prewarmed this session whose payload was saved to disk and dropped from memory (for the compiled count). */
+    private final Set<String> prewarmedOnDisk=ConcurrentHashMap.newKeySet();
     private final AtomicInteger writes=new AtomicInteger();
     private final AtomicLong hits=new AtomicLong(),misses=new AtomicLong(),prewarmed=new AtomicLong();
     public ShaderBinaryCache(Path directory){this.directory=directory;}
@@ -62,9 +64,26 @@ public final class ShaderBinaryCache {
         var existing=pending.get(key);
         if(existing!=null)return existing;
         if(Files.isRegularFile(file))return CompletableFuture.completedFuture(null);
-        return pending.computeIfAbsent(key,ignored->CompletableFuture.supplyAsync(()->{
-            byte[] payload=compile.get();prewarmed.incrementAndGet();store(file,payload);return payload;
-        },COMPILERS));
+        return pending.computeIfAbsent(key,ignored->{
+            var future=new CompletableFuture<byte[]>();
+            COMPILERS.execute(()->{
+                try{
+                    byte[] payload=compile.get();
+                    prewarmed.incrementAndGet();
+                    boolean stored=store(file,payload);
+                    // Marked before completing, so a take() racing with this cleans the mark up in load().
+                    if(stored)prewarmedOnDisk.add(key);
+                    future.complete(payload);
+                    // Saved: drop the payload from memory and let take() read it back from disk.
+                    // Not saved (I/O error or too large): keep it, or it would be compiled again on the render thread.
+                    if(stored)pending.remove(key,future);
+                }catch(Throwable error){
+                    future.completeExceptionally(error);
+                    pending.remove(key,future);
+                }
+            });
+            return future;
+        });
     }
 
     private byte[] take(String key){
@@ -72,12 +91,20 @@ public final class ShaderBinaryCache {
         if(future==null)return null;
         try{return future.join();}catch(CompletionException|CancellationException failed){return null;}
     }
+    /** Payload for key: prewarmed in memory, else from disk. fresh[0] says whether it was compiled this session. */
+    private byte[] load(String key,Path file,boolean[] fresh){
+        byte[] payload=take(key);
+        boolean prewarmedToDisk=prewarmedOnDisk.remove(key);
+        if(payload!=null){fresh[0]=true;return payload;}
+        payload=read(file);
+        fresh[0]=payload!=null&&prewarmedToDisk;
+        return payload;
+    }
 
     public ByteBuffer compileCompute(String name,String source){
         String key=computeKey(source);
         Path file=directory.resolve(key+".compute.spv");
-        byte[] payload=take(key);boolean fresh=payload!=null;
-        if(payload==null)payload=read(file);
+        boolean[] freshFlag=new boolean[1];byte[] payload=load(key,file,freshFlag);boolean fresh=freshFlag[0];
         if(payload!=null&&ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt()==0x07230203){
             (fresh?misses:hits).incrementAndGet();return MemoryUtil.memAlloc(payload.length).put(payload).flip();
         }
@@ -88,8 +115,7 @@ public final class ShaderBinaryCache {
     public IntermediaryShaderModule compile(GlslCompiler compiler,String name,String source,ShaderType type)throws ShaderCompileException{
         String key=graphicsKey(type,source);
         Path file=directory.resolve(key+".spv");
-        byte[] payload=take(key);boolean fresh=payload!=null;
-        if(payload==null)payload=read(file);
+        boolean[] freshFlag=new boolean[1];byte[] payload=load(key,file,freshFlag);boolean fresh=freshFlag[0];
         if(payload!=null){
             ByteBuffer bytes=MemoryUtil.memAlloc(payload.length);bytes.put(payload).flip();
             try{
@@ -118,8 +144,9 @@ public final class ShaderBinaryCache {
             return payload;
         }catch(IOException ignored){return null;}
     }
-    private void store(Path file,byte[] payload){
-        if(payload.length>8*1024*1024-32)return;
+    /** @return whether the payload is now on disk */
+    private boolean store(Path file,byte[] payload){
+        if(payload.length>8*1024*1024-32)return false;
         Path temporary=null;
         try{
             Files.createDirectories(directory);
@@ -129,7 +156,8 @@ public final class ShaderBinaryCache {
             try{Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
             catch(AtomicMoveNotSupportedException e){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}
             if(writes.getAndIncrement()%64==0)trim();
-        }catch(IOException ignored){}
+            return true;
+        }catch(IOException ignored){return false;}
         finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(IOException ignored){}}
     }
     private static byte[] digest(byte[] bytes){try{return MessageDigest.getInstance("SHA-256").digest(bytes);}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}

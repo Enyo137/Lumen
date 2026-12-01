@@ -10,9 +10,11 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.PrimitiveTopology;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
@@ -24,6 +26,8 @@ import org.joml.Matrix4f;
 
 final class PlayerMesh implements InstanceMesh, AutoCloseable {
     private static final Map<Model<?>, PlayerMesh> CACHE = new WeakHashMap<>();
+    /** Every mesh not yet closed. A mesh whose model was collected (resource reload) drops out of CACHE but not this. */
+    private static final Map<PlayerMesh, Boolean> LIVE = new IdentityHashMap<>();
     private static final net.minecraft.resources.Identifier SHADER =
             net.minecraft.resources.Identifier.fromNamespaceAndPath("lumen", "core/crowd_instanced_player");
 
@@ -54,15 +58,37 @@ final class PlayerMesh implements InstanceMesh, AutoCloseable {
         if (UNFIT.containsKey(model)) return null;
         Map<ModelPart, String> paths = new IdentityHashMap<>();
         collect(model.root(), "", paths);
+        int needed = 0;
+        Set<String> unseen = null;
         for (Map.Entry<ModelPart, String> e : paths.entrySet()) {
             if (((CrowdModelPartAccess) (Object) e.getKey()).lumenCrowd$cubes().isEmpty()) continue;
-            if (!SLOTS.containsKey(e.getValue()) && SLOTS.size() >= POSE_PARTS) {
-                UNFIT.put(model, Boolean.TRUE);
-                return null;
+            String path = e.getValue();
+            if (!SLOTS.containsKey(path)) {
+                if (unseen == null) unseen = new HashSet<>();
+                if (unseen.add(path) && SLOTS.size() + ++needed > POSE_PARTS) {
+                    UNFIT.put(model, Boolean.TRUE);
+                    return null;
+                }
             }
         }
         CACHE.put(model, mesh = new PlayerMesh(model, paths));
+        LIVE.put(mesh, Boolean.TRUE);
         return mesh;
+    }
+
+    /**
+     * Removes and returns meshes whose model has been garbage collected. The caller must drop everything that
+     * still refers to them, then close them.
+     */
+    static List<PlayerMesh> takeOrphans() {
+        if (LIVE.size() == CACHE.size()) return List.of();
+        Map<PlayerMesh, Boolean> cached = new IdentityHashMap<>();
+        for (PlayerMesh mesh : CACHE.values()) cached.put(mesh, Boolean.TRUE);
+        List<PlayerMesh> orphans = new ArrayList<>();
+        for (PlayerMesh mesh : LIVE.keySet()) if (!cached.containsKey(mesh)) orphans.add(mesh);
+        for (PlayerMesh orphan : orphans) LIVE.remove(orphan);
+        for (PlayerMesh mesh : LIVE.keySet()) for (PlayerMesh orphan : orphans) mesh.sharesWith.remove(orphan);
+        return orphans;
     }
 
     private static void collect(ModelPart part, String path, Map<ModelPart, String> out) {

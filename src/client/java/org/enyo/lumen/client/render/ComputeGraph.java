@@ -123,7 +123,8 @@ public final class ComputeGraph implements AutoCloseable {
         return programsPrepared();
     }
     public static ComputeGraph graphics(RenderPipeline pipeline){return GRAPHICS.get(pipeline);}
-    public int descriptorImageCount(){return images.size();}
+    /** Everything that shapes this graph's descriptor set layout (see createDescriptors): pipelines are only interchangeable when these match. */
+    public List<Integer> descriptorLayoutKey(){return List.of(images.size(),storageBuffers.size(),imageVariants.size());}
     void register(RenderPipeline pipeline){GRAPHICS.put(pipeline,this);}
     void shadowUniform(com.mojang.blaze3d.buffers.GpuBuffer buffer){shadowUniform=buffer;}
     public long layout(){return layout;}
@@ -150,7 +151,8 @@ public final class ComputeGraph implements AutoCloseable {
         var buffer=RenderSystem.getDevice().createBuffer(()->"Lumen original buffer "+binding,com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST|com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_SRC,bytes);
         vkCmdFillBuffer(commands(),((VulkanGpuBuffer)buffer).vkBuffer(),0,buffer.size(),0);
         byte[] initial=org.enyo.lumen.client.pack.LegacyResources.bufferDefinitions(pack).get(binding).initial();
-        if(initial.length>0){var data=java.nio.ByteBuffer.allocateDirect((initial.length+3)&~3);data.put(initial);data.position(0);RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(0,data.remaining()),data);}
+        // writeToBuffer records its copy into the same command buffer with no barrier in front, so order it after the fill.
+        if(initial.length>0){barrier();var data=java.nio.ByteBuffer.allocateDirect((initial.length+3)&~3);data.put(initial);data.position(0);RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(0,data.remaining()),data);}
         return buffer;
     }
     private void replaceImage(String name,int width,int height,boolean preserve){
@@ -162,7 +164,9 @@ public final class ComputeGraph implements AutoCloseable {
             var command=commands();var region=VkImageCopy.calloc(1,stack);
             region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
             region.extent().set(spec.width(),spec.height(),1);
-            if(preserve)vkCmdCopyImage(command,old.handle,VK_IMAGE_LAYOUT_GENERAL,replacement.handle,VK_IMAGE_LAYOUT_GENERAL,region);barrier(command,stack);
+            // The barrier before the copy orders it after the replacement's clear (WAW) and after earlier writes to the old image (RAW).
+            if(preserve){barrier(command,stack);vkCmdCopyImage(command,old.handle,VK_IMAGE_LAYOUT_GENERAL,replacement.handle,VK_IMAGE_LAYOUT_GENERAL,region);}
+            barrier(command,stack);
             images.put(name,replacement);refreshStorageDescriptors(stack);
             if(old.upload!=null)old.upload.close();device.createCommandEncoder().queueForDestroy(old);
         }
@@ -425,7 +429,7 @@ public final class ComputeGraph implements AutoCloseable {
 
         try(var copies=VkBufferImageCopy.calloc(Math.min(256,regions.size()));var stack=MemoryStack.stackPush()){
 
-            var command=commands();
+            var command=commands();barrier(command,stack);
             for(int first=0;first<regions.size();first+=copies.capacity()){
                 int count=Math.min(copies.capacity(),regions.size()-first);copies.limit(count);
                 for(int i=0;i<count;i++){var r=regions.get(first+i);var copy=copies.get(i);copy.bufferOffset(r.offset);copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);copy.imageOffset().set(r.x,r.y,r.z);copy.imageExtent().set(r.width,r.height,r.depth);}

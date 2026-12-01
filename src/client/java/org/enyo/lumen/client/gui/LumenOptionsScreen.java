@@ -20,7 +20,8 @@ public final class LumenOptionsScreen extends LumenScreen {
     @Override protected int rows(){return Math.max(1,(height-96)/24)*columns;}
     @Override protected void init(){
         pack=null;
-        try{
+        if(manager()==null){message="Lumen could not initialize. Check the game log.";failed=true;}
+        else try{
             pack=fileName==null?manager().selectedPackInfo():manager().packInfo(fileName);
             if(pack==null)message="Select a shader pack to edit its options.";
             else{
@@ -51,7 +52,7 @@ public final class LumenOptionsScreen extends LumenScreen {
                 entries.subList(first,Math.min(entries.size(),first+rows())).forEach(Runnable::run);
                 if(entries.isEmpty())message="This pack has no configurable options.";
             }
-        }catch(Exception e){message=e.getMessage();failed=true;}
+        }catch(Exception e){message=errorMessage(e);failed=true;}
         button("Defaults",width/2-154,height-51,150,()->{
             if(pack!=null){draft.clear();pack.options().forEach((key,value)->draft.put(key,value.defaultValue()));profileName="Custom";message="Defaults staged. Apply or close to save.";failed=false;rebuildWidgets();}
         }).active=pack!=null;
@@ -65,8 +66,8 @@ public final class LumenOptionsScreen extends LumenScreen {
         return button(label,width/2-Math.min(310,width-24)/2+col*cell,42+row*24,cell-4,action);
     }
     @Override public void onClose(){
-        try{if(pack==null||!manager().stagePackOptions(pack,draft,parent))super.onClose();}
-        catch(Exception e){message=e.getMessage();failed=true;rebuildWidgets();}
+        try{if(manager()==null||pack==null||!manager().stagePackOptions(pack,draft,parent))super.onClose();}
+        catch(Exception e){message=errorMessage(e);failed=true;rebuildWidgets();}
     }
     private void stageProfile(String name){
         draft.clear();pack.options().forEach((key,value)->draft.put(key,value.defaultValue()));draft.putAll(pack.profiles().get(name));

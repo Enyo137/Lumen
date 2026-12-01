@@ -11,6 +11,7 @@ final class LegacyShaderIdentity {
     static String key(String generation,String role,RenderPipeline original,int materialId){
         var source=new StringBuilder(role).append('|').append(materialId).append('|').append(original.getVertexShader());
         source.append('|').append(new TreeSet<>(original.getShaderDefines().flags())).append('|').append(new TreeMap<>(original.getShaderDefines().values()));
+        source.append('|').append(original.getColorTargetState().blendFunction());
         for(var format:original.getVertexFormatBindings())source.append('|').append(format==null?"null":format.getVertexSize()+":"+format.getElements());
         try{return generation+"/shared_"+HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(source.toString().getBytes(StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}

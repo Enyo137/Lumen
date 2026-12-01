@@ -111,7 +111,7 @@ public final class ShaderLoadingScreen extends Screen {
         graphics.fill(left, center + 15, left + 300, center + 19, 0xFF263242);
         float progress = progress();
         if (progress > 0) graphics.fill(left, center + 15, left + (int)(300 * progress), center + 19, 0xFF7EE6CD);
-        int pulse = (int)((System.nanoTime() / 8_000_000) % 276);
+        int pulse = (int)(((System.nanoTime() - started) / 8_000_000L) % 276);
         if (failure == null && progress == 0) graphics.fill(left + pulse, center + 15, left + pulse + 24, center + 19, 0xFFBAFFEB);
         long elapsed = (System.nanoTime() - started) / 1_000_000_000L;
         String timing = Math.round(progress * 100) + "% · " + elapsed + "s elapsed";

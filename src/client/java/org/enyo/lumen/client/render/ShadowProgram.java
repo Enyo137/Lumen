@@ -94,7 +94,7 @@ public final class ShadowProgram {
             result="#version 450\nin vec2 "+uv+";in vec4 "+color+";uniform sampler2D "+(terrain?"LumenBlockAtlas":"LumenGeometryTexture")+";\n";
             for(int i=0;i<pack.shadow().colors().size();i++)result+="layout(location="+i+") out vec4 shadowColor"+i+";\n";
             result+="void main(){vec4 texel=texture("+(terrain?"LumenBlockAtlas":"LumenGeometryTexture")+","+uv+")*"+color+";if(texel.a<0.1)discard;";
-            result+="shadowColor0="+(translucent?"vec4(mix(vec3(1.0),texel.rgb,texel.a),texel.a)":"vec4(0.0,0.0,0.0,1.0)")+";";
+            if(!pack.shadow().colors().isEmpty())result+="shadowColor0="+(translucent?"vec4(mix(vec3(1.0),texel.rgb,texel.a),texel.a)":"vec4(0.0,0.0,0.0,1.0)")+";";
             for(int i=1;i<pack.shadow().colors().size();i++)result+="shadowColor"+i+"=vec4(0.0);";
             result+="}\n";
         }
@@ -147,5 +147,5 @@ public final class ShadowProgram {
         compilation.compiled();
     }
     private final NativeCompilation compilation=new NativeCompilation();
-    void retire() {if(((GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend() instanceof NativePipelineCache cache)cache.lumen$retire(pipeline,ids);}
+    void retire() {var device=RenderSystem.tryGetDevice();if(device!=null&&((GpuDeviceAccessor)device).lumen$getBackend() instanceof NativePipelineCache cache)cache.lumen$retire(pipeline,ids);}
 }

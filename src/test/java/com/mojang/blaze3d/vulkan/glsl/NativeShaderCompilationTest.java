@@ -71,6 +71,59 @@ class NativeShaderCompilationTest {
             for(var output:f.outputs()) assertEquals(output.name().equals("color") ? 0 : 1,data.get(output.locationOffset()));
         }
     }
+    @Test void nativeMrtLocationsHandlePrecisionQualifiersAndIgnoreComments() throws Exception {
+        String source = """
+                #version 450
+                layout(location=0) out highp vec4 color;
+                layout(location=1) out mediump vec4 diagnostic;
+                // layout(location=1) out vec4 color;
+                /* layout(location=0) out vec4 diagnostic; */
+                void main(){diagnostic=vec4(1);color=vec4(0);}
+                """;
+        try (var compiler = new GlslCompiler(); var f=compiler.createIntermediary("precision.frag",source,ShaderType.FRAGMENT)) {
+            LumenOutputLocations.restore(f,source);
+            var data=f.spirv().asIntBuffer();
+            for(var output:f.outputs()) assertEquals(output.name().equals("color") ? 0 : 1,data.get(output.locationOffset()));
+        }
+    }
+    @Test void nativeMrtLocationsExpandMacroLocationsWithoutConditionals() throws Exception {
+        String source = """
+                #version 450
+                #define COLOR_LOC 0
+                #define DIAG_LOC 1
+                layout(location=COLOR_LOC) out vec4 color;
+                layout(location=DIAG_LOC) out vec4 diagnostic;
+                void main(){diagnostic=vec4(1);color=vec4(0);}
+                """;
+        try (var compiler = new GlslCompiler(); var f=compiler.createIntermediary("macro-loc.frag",source,ShaderType.FRAGMENT)) {
+            LumenOutputLocations.restore(f,source);
+            var data=f.spirv().asIntBuffer();
+            for(var output:f.outputs()) assertEquals(output.name().equals("color") ? 0 : 1,data.get(output.locationOffset()));
+        }
+    }
+    @Test void nativeMrtLocationsIgnoreInactivePreprocessorBranches() throws Exception {
+        String source = """
+                #version 450
+                #define SWAP_OUTPUTS 0
+                #define COLOR_LOCATION 0
+                #if SWAP_OUTPUTS
+                layout(location=1) out vec4 color;
+                layout(location=0) out vec4 diagnostic;
+                #else
+                layout(location=COLOR_LOCATION) out vec4 color;
+                layout(location=1) out vec4 diagnostic;
+                #endif
+                #ifdef NOT_DEFINED
+                layout(location=1) out vec4 color;
+                #endif
+                void main(){diagnostic=vec4(1);color=vec4(0);}
+                """;
+        try (var compiler = new GlslCompiler(); var f=compiler.createIntermediary("branches.frag",source,ShaderType.FRAGMENT)) {
+            LumenOutputLocations.restore(f,source);
+            var data=f.spirv().asIntBuffer();
+            for(var output:f.outputs()) assertEquals(output.name().equals("color") ? 0 : 1,data.get(output.locationOffset()));
+        }
+    }
     @Test void shadowCasterCompilesAsDepthOnlyWithMatchingCutoutUv() throws Exception {
         String nativeVertex = """
                 #version 450

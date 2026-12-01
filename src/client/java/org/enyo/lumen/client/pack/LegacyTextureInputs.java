@@ -13,7 +13,7 @@ final class LegacyTextureInputs {
     static String override(LegacyPack pack,String program,String sampler,String type){
         String custom=pack.properties().get("customTexture."+sampler);
         if(custom!=null)return custom;
-        String stage=program.startsWith("gbuffers_")||program.equals("shadow")?"gbuffers":program.equals("final")?"composite":program.replaceAll("\\d+$","");
+        String stage=program.startsWith("gbuffers_")||program.equals("shadow")||program.startsWith("shadow_")?"gbuffers":program.equals("final")?"composite":program.replaceAll("\\d*(?:_[a-z])?$","");
         String authored=sampler.equals("lumen_legacyTexture")?"texture":sampler;
         for(String prefix:List.of("texture."+program+"."+authored,"texture."+stage+"."+authored,"texture."+authored)){
             String selected=null;

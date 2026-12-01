@@ -66,7 +66,8 @@ public final class LumenGraphicsCompiler {
             fragmentHandle=fragment.createVulkanShaderModule(device);
             for(int i=0;i<intermediates.size();i++)handles.add(new Extra(sources.get(i).stage(),intermediates.get(i).createVulkanShaderModule(device)));
             layout=VulkanBindGroupLayout.create(device,entries,pipeline.getLocation().toString());
-            PENDING.put(pipeline,List.copyOf(handles));
+            var previous=PENDING.put(pipeline,List.copyOf(handles));
+            if(previous!=null)previous.forEach(module->vkDestroyShaderModule(device.vkDevice(),module.module(),null));
             return new GlslCompiler.CompiledModules(vertexHandle,fragmentHandle,layout);
         }catch(Throwable error){
             if(vertexHandle!=0)vkDestroyShaderModule(device.vkDevice(),vertexHandle,null);

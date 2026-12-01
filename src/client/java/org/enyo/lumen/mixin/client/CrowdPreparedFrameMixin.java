@@ -28,6 +28,11 @@ public class CrowdPreparedFrameMixin implements FrameHolder {
         InstancedPlayers.drawTranslucent(lumenCrowd$instances);
     }
 
+    @Inject(method = "executeTranslucent", at = @At("TAIL"))
+    private void lumenCrowd$translucentFallback(CallbackInfo ci) {
+        InstancedPlayers.drawTranslucent(lumenCrowd$instances);
+    }
+
     @Inject(method = "close", at = @At("HEAD"))
     private void lumenCrowd$close(CallbackInfo ci) { lumenCrowd$instances = null; }
 }

@@ -37,7 +37,7 @@ final class ShaderIncludes {
                     String include = match.group(1);
                     if (include.contains("\\") || include.contains(":")) throw new IOException("Invalid include path: " + include);
                     String resolved;
-                    if (include.startsWith("/")) resolved = include.substring(1);
+                    if (include.startsWith("/")) resolved = Path.of(include.substring(1)).normalize().toString().replace('\\', '/');
                     else {
                         Path parent = Path.of(path).getParent();
                         resolved = (parent == null ? Path.of(include) : parent.resolve(include)).normalize().toString().replace('\\', '/');

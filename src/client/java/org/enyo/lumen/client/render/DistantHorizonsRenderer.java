@@ -28,9 +28,10 @@ final class DistantHorizonsRenderer implements AutoCloseable {
     private final NativeShaderPack pack;
     private GpuTexture depth;
     private GpuTextureView depthView;
-    private GpuBuffer origins;
-    private ByteBuffer originData;
-    private int originStride,originCapacity;
+    private final GpuBuffer[] origins=new GpuBuffer[2];
+    private final ByteBuffer[] originData=new ByteBuffer[2];
+    private int originStride;
+    private final int[] originCapacity=new int[2];
 
     final class Program {
         final String name;
@@ -107,25 +108,27 @@ final class DistantHorizonsRenderer implements AutoCloseable {
         RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(depth,0.0);
     }
 
-    void uploadOrigins(List<DistantHorizonsDraw> draws){
+    void uploadOrigins(List<DistantHorizonsDraw> draws,boolean translucent){
         if(draws.isEmpty())return;
+        int slot=translucent?1:0;
         if(originStride==0){int alignment=Math.max(1,RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment());originStride=(16+alignment-1)/alignment*alignment;}
         int required=draws.size()*originStride;
-        if(required>originCapacity){
-            if(origins!=null)origins.close();
-            originCapacity=Integer.highestOneBit(required-1)<<1;
-            origins=RenderSystem.getDevice().createBuffer(()->"Lumen Distant Horizons origins",GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,originCapacity);
-            originData=ByteBuffer.allocateDirect(originCapacity).order(ByteOrder.nativeOrder());
+        if(required>originCapacity[slot]){
+            if(origins[slot]!=null)origins[slot].close();
+            originCapacity[slot]=Integer.highestOneBit(required-1)<<1;
+            origins[slot]=RenderSystem.getDevice().createBuffer(()->"Lumen Distant Horizons origins "+(translucent?"translucent":"opaque"),GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,originCapacity[slot]);
+            originData[slot]=ByteBuffer.allocateDirect(originCapacity[slot]).order(ByteOrder.nativeOrder());
         }
-        var data=originData.clear();
+        var data=originData[slot].clear();
         for(int i=0;i<draws.size();i++){var draw=draws.get(i);data.position(i*originStride);data.putFloat(draw.x()).putFloat(draw.y()).putFloat(draw.z()).putFloat(MICRO_OFFSET);}
         data.position(0).limit(required);
-        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(origins.slice(0,required),data);
+        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(origins[slot].slice(0,required),data);
     }
-    void draw(RenderPass pass,List<DistantHorizonsDraw> draws){
+    void draw(RenderPass pass,List<DistantHorizonsDraw> draws,boolean translucent){
+        var buffer=origins[translucent?1:0];
         for(int i=0;i<draws.size();i++){
             var draw=draws.get(i);
-            pass.setUniform("LumenDistantDraw",origins.slice((long)i*originStride,16));
+            pass.setUniform("LumenDistantDraw",buffer.slice((long)i*originStride,16));
             pass.setVertexBuffer(0,draw.vertices().slice());
             pass.setIndexBuffer(draw.indices(),com.mojang.blaze3d.IndexType.INT);
             pass.drawIndexed(draw.indexCount(),1,0,0,0);
@@ -144,7 +147,8 @@ final class DistantHorizonsRenderer implements AutoCloseable {
     }
     private void closeDepth(){if(depthView!=null)depthView.close();if(depth!=null)depth.close();depth=null;depthView=null;}
     @Override public void close(){
-        closeDepth();if(origins!=null)origins.close();origins=null;originCapacity=0;
+        closeDepth();
+        for(int i=0;i<origins.length;i++){if(origins[i]!=null)origins[i].close();origins[i]=null;originData[i]=null;originCapacity[i]=0;}
         terrain.retire();water.retire();
     }
 }

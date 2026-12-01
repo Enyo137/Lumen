@@ -219,10 +219,42 @@ public final class InstancedPlayers {
 
         preparing = enabled() && inLevelRender && CrowdLod.instancing() ? new Frame() : null;
         if (preparing != null) {
+            retireOrphanedPlayerMeshes();
             ItemMesh.trim();
 
-            if (keysGeneration != ItemMesh.generation) { KEYS.clear(); KEY_IDS.clear(); keysGeneration = ItemMesh.generation; }
+            if (keysGeneration != ItemMesh.generation) {
+                KEYS.clear(); KEY_IDS.clear(); keysGeneration = ItemMesh.generation;
+                // ItemMesh keys compare by identity, so entries for the cleared meshes would never be looked up again.
+                dropBatchStorage(key -> key.mesh() instanceof ItemMesh);
+            }
         }
+    }
+
+    private static int orphanCheckTick;
+
+    /** Closes player meshes left behind by a resource reload, and everything keyed on them. */
+    private static void retireOrphanedPlayerMeshes() {
+        if (++orphanCheckTick % 600 != 0) return;
+        List<PlayerMesh> orphans = PlayerMesh.takeOrphans();
+        if (orphans.isEmpty()) return;
+        Map<PlayerMesh, Boolean> gone = new IdentityHashMap<>();
+        for (PlayerMesh mesh : orphans) gone.put(mesh, Boolean.TRUE);
+        dropBatchStorage(key -> {
+            PlayerMesh owner = key.mesh() instanceof PlayerMesh p ? p : key.mesh() instanceof LayerMesh l ? l.piece : null;
+            return owner != null && gone.containsKey(owner);
+        });
+        // KEYS and captured LOD snapshots can still name the old meshes; a new generation retires both.
+        ItemMesh.generation++;
+        for (PlayerMesh mesh : orphans) mesh.close();
+    }
+
+    private static void dropBatchStorage(java.util.function.Predicate<BatchKey> stale) {
+        BUFFERS.entrySet().removeIf(entry -> {
+            if (!stale.test(entry.getKey())) return false;
+            entry.getValue().close();
+            return true;
+        });
+        SCRATCHES.keySet().removeIf(stale);
     }
 
     private static Batch batch(Frame frame, BatchKey key, Kind kind, InstanceMesh mesh, RenderType type, boolean atlas) {
@@ -686,41 +718,41 @@ public final class InstancedPlayers {
         List<GpuBufferSlice.MappedView> views = VIEWS;
         List<FloatBuffer> targets = TARGETS;
         uploads.clear(); views.clear(); targets.clear();
-        for (Map.Entry<BatchKey, Batch> entry : frame.batches.entrySet()) {
-            Batch batch = entry.getValue();
-            total += batch.count;
-            int floats = batch.mesh.stride() * 4;
-            Scratch scratch = batch.scratch;
-            if (batch.kind.sorted()) {
-
-                if (scratch.order.length < batch.count) scratch.order = new int[Math.max(64, batch.count * 2)];
-                int[] order = scratch.order;
-                for (int i = 0; i < batch.count; i++) order[i] = i;
-                float[] d = scratch.distance;
-                it.unimi.dsi.fastutil.ints.IntArrays.mergeSort(order, 0, batch.count, (a, b) -> {
-                    int byDistance = Float.compare(d[b], d[a]);
-                    return byDistance != 0 ? byDistance : Integer.compare(a, b);
-                });
-            }
-            int bytes = batch.count * floats * 4;
-            MappableRingBuffer ring = BUFFERS.get(entry.getKey());
-            if (ring == null || ring.size() < bytes) {
-                if (ring != null) ring.close();
-                int size = Math.max(1 << 16, Integer.highestOneBit(Math.max(1, bytes - 1)) << 1);
-                ring = new MappableRingBuffer(() -> "Lumen crowd player instances", 256 | 2, size);
-                BUFFERS.put(entry.getKey(), ring);
-            } else {
-                ring.rotate();
-            }
-            batch.buffer = ring;
-            if (batch.count > 0) {
-                GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true);
-                views.add(view);
-                targets.add(view.data().order(ByteOrder.nativeOrder()).asFloatBuffer());
-                uploads.add(batch);
-            }
-        }
         try {
+            for (Map.Entry<BatchKey, Batch> entry : frame.batches.entrySet()) {
+                Batch batch = entry.getValue();
+                total += batch.count;
+                int floats = batch.mesh.stride() * 4;
+                Scratch scratch = batch.scratch;
+                if (batch.kind.sorted()) {
+
+                    if (scratch.order.length < batch.count) scratch.order = new int[Math.max(64, batch.count * 2)];
+                    int[] order = scratch.order;
+                    for (int i = 0; i < batch.count; i++) order[i] = i;
+                    float[] d = scratch.distance;
+                    it.unimi.dsi.fastutil.ints.IntArrays.mergeSort(order, 0, batch.count, (a, b) -> {
+                        int byDistance = Float.compare(d[b], d[a]);
+                        return byDistance != 0 ? byDistance : Integer.compare(a, b);
+                    });
+                }
+                int bytes = batch.count * floats * 4;
+                MappableRingBuffer ring = BUFFERS.get(entry.getKey());
+                if (ring == null || ring.size() < bytes) {
+                    if (ring != null) ring.close();
+                    int size = Math.max(1 << 16, Integer.highestOneBit(Math.max(1, bytes - 1)) << 1);
+                    ring = new MappableRingBuffer(() -> "Lumen crowd player instances", 256 | 2, size);
+                    BUFFERS.put(entry.getKey(), ring);
+                } else {
+                    ring.rotate();
+                }
+                batch.buffer = ring;
+                if (batch.count > 0) {
+                    GpuBufferSlice.MappedView view = ring.currentBuffer().slice(0L, bytes).map(false, true);
+                    views.add(view);
+                    targets.add(view.data().order(ByteOrder.nativeOrder()).asFloatBuffer());
+                    uploads.add(batch);
+                }
+            }
 
             CHUNK_BATCH.clear(); CHUNK_FROM.clear();
             for (int u = 0; u < uploads.size(); u++) {

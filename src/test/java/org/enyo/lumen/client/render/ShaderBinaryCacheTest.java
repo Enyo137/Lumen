@@ -20,6 +20,26 @@ class ShaderBinaryCacheTest {
         try{assertEquals(2,cache.misses());assertArrayEquals(new int[]{2,1,1},ComputeCompiler.localSize(rebuilt));}
         finally{org.lwjgl.system.MemoryUtil.memFree(rebuilt);}
     }
+    @Test void prewarmedShaderIsServedFromDiskAndCountedAsCompiled()throws Exception{
+        String source="#version 450\nin vec3 Position;void main(){gl_Position=vec4(Position*3,1);}";
+        var cache=new ShaderBinaryCache(directory);
+        cache.prewarm("warm",source,ShaderType.VERTEX).join();
+        assertEquals(1,cache.prewarmed());
+        try(var compiler=new GlslCompiler()){
+            try(var first=cache.compile(compiler,"first",source,ShaderType.VERTEX)){assertEquals(1,cache.misses());assertEquals(0,cache.hits());assertEquals(1,first.inputs().size());}
+            try(var again=cache.compile(compiler,"again",source,ShaderType.VERTEX)){assertEquals(1,cache.misses());assertEquals(1,cache.hits());}
+        }
+    }
+    @Test void prewarmedShaderThatCannotBeSavedStaysInMemory()throws Exception{
+        Path blocked=directory.resolve("not-a-directory");Files.writeString(blocked,"x"); // createDirectories fails
+        String source="#version 450\nin vec3 Position;void main(){gl_Position=vec4(Position*5,1);}";
+        var cache=new ShaderBinaryCache(blocked);
+        cache.prewarm("warm",source,ShaderType.VERTEX).join();
+        // No compiler: a recompile would throw, so this only passes if the prewarmed payload was kept.
+        try(var module=cache.compile(null,"first",source,ShaderType.VERTEX)){
+            assertEquals(1,cache.misses());assertEquals(1,cache.prewarmed());assertEquals(1,module.inputs().size());
+        }
+    }
     @Test void diskReuseKeepsModulesIndependentAndRejectsDamagedData()throws Exception{
         String source="#version 450\nin vec3 Position;void main(){gl_Position=vec4(Position,1);}";
         var firstCache=new ShaderBinaryCache(directory);

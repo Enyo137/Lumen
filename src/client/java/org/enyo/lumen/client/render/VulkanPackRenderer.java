@@ -382,7 +382,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var program=horizons.program(translucent);program.compile();
         if(!draws.isEmpty()){
             flushMips(program.name);
-            horizons.uploadOrigins(draws);
+            horizons.uploadOrigins(draws,translucent);
             uniforms.updatePass(sceneWidth,sceneHeight,-1-GeometryStage.DISTANT.id);
             var descriptor=RenderPassDescriptor.create(()->"Lumen Distant Horizons "+program.name).withDepthAttachment(horizons.depthView(),java.util.OptionalDouble.empty())
                 .withRenderArea(new RenderPass.RenderArea(0,0,sceneWidth,sceneHeight));
@@ -396,7 +396,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
                 if(materials!=null)TerrainPassHooks.registerMaterials(pass,materials);
                 if(shadows!=null){shadows.bind(pass);shadows.bindTextures(pass);}
                 pass.setPipeline(program.pipeline);bindLegacyInputs(pass,program.name);
-                horizons.draw(pass,draws);distantHorizonsBuffers+=draws.size();
+                horizons.draw(pass,draws,translucent);distantHorizonsBuffers+=draws.size();
             }finally{legacyFeedback.remove(pass);}
             for(String output:program.outputs)invalidateMips(targets.get(output));
         }
@@ -1113,7 +1113,7 @@ public final class VulkanPackRenderer implements AutoCloseable {
         var areaPipeline=areaProgram.pipeline;
         var evenPipeline=evenProgram.pipeline;
         var image=target.current();
-        var sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        var sampler=RenderSystem.getSamplerCache().getClampToEdge(linearFilterable(format)?FilterMode.LINEAR:FilterMode.NEAREST);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         for (int level = 1; level < target.mipLevels; level++) {
             int sourceWidth=Math.max(1,target.width>>(level-1)),sourceHeight=Math.max(1,target.height>>(level-1));
@@ -1128,7 +1128,13 @@ public final class VulkanPackRenderer implements AutoCloseable {
     private ShaderProgram mipProgram(GpuFormat format,boolean even) {
 
         even=even&&!Boolean.getBoolean("lumen.benchmark.areaMips");
-        even=even&&linearMipFormats.computeIfAbsent(format,key->{
+        even=even&&linearFilterable(format);
+        return mipPrograms.computeIfAbsent(new MipKey(format,even), key -> new ShaderProgram(generation + "/mip_" + key.format().name().toLowerCase(Locale.ROOT)+(key.even()?"_even":"_area"),
+                ShaderProgram.FULLSCREEN_VERTEX, key.even()?ShaderProgram.EVEN_MIP_FRAGMENT:ShaderProgram.MIP_FRAGMENT, List.of("Source"), List.of(key.format()), false));
+    }
+    /** Looked up independently of the even/area choice, so the sampler choice never depends on which program was asked for first. */
+    private boolean linearFilterable(GpuFormat format){
+        return linearMipFormats.computeIfAbsent(format,key->{
             var device=(com.mojang.blaze3d.vulkan.VulkanDevice)((org.enyo.lumen.mixin.client.GpuDeviceAccessor)RenderSystem.getDevice()).lumen$getBackend();
             try(var stack=org.lwjgl.system.MemoryStack.stackPush()){
                 var properties=org.lwjgl.vulkan.VkFormatProperties.calloc(stack);
@@ -1136,8 +1142,6 @@ public final class VulkanPackRenderer implements AutoCloseable {
                 return (properties.optimalTilingFeatures()&org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)!=0;
             }
         });
-        return mipPrograms.computeIfAbsent(new MipKey(format,even), key -> new ShaderProgram(generation + "/mip_" + key.format().name().toLowerCase(Locale.ROOT)+(key.even()?"_even":"_area"),
-                ShaderProgram.FULLSCREEN_VERTEX, key.even()?ShaderProgram.EVEN_MIP_FRAGMENT:ShaderProgram.MIP_FRAGMENT, List.of("Source"), List.of(key.format()), false));
     }
 
     private long shadowAllocationBytes() {

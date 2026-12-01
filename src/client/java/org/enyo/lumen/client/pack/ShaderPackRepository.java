@@ -123,13 +123,22 @@ public final class ShaderPackRepository {
             }, overrides, dimension);
         }
     }
+    private static boolean isLegacyShaderEntry(String path) {
+        int slash = path.lastIndexOf('/');
+        if (path.startsWith("._", slash + 1)) return false;
+        for (var stage : LegacyShaderCompiler.Stage.values()) if (path.endsWith("." + stage.extension)) return true;
+        return false;
+    }
     private static String zipPrefix(ZipFile zip) throws IOException {
-        if (zip.getEntry("lumen.json") != null || zip.getEntry("shaders/final.fsh") != null) return "";
+        if (zip.getEntry("lumen.json") != null || zip.stream().anyMatch(entry -> !entry.isDirectory() && entry.getName().startsWith("shaders/") && isLegacyShaderEntry(entry.getName()))) return "";
         var roots = new java.util.TreeSet<String>();
         zip.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> {
             String path = entry.getName();
-            for (String suffix : java.util.List.of("lumen.json", "shaders/final.fsh")) {
-                if (path.endsWith("/" + suffix)) roots.add(path.substring(0, path.length() - suffix.length()));
+            if (path.startsWith("__MACOSX/")) return;
+            if (path.endsWith("/lumen.json")) roots.add(path.substring(0, path.length() - "lumen.json".length()));
+            else {
+                int shaders = path.indexOf("/shaders/");
+                if (shaders >= 0 && isLegacyShaderEntry(path)) roots.add(path.substring(0, shaders + 1));
             }
         });
         if (roots.isEmpty()) return "";

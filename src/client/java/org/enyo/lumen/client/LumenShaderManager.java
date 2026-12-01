@@ -227,24 +227,29 @@ public final class LumenShaderManager implements AutoCloseable {
         private int index;
         private boolean installed;
         private final String initialDimension;
+        private final String fileName;
+        private final java.util.Map<String, String> options;
+        /** Options left after dropping stale ones on the loader thread; saved on the render thread at install. */
+        private volatile java.util.Map<String, String> cleanedOptions;
         private final ShaderLoadingActivity activity = ShaderLoadingActivity.begin();
         private ShaderLoading() {
             preparing = true;
             initialDimension = currentDimension();
-            String fileName = selectedPack();
-            var options = java.util.Map.copyOf(settings.options(fileName));
+            fileName = selectedPack();
+            options = java.util.Map.copyOf(settings.options(fileName));
 
             LumenShaderManager.this.close();
             sources = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                 try {
                     var result = new java.util.ArrayList<PackVariant>();
-                    var pack = packs.load(fileName, options, initialDimension);
+                    var pack = loadWithValidOptions(fileName, options, initialDimension, cleaned -> cleanedOptions = cleaned);
+                    var activeOptions = pack.optionValues();
                     result.add(new PackVariant(initialDimension, pack));
                     if (pack.legacy() != null) for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
                         if (dimension.equals(initialDimension)) continue;
                         if (cancelled) return java.util.List.of();
                         if (singleDimension) break;
-                        result.add(new PackVariant(dimension, packs.load(fileName, options, dimension)));
+                        result.add(new PackVariant(dimension, packs.load(fileName, activeOptions, dimension)));
                     }
                     return result;
                 } catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
@@ -268,6 +273,12 @@ public final class LumenShaderManager implements AutoCloseable {
             } else if (candidate != null) { candidate.close(); candidate = null; }
             LumenShaderManager.this.close();
             for (int i = 0; i < prepared.size(); i++) dimensionRenderers.put(variants.get(i).dimension(), prepared.get(i));
+            // Save the cleaned options unless they were edited while this load ran, so the warning doesn't repeat every load.
+            var cleaned = cleanedOptions;
+            if (cleaned != null && options.equals(settings.options(fileName))) {
+                try { settings.setOptions(fileName, cleaned); }
+                catch (IOException exception) { LumenClient.LOGGER.warn("Could not save cleaned options for {}", fileName, exception); }
+            }
             renderer = prepared.getFirst().renderer(); loadedPack = prepared.getFirst().pack();
             loadedDimension = variants.getFirst().dimension(); attemptedLoad = true; error = null; installed = true;
             preparing = false; activity.close();
@@ -285,11 +296,41 @@ public final class LumenShaderManager implements AutoCloseable {
         }
     }
 
+    @FunctionalInterface private interface CleanedOptions { void accept(java.util.Map<String, String> cleaned) throws IOException; }
+
+    private NativeShaderPack loadWithValidOptions(String fileName, java.util.Map<String, String> persisted, String dimension, CleanedOptions onCleaned) throws IOException {
+        try {
+            return packs.load(fileName, persisted, dimension);
+        } catch (IOException failure) {
+            if (persisted.isEmpty()) throw failure;
+            NativeShaderPack defaults;
+            try { defaults = packs.load(fileName, java.util.Map.of(), dimension); }
+            catch (IOException ignored) { throw failure; }
+            var cleaned = new java.util.LinkedHashMap<String, String>();
+            for (var entry : persisted.entrySet()) {
+                var definition = defaults.options().get(entry.getKey());
+                if (definition == null) continue;
+                String valid;
+                try { valid = definition.validate(entry.getValue()); }
+                catch (IllegalArgumentException ignored) { continue; }
+                if (defaults.legacy() != null) {
+                    var choices = defaults.legacy().choices().get(entry.getKey());
+                    if (choices != null && !choices.contains(valid)) continue;
+                }
+                cleaned.put(entry.getKey(), valid);
+            }
+            LumenClient.LOGGER.warn("Dropped stale saved options for {} ({}); kept {} valid option(s)", fileName, failure.getMessage(), cleaned.size());
+            var pack = cleaned.isEmpty() ? defaults : packs.load(fileName, cleaned, dimension);
+            onCleaned.accept(cleaned); // only once the cleaned options are known to load
+            return pack;
+        }
+    }
+
     public NativeShaderPack selectedPackInfo() throws IOException {
-        return settings.selectedPack().isBlank() ? null : packs.load(settings.selectedPack(), settings.options(settings.selectedPack()));
+        return settings.selectedPack().isBlank() ? null : packInfo(settings.selectedPack());
     }
     public NativeShaderPack packInfo(String fileName) throws IOException {
-        return packs.load(fileName, settings.options(fileName));
+        return loadWithValidOptions(fileName, settings.options(fileName), "minecraft:overworld", cleaned -> settings.setOptions(fileName, cleaned));
     }
     public void applyOptions(java.util.Map<String, String> values) throws IOException {
         var pack = selectedPackInfo();
@@ -333,7 +374,7 @@ public final class LumenShaderManager implements AutoCloseable {
 
     public void select(String fileName) throws IOException {
         RenderSystem.assertOnRenderThread();
-        NativeShaderPack pack = packs.load(fileName, settings.options(fileName), currentDimension());
+        NativeShaderPack pack = loadWithValidOptions(fileName, settings.options(fileName), currentDimension(), cleaned -> settings.setOptions(fileName, cleaned));
         if(pack==loadedPack&&renderer!=null&&error==null)return;
         settings.select(fileName); vegetationPackChanged();
 
@@ -346,7 +387,8 @@ public final class LumenShaderManager implements AutoCloseable {
         vegetationPackChanged();
         if (settings.selectedPack().isBlank()) { off(); return; }
         packs.invalidate(settings.selectedPack());
-        replace(packs.load(settings.selectedPack(), settings.options(settings.selectedPack()), currentDimension()));
+        String selected = settings.selectedPack();
+        replace(loadWithValidOptions(selected, settings.options(selected), currentDimension(), cleaned -> settings.setOptions(selected, cleaned)));
     }
 
     private void replace(NativeShaderPack pack) {
@@ -372,9 +414,11 @@ public final class LumenShaderManager implements AutoCloseable {
         attemptedLoad = true;
         loadedPack = pack;
         loadedDimension = currentDimension();
-        if (renderer != null && pack.legacy() != null && !singleDimension) {
+        if (renderer != null && pack.legacy() != null) {
+            // Track the active renderer even in single-dimension mode: switchDimension() only closes renderers it
+            // finds in this map, so leaving it out leaked the renderer on the first dimension change.
             dimensionRenderers.put(loadedDimension, new DimensionRenderer(pack, renderer));
-            for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+            if (!singleDimension) for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
                 if (dimensionRenderers.containsKey(dimension)) continue;
                 VulkanPackRenderer candidate = null;
                 try {
@@ -477,16 +521,20 @@ public final class LumenShaderManager implements AutoCloseable {
             next = new DimensionRenderer(pack, candidate);
             dimensionRenderers.put(dimension, next);
         }
-        if (renderer != null) renderer.suspendWorld();
+        var previous = renderer;
+        if (previous != null) previous.suspendWorld();
         renderer = next.renderer();
         loadedPack = next.pack();
         loadedDimension = dimension;
         worldContext = null;
         renderer.resetHistory();
+        boolean previousTracked = previous != null && dimensionRenderers.values().stream().anyMatch(entry -> entry.renderer() == previous);
         while (dimensionRenderers.size() > (singleDimension ? 1 : 4)) {
             var oldest = dimensionRenderers.keySet().iterator().next();
             dimensionRenderers.remove(oldest).renderer().close();
         }
+        // A renderer the map never held would otherwise be dropped without being closed.
+        if (previous != null && previous != renderer && !previousTracked) previous.close();
         LumenClient.LOGGER.info("Lumen dimension {}: {} renderer in {} ms", dimension, reused ? "reused" : "prepared", (System.nanoTime() - started) / 1_000_000);
     }
     private static String currentDimension(){

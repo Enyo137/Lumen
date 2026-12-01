@@ -12,9 +12,13 @@ public final class LumenPackScreen extends LumenScreen {
     public LumenPackScreen(Screen parent){super(parent,"Shader Packs");}
     private int visibleRows(){return Math.max(1,(height-116)/24);}
     @Override protected void init(){
-        if(manager()==null){message="Lumen could not initialize. Check the game log.";failed=true;return;}
+        if(manager()==null){
+            message="Lumen could not initialize. Check the game log.";failed=true;
+            button("Back",width/2-50,height-27,100,this::onClose);
+            return;
+        }
         if(draft==null){draft=manager().selectedPack();enabled=!draft.isBlank();}
-        try{packs=manager().packs().list();}catch(Exception e){message=e.getMessage();failed=true;}
+        try{packs=manager().packs().list();}catch(Exception e){message=errorMessage(e);failed=true;}
         int panelWidth=Math.min(310,width-24),left=(width-panelWidth)/2;
         button("Vegetation",width-106,5,100,()->minecraft.gui.setScreen(new VegetationScreen(this)));
         button("Players",6,5,100,()->minecraft.gui.setScreen(new PlayerRenderingScreen(this)));
@@ -36,6 +40,7 @@ public final class LumenPackScreen extends LumenScreen {
         button("Done",width/2+54,height-27,100,this::onClose);
     }
     private boolean apply(Screen returnScreen)throws Exception{
+        if(manager()==null)return false;
         if(!enabled)manager().off();
         else if(!draft.isBlank()){
             if(minecraft.level!=null)return manager().requestSelection(draft,returnScreen);
@@ -44,7 +49,7 @@ public final class LumenPackScreen extends LumenScreen {
         return false;
     }
     @Override public void onClose(){
-        try{if(!apply(parent))super.onClose();}catch(Exception e){message=e.getMessage();failed=true;rebuildWidgets();}
+        try{if(!apply(parent))super.onClose();}catch(Exception e){message=errorMessage(e);failed=true;rebuildWidgets();}
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
         if(y>=61&&y<height-58&&vertical!=0){int next=Math.clamp(scroll-(int)Math.signum(vertical),0,Math.max(0,packs.size()-visibleRows()));if(next==scroll)return false;scroll=next;rebuildWidgets();return true;}

@@ -20,7 +20,7 @@ public final class LegacyShaderCompiler {
         public Program { drawBuffers=List.copyOf(drawBuffers); uniforms=Map.copyOf(uniforms); attributes=Map.copyOf(attributes); varyings=Map.copyOf(varyings); samplers=Map.copyOf(samplers);directives=Map.copyOf(directives); }
     }
 
-    static final Pattern FULLSCREEN_PROGRAM=Pattern.compile("(?:.*/)?(?:(?:composite|deferred|prepare|begin)\\d*|final)(?:\\.fsh)?");
+    static final Pattern FULLSCREEN_PROGRAM=Pattern.compile("(?:.*/)?(?:(?:composite|deferred|prepare|begin|shadowcomp|setup)\\d*|final)(?:\\.fsh)?");
     private static final Pattern INCLUDE=Pattern.compile("^\\s*#include\\s+[\"<]([^\">]+)[\">]\\s*(?://.*)?$");
     private static final Pattern OPTION=Pattern.compile("^(\\s*)(?://\\s*)?#define\\s+(\\w+)(?:\\s+([^/\\s]+))?(.*)$");
     private static final Pattern UNIFORM=Pattern.compile("(?:layout\\s*+\\([^)]*+\\)\\s*+)?(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*+\\buniform\\s++(?:(?:readonly|writeonly|coherent|volatile|restrict)\\s++)*+(\\w+)\\s++([^;{}]++);");
@@ -55,7 +55,7 @@ public final class LegacyShaderCompiler {
                     var include=INCLUDE.matcher(line);
                     if(include.matches()){
                         String target=include.group(1);
-                        if(target.startsWith("/"))target=target.substring(1);
+                        if(target.startsWith("/"))target=java.nio.file.Path.of(target.substring(1)).normalize().toString().replace('\\','/');
                         else{int slash=path.lastIndexOf('/');target=java.nio.file.Path.of((slash<0?"":path.substring(0,slash+1))+target).normalize().toString().replace('\\','/');}
                         var child=expand(target,stack);result.append(child.text());depth=Math.max(depth,child.depth()+1);
                     }else{
@@ -97,7 +97,7 @@ public final class LegacyShaderCompiler {
                     if(!target.startsWith("/")){
                         int slash=path.lastIndexOf('/');target=(slash<0?"":path.substring(0,slash+1))+target;
                         target=java.nio.file.Path.of(target).normalize().toString().replace('\\','/');
-                    }else target=target.substring(1);
+                    }else target=java.nio.file.Path.of(target.substring(1)).normalize().toString().replace('\\','/');
                     result.append(expand(reader,target,options,stack));
                 }else{
                     var option=OPTION.matcher(line);

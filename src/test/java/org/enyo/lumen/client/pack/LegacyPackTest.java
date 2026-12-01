@@ -97,6 +97,44 @@ class LegacyPackTest {
         assertEquals("nether.png",nether.legacy().properties().get("texture.noise"));assertEquals("normal.png",overworld.legacy().properties().get("texture.noise"));
         assertEquals("false",nether.legacy().properties().get("program.composite.enabled"));assertNull(overworld.legacy().properties().get("program.composite.enabled"));
     }
+    @Test void conditionalScreensProfilesAndStageTextureOverridesRespectPreprocessingAndSuffixes()throws Exception{
+        Path shaders=root.resolve("conditional-ui/shaders");Files.createDirectories(shaders);
+        Files.writeString(shaders.resolve("final.vsh"),"#version 130\nvoid main(){gl_Position=ftransform();}");
+        Files.writeString(shaders.resolve("final.fsh"),"#version 130\n#define QUALITY 1 //[1 2]\nvoid main(){gl_FragColor=vec4(QUALITY);}");
+        Files.writeString(shaders.resolve("shaders.properties"),"""
+                #ifdef NETHER
+                screen=NETHER_ONLY
+                profile.HIGH=QUALITY=2
+                #else
+                screen=QUALITY
+                profile.LOW=QUALITY=1
+                #endif
+                texture.composite.customTex=custom.png
+                texture.gbuffers.shadowTex=shadow.png
+                """);
+        var pack=new ShaderPackRepository(root).load("conditional-ui");
+        assertEquals(List.of("QUALITY"),pack.legacy().screens().get(""));
+        assertTrue(pack.profiles().containsKey("LOW"));
+        assertFalse(pack.profiles().containsKey("HIGH"));
+        assertEquals("custom.png",LegacyTextureInputs.override(pack.legacy(),"composite1_a","customTex","sampler2D"));
+        assertEquals("shadow.png",LegacyTextureInputs.override(pack.legacy(),"shadow_solid","shadowTex","sampler2D"));
+        assertTrue(LegacyShaderCompiler.FULLSCREEN_PROGRAM.matcher("shadowcomp1.fsh").matches());
+        assertTrue(LegacyShaderCompiler.FULLSCREEN_PROGRAM.matcher("setup.fsh").matches());
+    }
+    @Test void nestedZipWithoutRootFinalAndNormalizedAbsoluteIncludesLoad()throws Exception{
+        Path zip=root.resolve("nested.zip");
+        try(var out=new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))){
+            var files=Map.of(
+                    "__MACOSX/Wrapper/shaders/._final.fsh","appledouble",
+                    "Wrapper/shaders/lib/common.glsl","const float K = 0.5;\n",
+                    "Wrapper/shaders/world0/final.vsh","#version 130\nvoid main(){gl_Position=ftransform();}",
+                    "Wrapper/shaders/world0/final.fsh","#version 130\n#include \"/lib/sub/../common.glsl\"\nvoid main(){gl_FragColor=vec4(K);}"
+            );
+            for(var e:files.entrySet()){out.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));out.write(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();}
+        }
+        var pack=new ShaderPackRepository(root).load("nested.zip");
+        assertTrue(pack.legacy().programs().get("final.fsh").source().contains("const float K = 0.5;"));
+    }
     @Test void originalPassFamiliesAreAssignedToTheirFrameStages(){
         assertEquals("prepare",LegacyPostPrograms.stage("prepare12"));assertEquals("shadow",LegacyPostPrograms.stage("shadowcomp"));
         assertEquals("deferred",LegacyPostPrograms.stage("deferred3"));assertEquals("post",LegacyPostPrograms.stage("composite15"));assertEquals("post",LegacyPostPrograms.stage("final"));

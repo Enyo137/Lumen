@@ -56,29 +56,24 @@ final class PoseWorkers {
         int parts = THREADS + 1;
         CountDownLatch done = new CountDownLatch(THREADS);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        for (int w = 1; w < parts; w++) {
-            int from = (int) ((long) count * w / parts), to = (int) ((long) count * (w + 1) / parts);
-            POOL.execute(() -> {
-                try {
+        Throwable own = null;
+        int submitted = 0;
+        try {
+            for (int w = 1; w < parts; w++, submitted++) {
+                int from = (int) ((long) count * w / parts), to = (int) ((long) count * (w + 1) / parts);
+                submit(done, failure, () -> {
                     PoseStack stack = STACKS.get();
                     for (int i = from; i < to; i++) job.run(i, stack, false);
-                } catch (Throwable t) {
-                    failure.compareAndSet(null, t);
-                } finally {
-                    done.countDown();
-                }
-            });
+                });
+            }
+            PoseStack stack = STACKS.get();
+            int mine = (int) ((long) count / parts);
+            for (int i = 0; i < mine; i++) job.run(i, stack, true);
+        } catch (Throwable t) {
+            own = t;
+            for (int w = submitted; w < THREADS; w++) done.countDown(); // never submitted, so nothing to wait for
         }
-        PoseStack stack = STACKS.get();
-        int mine = (int) ((long) count / parts);
-        for (int i = 0; i < mine; i++) job.run(i, stack, true);
-        try {
-            done.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
-        if (failure.get() != null) throw new IllegalStateException("Crowd pose worker failed", failure.get());
+        finish(done, failure, own, "Crowd pose worker failed");
     }
 
     static int parts() { return POOL == null || !CrowdOptions.PARALLEL_POSES ? 1 : THREADS + 1; }
@@ -88,22 +83,50 @@ final class PoseWorkers {
         if (parts == 1) { job.accept(0); return; }
         CountDownLatch done = new CountDownLatch(parts - 1);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        for (int p = 1; p < parts; p++) {
-            int part = p;
+        Throwable own = null;
+        int submitted = 0;
+        try {
+            for (int p = 1; p < parts; p++, submitted++) {
+                int part = p;
+                submit(done, failure, () -> job.accept(part));
+            }
+            job.accept(0);
+        } catch (Throwable t) {
+            own = t;
+            for (int p = submitted; p < parts - 1; p++) done.countDown(); // never submitted, so nothing to wait for
+        }
+        finish(done, failure, own, "Crowd worker failed");
+    }
+
+    /** Runs a slice on the pool; the latch is counted down even if the pool rejects it. */
+    private static void submit(CountDownLatch done, AtomicReference<Throwable> failure, Runnable slice) {
+        try {
             POOL.execute(() -> {
-                try { job.accept(part); }
+                try { slice.run(); }
                 catch (Throwable t) { failure.compareAndSet(null, t); }
                 finally { done.countDown(); }
             });
+        } catch (Throwable t) {
+            failure.compareAndSet(null, t);
+            done.countDown();
         }
-        job.accept(0);
-        try {
-            done.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
+    }
+
+    /**
+     * Waits for every submitted slice before returning or throwing, even if the render thread's own slice failed or
+     * the thread is interrupted: callers unmap the GPU buffers the workers write into as soon as this returns.
+     */
+    private static void finish(CountDownLatch done, AtomicReference<Throwable> failure, Throwable own, String message) {
+        boolean interrupted = false;
+        while (true) {
+            try { done.await(); break; }
+            catch (InterruptedException e) { interrupted = true; }
         }
-        if (failure.get() != null) throw new IllegalStateException("Crowd worker failed", failure.get());
+        if (interrupted) Thread.currentThread().interrupt();
+        if (own instanceof RuntimeException r) throw r;
+        if (own instanceof Error e) throw e;
+        if (own != null) throw new IllegalStateException(message, own);
+        if (failure.get() != null) throw new IllegalStateException(message, failure.get());
     }
 
     private static final int MIN_SPLIT = 64;

@@ -16,6 +16,13 @@ class LegacyShaderIdentityTest {
     @Test void drawStateChangesReuseShaderModules(){
         assertEquals(LegacyShaderIdentity.key("pack","entity",pipeline(true,false,false),-1),LegacyShaderIdentity.key("pack","entity",pipeline(false,false,false),-1));
     }
+    @Test void blendFunctionChangesRequireDifferentModules(){
+        var opaque=pipeline(true,false,false);
+        var translucent=RenderPipeline.builder().withLocation("lumen/identity_test").withVertexShader("core/entity").withFragmentShader("core/entity")
+            .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES).withCull(true).withVertexBinding(0,DefaultVertexFormat.ENTITY)
+            .withColorTargetState(0,new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT),GpuFormat.RGBA8_UNORM,ColorTargetState.WRITE_ALL)).build();
+        assertNotEquals(LegacyShaderIdentity.key("pack","entity",opaque,-1),LegacyShaderIdentity.key("pack","entity",translucent,-1));
+    }
     @Test void codeAndVertexLayoutChangesRequireDifferentModules(){
         String key=LegacyShaderIdentity.key("pack","entity",pipeline(true,false,false),-1);
         assertNotEquals(key,LegacyShaderIdentity.key("pack","entity",pipeline(true,true,false),-1));

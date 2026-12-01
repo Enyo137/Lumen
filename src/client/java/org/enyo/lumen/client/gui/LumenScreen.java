@@ -17,9 +17,10 @@ abstract class LumenScreen extends Screen {
     protected Button button(String label, int x, int y, int w, Runnable action) {
         return addRenderableWidget(new LumenButton(label, x, y, w, false, action));
     }
+    protected static String errorMessage(Throwable e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
     protected void perform(Action action) {
         try { action.run(); failed = false; message = "Saved"; }
-        catch (Exception e) { failed = true; message = e.getMessage() == null ? e.toString() : e.getMessage(); }
+        catch (Exception e) { failed = true; message = errorMessage(e); }
 
         if (minecraft.gui.screen() == this) rebuildWidgets();
     }
@@ -41,9 +42,10 @@ abstract class LumenScreen extends Screen {
     }
     @Override public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
         graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
-        String backend = message.isBlank() ? (VulkanPackRenderer.isVulkan() ? "Lumen - Vulkan" : "Select Vulkan in Video Settings and restart to enable Lumen.") : message;
+        String msg = message == null ? "" : message;
+        String backend = msg.isBlank() ? (VulkanPackRenderer.isVulkan() ? "Lumen - Vulkan" : "Select Vulkan in Video Settings and restart to enable Lumen.") : msg;
         graphics.centeredText(font, font.plainSubstrByWidth(backend, width - 20), width / 2, 21, failed ? 0xFFFF7777 : 0xFFAAAAAA);
-        if (!message.isBlank() && y >= 19 && y <= 31) graphics.setTooltipForNextFrame(font.split(Component.literal(message), Math.max(120, width - 40)), x, y);
+        if (!msg.isBlank() && y >= 19 && y <= 31) graphics.setTooltipForNextFrame(font.split(Component.literal(msg), Math.max(120, width - 40)), x, y);
         super.extractRenderState(graphics, x, y, delta);
     }
     @FunctionalInterface protected interface Action { void run() throws Exception; }

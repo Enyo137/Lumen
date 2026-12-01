@@ -22,7 +22,7 @@ public final class EquivalentPipelines {
         key.add(Arrays.asList(pipeline.getColorTargetStates().clone()));key.add(Arrays.asList(pipeline.getVertexFormatBindings().clone()));
         var graph=ComputeGraph.graphics(pipeline);
 
-        key.add(graph==null?-1:graph.descriptorImageCount());
+        key.add(graph==null?List.of():graph.descriptorLayoutKey());
         key.add(LegacyMeshAttributes.needed(pipeline));key.add(LegacyMeshAttributes.sodium(pipeline));
         for(var layout:pipeline.getBindGroupLayouts())key.add(List.of(List.copyOf(layout.getSamplers()),List.copyOf(layout.getUniforms())));
         key.add(LegacyGraphicsStages.registered(pipeline)?LegacyGraphicsStages.sources(pipeline):List.of());

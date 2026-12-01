@@ -18,11 +18,16 @@ public final class LumenRecorder {
         Files.createDirectories(dir);
         Path file = dir.resolve("lumen-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".jfr");
         Recording r = new Recording(Configuration.getConfiguration("profile"));
-        r.setName("lumen");
-        r.setToDisk(true);
-        r.setDestination(file);
-        r.setDuration(java.time.Duration.ofSeconds(seconds));
-        r.start();
+        try {
+            r.setName("lumen");
+            r.setToDisk(true);
+            r.setDestination(file);
+            r.setDuration(java.time.Duration.ofSeconds(seconds));
+            r.start();
+        } catch (Throwable t) {
+            r.close();
+            throw t;
+        }
         recording = r;
         org.enyo.lumen.client.crowd.CrowdDiagnostics.on = true;
         LumenClient.LOGGER.info("[lumen_profile] Recording {} s to {}", seconds, file);
