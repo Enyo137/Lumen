@@ -46,8 +46,9 @@ dependencies {
 
     implementation sodiumJar
 
-    compileOnly files(providers.gradleProperty('modmenu_jar').getOrElse(
-            "${System.getenv('APPDATA')}/ModrinthApp/profiles/26.2/mods/modmenu-20.0.3.jar"))
+    compileOnly(providers.gradleProperty('modmenu_jar').isPresent()
+            ? files(providers.gradleProperty('modmenu_jar'))
+            : fileTree(dir: "${System.getenv('APPDATA')}/ModrinthApp/profiles/26.2/mods", include: 'modmenu-*.jar'))
 
     compileOnly files(providers.gradleProperty('distant_horizons_jar').getOrElse(
             "${System.getProperty('user.home')}/Downloads/DistantHorizons-fabric-3.3.3-dev-26.2.jar"))
